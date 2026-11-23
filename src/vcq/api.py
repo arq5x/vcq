@@ -126,7 +126,8 @@ def run(
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
             "n_trios": int(len(ped.trios)), "n_sites": counters.n_sites,
-            "n_skipped_multiallelic": counters.n_skipped, "autosome_mb": autosome_mb,
+            "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
+            "autosome_mb": autosome_mb,
             "x_mb": x_mb, "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__, "score_version": SCORE_VERSION,
@@ -246,6 +247,11 @@ def _scanned_mb(
 # Tables for the report. Each is a small pure function of the counters.
 # --------------------------------------------------------------------------
 
+#: Fewest samples for which a robust-z outlier flag is trustworthy. Below
+#: this, the median and MAD are too unstable and a single sample dominates.
+_MIN_OUTLIER_SAMPLES = 10
+
+
 def _robust_z(values: np.ndarray) -> np.ndarray:
     """Z-scores from the median and MAD, so outliers do not hide themselves."""
     median = np.nanmedian(values)
@@ -254,7 +260,13 @@ def _robust_z(values: np.ndarray) -> np.ndarray:
 
 
 def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
-    """Per-sample metrics with outlier flags (robust |z| above 4)."""
+    """Per-sample metrics with outlier flags (robust |z| above 4).
+
+    Outlier flags are only computed once the cohort has at least
+    :data:`_MIN_OUTLIER_SAMPLES` samples; smaller cohorts flag nothing,
+    because robust z-scores on a handful of samples are noise.
+    """
+    flag_outliers = len(ped.samples) >= _MIN_OUTLIER_SAMPLES
     nonref = c.het + c.homalt
     nonref_per_mb = nonref / autosome_mb if autosome_mb > 0 else np.zeros_like(nonref, dtype=float)
     het_hom = c.het / np.maximum(1, c.homalt)
@@ -264,7 +276,7 @@ def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
     z = {"nonref": _robust_z(nonref_per_mb), "het_hom": _robust_z(het_hom), "titv": _robust_z(titv)}
     rows = []
     for i, name in enumerate(ped.samples):
-        flags = [k for k, v in z.items() if abs(v[i]) > 4]
+        flags = [k for k, v in z.items() if abs(v[i]) > 4] if flag_outliers else []
         rows.append({
             "sample": name,
             "sex": {MALE: "male", 2: "female"}.get(int(ped.sex[i]), "unknown"),

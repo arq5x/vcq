@@ -23,6 +23,36 @@ from vcq.scan.sketch import Pedigree
 SINGLETON, RARE, COMMON = "singleton", "rare", "common"
 CLASSES = (SINGLETON, RARE, COMMON)
 
+#: Variant classes: the first member of the per-stratum axis (roadmap item 3).
+SNV, INS, DEL, MNV = "snv", "ins", "del", "mnv"
+VARIANT_CLASSES = (SNV, INS, DEL, MNV)
+
+
+def variant_class(ref: str, alt: str) -> str:
+    """Classify one biallelic site from its allele lengths.
+
+    Alleles are compared as written, with no left-alignment or trimming.
+    Equal-length alleles longer than one base are multi-nucleotide variants
+    (``MNV``), not yet split into their constituent substitutions.
+
+    Parameters
+    ----------
+    ref, alt
+        Reference and single alternate allele.
+
+    Returns
+    -------
+    str
+        One of :data:`SNV`, :data:`INS`, :data:`DEL`, or :data:`MNV`.
+    """
+    if len(ref) == 1 and len(alt) == 1:
+        return SNV
+    if len(alt) > len(ref):
+        return INS
+    if len(alt) < len(ref):
+        return DEL
+    return MNV
+
 
 @dataclass
 class ControlSet:
@@ -98,6 +128,9 @@ class Counters:
         over all samples; the genotype count is what exposes dropout.
     class_ti, class_tv
         Site-level Ti and Tv counts per frequency class.
+    class_sites
+        Site counts per variant class (SNV, insertion, deletion, MNV), over
+        the same non-excluded sites as ``n_sites``.
     rare_inf, rare_tx, common_inf, common_tx
         Per trio: informative parental hets (one parent het, the other
         hom-ref) and how many the child inherited, for singleton and common
@@ -132,6 +165,7 @@ class Counters:
     window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     class_ti: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     class_tv: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
+    class_sites: dict[str, int] = field(default_factory=lambda: dict.fromkeys(VARIANT_CLASSES, 0))
     control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
     n_sites: int = 0
     n_skipped: int = 0
@@ -170,6 +204,8 @@ class Counters:
         for cls in CLASSES:
             self.class_ti[cls] += other.class_ti[cls]
             self.class_tv[cls] += other.class_tv[cls]
+        for vc in VARIANT_CLASSES:
+            self.class_sites[vc] += other.class_sites[vc]
         self.control_obs.update(other.control_obs)
         self.n_sites += other.n_sites
         self.n_skipped += other.n_skipped
@@ -225,6 +261,7 @@ class Accumulator:
         if site.chrom in self.config.genome.excluded:
             return
         c.n_sites += 1
+        c.class_sites[variant_class(site.ref, site.alt)] += 1
         g = site.gt
         het = g == HET
         nonref = het | (g == HOM_ALT)

@@ -50,6 +50,7 @@ def assert_equal(a: Counters, b: Counters) -> None:
         assert x.keys() == y.keys(), name
         assert all(np.array_equal(x[k], y[k]) for k in x), name
     assert a.class_ti == b.class_ti and a.class_tv == b.class_tv
+    assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites
 
 
