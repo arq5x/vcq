@@ -1,0 +1,77 @@
+# vcq: notes for Claude Code
+
+vcq estimates the precision and sensitivity of a multi-sample VCF without a
+truth set. This file is the working brief. Read it first, then
+`docs/ROADMAP.md` for what to build next.
+
+## Where things are
+
+- `docs/design/`: the design document and implementation plan (the source of
+  truth for scope and decisions). If it is empty, ask the user to export both
+  tabs of the design document to Markdown and put them there.
+- `docs/architecture.md`: how the code is laid out and why.
+- `docs/ROADMAP.md`: what the prototype does, what is stubbed, what is next.
+- `docs/decisions/`: short records of decisions already made. Do not
+  relitigate them silently; add a new record if one needs to change.
+
+## Commands
+
+```bash
+pip install -e ".[dev]"            # setup
+pytest                             # fast suite (unit, property, integration), ~10 s
+pytest -m slow                     # statistical recovery tests, ~40 s
+python benchmarks/validate_simulation.py   # estimates vs simulated truth
+python benchmarks/performance.py           # scan throughput
+vcq simulate --out example/        # example data with known error rates
+ruff check src tests && ruff format --check src tests
+```
+
+## Rules of the codebase
+
+1. **Only `src/vcq/scan/reader.py` imports cyvcf2.** Estimators receive
+   `Counters` and never see a VCF.
+2. **Counters are sums.** Every field in `Counters` must merge by addition, so
+   the parallel scan equals the serial scan. `tests/property/test_counters.py`
+   enforces this; extend it when you add a field.
+3. **One estimator, one file, one docs page, tests.** See
+   `docs/how-to-add-an-estimator.md`. `tests/test_registry.py` fails if the
+   docs page or recovery test is missing.
+4. **Two shared units.** Estimators return `FP_PER_MB` (false-positive
+   non-reference genotype calls per sample per Mb) or `SENSITIVITY`. Convert
+   inside the estimator so pooling stays trivial.
+5. **Skipping is a value.** Return `Skipped(name, reason)`; never raise for
+   missing inputs.
+6. **Public API is what `src/vcq/__init__.py` exports.** Changing it, the CLI
+   flags, or the JSON schema is a versioned change. Bump `SCORE_VERSION` when
+   pooling, weights, or grade rules change.
+7. **The report reads JSON only.** `report/` does no statistics.
+8. **Plain code.** Pure functions on numpy arrays, frozen dataclasses,
+   NumPy-style docstrings with units and shapes, type hints. Comments explain
+   why, not what.
+9. **Never state a validation result you have not run.** Numbers in
+   `docs/validation.md` and the README come from `benchmarks/`; regenerate
+   them when behaviour changes.
+
+## Decisions already made by the project owner
+
+- Name: `vcq`. Python on cyvcf2. Interactive HTML report.
+- Humans (GRCh38) first; non-human species are deferred.
+- Pedigree is optional; when present on real data, use peddy to compute
+  relatedness and validate the pedigree (`scan/sketch.py:peddy_check` is the
+  stub).
+- IBD segments are to be inferred internally from IBS on unphased genotypes
+  (IBIS / KING style), from common high-confidence SNVs only.
+- gVCF reference-confidence blocks are deferred.
+- Both joint-genotyped and merged single-sample VCFs must be supported;
+  merged input gets bounded estimates (not yet implemented).
+- An overall score, goodness-of-fit statistics, and dataset comparison are
+  required (score and basic comparison exist; fit statistics and the paired
+  bootstrap do not).
+- Positive controls measure recall directly (implemented).
+- Per-chromosome variant distribution view (implemented).
+
+## What the prototype has not seen
+
+Real data. Everything is validated on `vcq.simulate` output only. Expect
+surprises from multi-allelic sites, indels, missing AD, depth variation,
+ancestry structure, and scale.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="208 72 346 180" role="img" aria-label="vcq"
+     fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16">
+  <title>vcq</title>
+  <path d="M228 92L268 180L308 92" stroke="#0b0b0b"/>
+  <path d="M413.7 107.7A44 44 0 1 0 413.7 164.3" stroke="#0b0b0b"/>
+  <circle cx="490" cy="136" r="44" stroke="#0b0b0b"/>
+  <line x1="534" y1="92" x2="534" y2="236" stroke="#0b0b0b"/>
+  <path d="M468 138L484 154L512 118" stroke="#2a78d6" stroke-width="12"/>
+</svg>

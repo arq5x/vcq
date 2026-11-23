@@ -1,0 +1,310 @@
+"""Additive summary counters collected in one pass over a VCF.
+
+Design rule: every field is a sum. Two ``Counters`` built from disjoint
+parts of a VCF can be merged by addition, in any order, to give exactly the
+counters of the whole file. That is what makes the scan parallel and keeps
+memory independent of the number of sites
+(see docs/decisions/0002-additive-counters.md).
+
+Estimators read these counters and never see the VCF.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from vcq.config import RunConfig
+from vcq.scan.reader import HET, HOM_ALT, MISSING, Site
+from vcq.scan.sketch import Pedigree
+
+#: Frequency classes, defined on founders only.
+SINGLETON, RARE, COMMON = "singleton", "rare", "common"
+CLASSES = (SINGLETON, RARE, COMMON)
+
+
+@dataclass
+class ControlSet:
+    """Positive-control variants: known to be present in specific samples.
+
+    Attributes
+    ----------
+    rows
+        One dict per control with keys ``sample``, ``chrom``, ``pos``,
+        ``ref``, ``alt``, and optional ``source``.
+    index
+        Site key ``(chrom, pos, ref, alt)`` to a list of
+        ``(control_number, sample_index)``.
+    """
+
+    rows: list[dict]
+    index: dict[tuple, list[tuple[int, int]]]
+
+    @classmethod
+    def from_tsv(cls, path: str, samples: list[str]) -> "ControlSet":
+        """Read a tab-separated file with a header row.
+
+        Required columns: ``sample``, ``chrom``, ``pos``, ``ref``, ``alt``.
+        Controls naming a sample that is not in the VCF are kept and later
+        reported as ``sample absent``.
+        """
+        where = {s: i for i, s in enumerate(samples)}
+        rows: list[dict] = []
+        index: dict[tuple, list[tuple[int, int]]] = {}
+        with open(path) as handle:
+            header = handle.readline().rstrip("\n").split("\t")
+            for line in handle:
+                if not line.strip():
+                    continue
+                row = dict(zip(header, line.rstrip("\n").split("\t")))
+                row["pos"] = int(row["pos"])
+                number = len(rows)
+                rows.append(row)
+                if row["sample"] in where:
+                    key = (row["chrom"], row["pos"], row["ref"], row["alt"])
+                    index.setdefault(key, []).append((number, where[row["sample"]]))
+        return cls(rows=rows, index=index)
+
+
+@dataclass
+class Counters:
+    """Everything the estimators need, as mergeable sums.
+
+    Per-sample arrays have one entry per sample in VCF order. "Autosomal"
+    here means every contig that is not the non-PAR X chromosome.
+
+    Attributes
+    ----------
+    het, homalt, missing
+        Autosomal genotype counts per sample.
+    ti, tv
+        Transition and transversion counts among each sample's non-reference
+        SNV genotypes.
+    single, single_ti, single_tv
+        Per founder: founder-singleton sites carried, and their Ti and Tv.
+    x_het, x_homalt
+        Genotype counts on the non-PAR X (hets are impossible in males).
+    common_ab, single_ab, x_ab
+        Allele-fraction histograms per sample, shape ``(samples, ab_bins)``,
+        for hets at common sites, at founder singletons, and on non-PAR X.
+    chrom_nonref
+        Contig to per-sample non-reference genotype counts.
+    carrier_hist
+        ``(contig, window)`` to a histogram over the number of founders
+        carrying the site: entry ``c`` counts sites with ``c`` carriers.
+    window_counts
+        ``(contig, window)`` to ``[sites, non-reference genotypes]`` summed
+        over all samples; the genotype count is what exposes dropout.
+    class_ti, class_tv
+        Site-level Ti and Tv counts per frequency class.
+    rare_inf, rare_tx, common_inf, common_tx
+        Per trio: informative parental hets (one parent het, the other
+        hom-ref) and how many the child inherited, for singleton and common
+        sites.
+    control_obs
+        Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
+    """
+
+    n_samples: int
+    n_founders: int
+    n_trios: int
+    ab_bins: int
+    het: np.ndarray = field(init=False)
+    homalt: np.ndarray = field(init=False)
+    missing: np.ndarray = field(init=False)
+    ti: np.ndarray = field(init=False)
+    tv: np.ndarray = field(init=False)
+    single: np.ndarray = field(init=False)
+    single_ti: np.ndarray = field(init=False)
+    single_tv: np.ndarray = field(init=False)
+    x_het: np.ndarray = field(init=False)
+    x_homalt: np.ndarray = field(init=False)
+    common_ab: np.ndarray = field(init=False)
+    single_ab: np.ndarray = field(init=False)
+    x_ab: np.ndarray = field(init=False)
+    rare_inf: np.ndarray = field(init=False)
+    rare_tx: np.ndarray = field(init=False)
+    common_inf: np.ndarray = field(init=False)
+    common_tx: np.ndarray = field(init=False)
+    chrom_nonref: dict[str, np.ndarray] = field(default_factory=dict)
+    carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
+    window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
+    class_ti: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
+    class_tv: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
+    control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    n_sites: int = 0
+    n_skipped: int = 0
+    has_ad: bool = False
+
+    _PER_SAMPLE = (
+        "het", "homalt", "missing", "ti", "tv", "single", "single_ti",
+        "single_tv", "x_het", "x_homalt",
+    )
+    _PER_SAMPLE_AB = ("common_ab", "single_ab", "x_ab")
+    _PER_TRIO = ("rare_inf", "rare_tx", "common_inf", "common_tx")
+
+    def __post_init__(self) -> None:
+        for name in self._PER_SAMPLE:
+            setattr(self, name, np.zeros(self.n_samples, dtype=np.int64))
+        for name in self._PER_SAMPLE_AB:
+            setattr(self, name, np.zeros((self.n_samples, self.ab_bins), dtype=np.int64))
+        for name in self._PER_TRIO:
+            setattr(self, name, np.zeros(self.n_trios, dtype=np.int64))
+
+    # ------------------------------------------------------------------ merge
+    def merge(self, other: "Counters") -> "Counters":
+        """Add ``other`` into this object and return it."""
+        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO:
+            getattr(self, name).__iadd__(getattr(other, name))
+        for store, theirs in (
+            (self.chrom_nonref, other.chrom_nonref),
+            (self.carrier_hist, other.carrier_hist),
+            (self.window_counts, other.window_counts),
+        ):
+            for key, value in theirs.items():
+                if key in store:
+                    store[key] = store[key] + value
+                else:
+                    store[key] = value.copy()
+        for cls in CLASSES:
+            self.class_ti[cls] += other.class_ti[cls]
+            self.class_tv[cls] += other.class_tv[cls]
+        self.control_obs.update(other.control_obs)
+        self.n_sites += other.n_sites
+        self.n_skipped += other.n_skipped
+        self.has_ad = self.has_ad or other.has_ad
+        return self
+
+    # ----------------------------------------------------------- convenience
+    def total_carrier_hist(self) -> np.ndarray:
+        """Carrier histogram summed over all windows."""
+        total = np.zeros(self.n_founders + 1, dtype=np.int64)
+        for hist in self.carrier_hist.values():
+            total += hist
+        return total
+
+
+class Accumulator:
+    """Feeds :class:`Site` records into a :class:`Counters`.
+
+    Kept separate from ``Counters`` so the data (what is stored) and the
+    logic (how a site updates it) can each be read on their own.
+    """
+
+    def __init__(self, pedigree: Pedigree, config: RunConfig, controls: ControlSet | None = None):
+        self.config = config
+        self.controls = controls
+        self.founder_idx = np.flatnonzero(pedigree.founders)
+        self.child = pedigree.trios[:, 0]
+        self.father = pedigree.trios[:, 1]
+        self.mother = pedigree.trios[:, 2]
+        self.counters = Counters(
+            n_samples=len(pedigree.samples),
+            n_founders=pedigree.n_founders,
+            n_trios=len(pedigree.trios),
+            ab_bins=config.ab_bins,
+        )
+
+    def _ab_bins(self, site: Site, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Allele-fraction bin for each sample in ``idx`` that has depth."""
+        ref = site.ad_ref[idx].astype(np.float64)
+        alt = site.ad_alt[idx].astype(np.float64)
+        depth = ref + alt
+        ok = (depth > 0) & (ref >= 0) & (alt >= 0)
+        frac = alt[ok] / depth[ok]
+        bins = np.minimum((frac * self.config.ab_bins).astype(np.int64), self.config.ab_bins - 1)
+        return idx[ok], bins
+
+    def add(self, site: Site | None) -> None:
+        """Update the counters with one site (``None`` marks a skipped record)."""
+        c = self.counters
+        if site is None:
+            c.n_skipped += 1
+            return
+        if site.chrom in self.config.genome.excluded:
+            return
+        c.n_sites += 1
+        g = site.gt
+        het = g == HET
+        nonref = het | (g == HOM_ALT)
+        has_ad = site.ad_ref is not None
+        c.has_ad = c.has_ad or has_ad
+
+        if self.controls is not None:
+            hits = self.controls.index.get((site.chrom, site.pos, site.ref, site.alt))
+            if hits:
+                for number, s in hits:
+                    ad = (int(site.ad_ref[s]), int(site.ad_alt[s])) if has_ad else (-1, -1)
+                    c.control_obs[number] = (int(g[s]), *ad)
+
+        if site.chrom not in c.chrom_nonref:
+            c.chrom_nonref[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
+        c.chrom_nonref[site.chrom] += nonref
+
+        # Non-PAR X is kept apart: its hets feed the hemizygous estimator and
+        # its frequencies are not comparable with the autosomes.
+        if self.config.genome.is_hemizygous_x(site.chrom, site.pos):
+            c.x_het += het
+            c.x_homalt += g == HOM_ALT
+            if has_ad:
+                idx, bins = self._ab_bins(site, np.flatnonzero(het))
+                np.add.at(c.x_ab, (idx, bins), 1)
+            return
+
+        c.het += het
+        c.homalt += g == HOM_ALT
+        c.missing += g == MISSING
+
+        # Frequency class from founders only.
+        fg = g[self.founder_idx]
+        carriers = int((fg > 0).sum())
+        called = int((fg >= 0).sum())
+        key = (site.chrom, (site.pos - 1) // self.config.window)
+        hist = c.carrier_hist.get(key)
+        if hist is None:
+            hist = c.carrier_hist[key] = np.zeros(c.n_founders + 1, dtype=np.int64)
+        hist[carriers] += 1
+        window = c.window_counts.get(key)
+        if window is None:
+            window = c.window_counts[key] = np.zeros(2, dtype=np.int64)
+        window += (1, int(nonref.sum()))
+        if carriers == 0:
+            return  # seen only in non-founders; nothing more to count
+        af = fg[fg > 0].sum() / (2 * called) if called else 0.0
+        cls = SINGLETON if carriers == 1 else (COMMON if af >= self.config.common_af else RARE)
+
+        if site.is_snv:
+            if site.is_transition:
+                c.class_ti[cls] += 1
+                c.ti += nonref
+            else:
+                c.class_tv[cls] += 1
+                c.tv += nonref
+
+        if cls == SINGLETON:
+            s = int(self.founder_idx[np.argmax(fg > 0)])
+            c.single[s] += 1
+            if site.is_snv:
+                if site.is_transition:
+                    c.single_ti[s] += 1
+                else:
+                    c.single_tv[s] += 1
+            if has_ad and g[s] == HET:
+                idx, bins = self._ab_bins(site, np.array([s]))
+                np.add.at(c.single_ab, (idx, bins), 1)
+        elif cls == COMMON and has_ad:
+            idx, bins = self._ab_bins(site, np.flatnonzero(het))
+            np.add.at(c.common_ab, (idx, bins), 1)
+
+        # Transmission: one parent het, the other hom-ref, child called.
+        if c.n_trios and cls != RARE:
+            gf, gm, gc = g[self.father], g[self.mother], g[self.child]
+            informative = (((gf == HET) & (gm == 0)) | ((gm == HET) & (gf == 0))) & (gc >= 0)
+            transmitted = informative & (gc > 0)
+            if cls == SINGLETON:
+                c.rare_inf += informative
+                c.rare_tx += transmitted
+            else:
+                c.common_inf += informative
+                c.common_tx += transmitted

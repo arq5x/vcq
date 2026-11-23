@@ -1,0 +1,107 @@
+"""Command-line interface. Parses arguments and calls :mod:`vcq.api`.
+
+No analysis logic lives here. If a command needs new behaviour, add it to
+the API first and expose it here second.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from vcq import __version__
+
+
+def _add_common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--build", default="GRCh38", help="genome build (GRCh38 or sim)")
+    p.add_argument("--ped", help="pedigree file (PED); enables transmission estimates")
+    p.add_argument("--controls", help="positive-control variants (TSV); enables direct recall")
+    p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
+    p.add_argument("--threads", type=int, default=1, help="worker processes for the scan")
+    p.add_argument("--window", type=int, default=1_000_000, help="window size in bp for density and jackknife")
+    p.add_argument("--out", required=True, help="output directory")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="vcq", description=__doc__.splitlines()[0])
+    parser.add_argument("--version", action="version", version=f"vcq {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("run", help="assess one VCF")
+    p.add_argument("vcf")
+    p.add_argument("--label", help="name for this callset")
+    p.add_argument("--truth", help="truth JSON from 'vcq simulate' (validation only)")
+    _add_common(p)
+
+    p = sub.add_parser("compare", help="assess and compare several VCFs of the same samples")
+    p.add_argument("vcfs", nargs="+")
+    p.add_argument("--labels", help="comma-separated names, one per VCF")
+    p.add_argument("--truths", help="comma-separated truth JSON files (validation only)")
+    _add_common(p)
+
+    p = sub.add_parser("bundle", help="build an expectations bundle from a reference panel")
+    p.add_argument("action", choices=["build"])
+    p.add_argument("--panel", required=True, help="reference panel VCF")
+    p.add_argument("--build", default="GRCh38")
+    p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--out", required=True, help="output bundle (JSON)")
+
+    p = sub.add_parser("simulate", help="write a simulated example dataset with known error rates")
+    p.add_argument("--out", required=True, help="output directory")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--unrelated", type=int, default=80)
+    p.add_argument("--families", type=int, default=20)
+    p.add_argument("--panel", type=int, default=300)
+    p.add_argument("--chrom-length", type=int, default=3_000_000)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.command == "run":
+        from vcq.api import run
+
+        result = run(args.vcf, build=args.build, pedigree=args.ped, controls=args.controls,
+                     bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
+                     window=args.window)
+        result.write(args.out)
+        print(result.summary())
+        print(f"\nreport: {args.out}/vcq.html")
+
+    elif args.command == "compare":
+        from vcq.api import compare
+
+        labels = args.labels.split(",") if args.labels else [f"callset{i + 1}" for i in range(len(args.vcfs))]
+        if len(labels) != len(args.vcfs):
+            sys.exit("vcq compare: --labels must name every VCF")
+        truths = dict(zip(labels, args.truths.split(","))) if args.truths else None
+        comparison = compare(dict(zip(labels, args.vcfs)), truths=truths, build=args.build,
+                             pedigree=args.ped, controls=args.controls, bundle=args.bundle,
+                             threads=args.threads, window=args.window)
+        comparison.write(args.out)
+        print(comparison.summary())
+        print(f"\nreport: {args.out}/vcq.html")
+
+    elif args.command == "bundle":
+        from vcq.config import BUILDS, RunConfig
+        from vcq.expectations.empirical import build_bundle
+
+        provider = build_bundle(args.panel, RunConfig(genome=BUILDS[args.build], threads=args.threads))
+        provider.save(args.out)
+        print(f"bundle written: {args.out}  (panel of {provider.max_n})")
+
+    elif args.command == "simulate":
+        from vcq.simulate import simulate
+
+        manifest = simulate(args.out, n_unrelated=args.unrelated, n_families=args.families,
+                            n_panel=args.panel, chrom_length=args.chrom_length, seed=args.seed)
+        for label, info in manifest["modes"].items():
+            print(f"{label:11s} true FP/Mb {info['fp_per_mb']:6.2f}  true sensitivity "
+                  f"{info['sensitivity']:.3f}  true score {info['score']:.1f}")
+        print(f"\nwritten to {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

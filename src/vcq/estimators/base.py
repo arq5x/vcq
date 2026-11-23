@@ -1,0 +1,189 @@
+"""The estimator interface: the main extension point of vcq.
+
+An estimator turns counters into an :class:`Estimate` of one of two
+quantities, in shared units so that different estimators can be pooled:
+
+* ``FP_PER_MB``: false-positive non-reference genotype calls per sample per
+  megabase of autosome.
+* ``SENSITIVITY``: the fraction of true non-reference genotypes detected.
+
+To add an estimator, write one class in its own file, decorate it with
+:func:`register`, add tests, and add a docs page. Nothing else changes.
+See docs/how-to-add-an-estimator.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+from typing import Protocol
+
+import numpy as np
+
+from vcq.config import RunConfig
+from vcq.expectations.base import ExpectationProvider
+from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.sketch import Pedigree
+
+
+class Quantity(str, Enum):
+    """What an estimate measures."""
+
+    FP_PER_MB = "fp_per_mb"
+    SENSITIVITY = "sensitivity"
+
+
+class Dependence(str, Enum):
+    """How much an estimator relies on a demographic expectation."""
+
+    NONE = "none"
+    LOW = "low"
+    HIGH = "high"
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """One estimator's answer.
+
+    Attributes
+    ----------
+    estimator
+        Stable identifier, used in outputs and docs.
+    quantity
+        Which quantity ``value`` measures.
+    value, low, high
+        Point estimate and an approximate 95% interval.
+    n
+        Number of informative observations behind the estimate.
+    demography
+        Dependence on demographic expectations.
+    note
+        One sentence on the main assumption, shown in the report.
+    details
+        JSON-serializable extras for plots (curves, histograms, tables).
+    """
+
+    estimator: str
+    quantity: Quantity
+    value: float
+    low: float
+    high: float
+    n: int
+    demography: Dependence
+    note: str
+    details: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["quantity"] = self.quantity.value
+        d["demography"] = self.demography.value
+        return d
+
+
+@dataclass(frozen=True)
+class Skipped:
+    """An estimator that could not run, and why. Shown in the report."""
+
+    estimator: str
+    reason: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Context:
+    """Everything an estimator may read. Estimators never see the VCF.
+
+    Attributes
+    ----------
+    counters
+        Merged scan counters.
+    pedigree
+        Cohort structure, with sex filled in where it could be inferred.
+    autosome_mb, x_mb
+        Scanned autosomal and non-PAR X lengths in megabases.
+    expectations
+        The expectation provider, or ``None`` when no bundle was given.
+    controls
+        Positive controls, or ``None``.
+    """
+
+    counters: Counters
+    pedigree: Pedigree
+    config: RunConfig
+    autosome_mb: float
+    x_mb: float
+    expectations: ExpectationProvider | None = None
+    controls: ControlSet | None = None
+
+    @property
+    def singletons_per_mb(self) -> float:
+        """Mean founder-singleton sites per founder per Mb.
+
+        Several estimators measure the error fraction among singletons; this
+        converts that fraction into false positives per sample per Mb.
+        """
+        founders = self.pedigree.founders
+        return float(self.counters.single[founders].mean() / self.autosome_mb)
+
+
+class Estimator(Protocol):
+    """Implement this to add an estimator."""
+
+    name: str
+    demography: Dependence
+
+    def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
+        """Return one or more estimates, or a :class:`Skipped` with a reason."""
+        ...
+
+
+_REGISTRY: dict[str, type] = {}
+
+
+def register(cls: type) -> type:
+    """Class decorator that adds an estimator to the registry."""
+    _REGISTRY[cls.name] = cls
+    return cls
+
+
+def all_estimators() -> list[Estimator]:
+    """Instantiate every registered estimator, built-in and third-party.
+
+    Built-ins register on import. Third-party estimators are discovered
+    through the ``vcq.estimators`` entry-point group.
+    """
+    from importlib.metadata import entry_points
+
+    import vcq.estimators  # noqa: F401  (imports the built-in modules)
+
+    for point in entry_points(group="vcq.estimators"):
+        if point.name not in _REGISTRY:
+            try:
+                register(point.load())
+            except Exception:  # a broken plugin must not break the run
+                continue
+    return [cls() for cls in _REGISTRY.values()]
+
+
+def mean_interval(values: np.ndarray) -> tuple[float, float, float]:
+    """Mean of per-sample values with a normal 95% interval on the mean."""
+    values = np.asarray(values, dtype=float)
+    mean = float(values.mean())
+    if len(values) < 2:
+        return mean, mean, mean
+    half = 1.96 * float(values.std(ddof=1) / np.sqrt(len(values)))
+    return mean, mean - half, mean + half
+
+
+def wilson(successes: int, total: int) -> tuple[float, float, float]:
+    """Proportion with a Wilson 95% interval."""
+    if total == 0:
+        return float("nan"), 0.0, 1.0
+    z = 1.96
+    p = successes / total
+    denom = 1 + z**2 / total
+    centre = (p + z**2 / (2 * total)) / denom
+    half = z * np.sqrt(p * (1 - p) / total + z**2 / (4 * total**2)) / denom
+    return p, max(0.0, centre - half), min(1.0, centre + half)

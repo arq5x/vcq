@@ -1,0 +1,174 @@
+"""Integration tests: the pipeline end to end on a tiny simulated dataset."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+
+import numpy as np
+import pytest
+
+import vcq
+from vcq.cli import main
+from vcq.config import BUILDS, RunConfig
+from vcq.scan import reader, scan
+from vcq.scan.sketch import Pedigree, infer_sex
+
+
+@pytest.fixture(scope="module")
+def result(tiny, tiny_kwargs):
+    mode = tiny["modes"]["balanced"]
+    return vcq.run(mode["vcf"], truth=mode["truth"], **tiny_kwargs)
+
+
+def test_every_estimator_runs_with_full_inputs(result):
+    names = {e.estimator for e in result.estimates}
+    assert names == {"hemizygous", "allele_fraction", "titv", "rarefaction", "transmission", "controls"}
+    assert result.skipped == []
+    assert result.score is not None and result.score.grade == "A"
+
+
+def test_estimates_are_well_formed(result):
+    for e in result.estimates:
+        assert e.low <= e.value <= e.high, e.estimator
+        assert e.value >= 0 and e.n > 0 and e.note
+        if e.quantity is vcq.Quantity.SENSITIVITY:
+            assert 0 <= e.value <= 1
+
+
+def test_score_bounds(result):
+    s = result.score
+    assert 0 <= s.low <= s.value <= s.high <= 100
+    assert 0 <= s.precision[1] <= s.precision[0] <= s.precision[2] <= 1
+
+
+def test_vcf_only_run_skips_with_reasons(tiny):
+    r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim")
+    skipped = {s.estimator: s.reason for s in r.skipped}
+    assert set(skipped) == {"rarefaction", "transmission", "controls"}
+    assert all(skipped.values())
+    assert r.score is None  # no sensitivity estimator without extra inputs
+
+
+def test_parallel_scan_equals_serial(tiny):
+    path = tiny["modes"]["balanced"]["vcf"]
+    ped = Pedigree.from_ped(tiny["ped"], reader.sample_names(path))
+    serial = scan(path, ped, RunConfig(genome=BUILDS["sim"], threads=1)).counters
+    parallel = scan(path, ped, RunConfig(genome=BUILDS["sim"], threads=2)).counters
+    assert np.array_equal(serial.het, parallel.het)
+    assert np.array_equal(serial.total_carrier_hist(), parallel.total_carrier_hist())
+    assert np.array_equal(serial.common_ab, parallel.common_ab)
+    assert np.array_equal(serial.rare_tx, parallel.rare_tx)
+    assert serial.n_sites == parallel.n_sites
+
+
+def test_sex_is_inferred_without_a_pedigree(tiny):
+    path = tiny["modes"]["balanced"]["vcf"]
+    samples = reader.sample_names(path)
+    truth = Pedigree.from_ped(tiny["ped"], samples).sex
+    counters = scan(path, Pedigree.unrelated(samples), RunConfig(genome=BUILDS["sim"])).counters
+    inferred = infer_sex(counters.x_het, counters.x_homalt, np.zeros(len(samples), dtype=np.int8))
+    assert np.array_equal(inferred, truth)
+
+
+def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
+    result.write(str(tmp_path))
+    for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
+        assert os.path.exists(tmp_path / name), name
+    saved = json.load(open(tmp_path / "report.json"))
+    assert saved["schema_version"] == 1
+    assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta"} <= set(saved)
+    html = (tmp_path / "vcq.html").read_text()
+    assert "Plotly" in html and '"label": "balanced"' in html
+    assert "http://" not in html.split("<script>")[0]  # no remote assets in the page shell
+
+
+def test_report_rebuilds_from_saved_json(result, tmp_path):
+    from vcq.report import build_html
+
+    result.to_json(str(tmp_path / "r.json"))
+    html = build_html([json.load(open(tmp_path / "r.json"))])
+    assert '"estimator": "hemizygous"' in html
+
+
+def test_controls_table_classifies_every_control(result):
+    controls = next(e for e in result.estimates if e.estimator == "controls")
+    table = controls.details["table"]
+    assert len(table) == 60
+    assert sum(controls.details["status_counts"].values()) == 60
+    assert {r["status"] for r in table} <= {
+        "detected", "detected, genotype differs", "called reference", "site absent", "no-call"}
+
+
+def test_run_without_contig_lengths_has_finite_densities(tmp_path):
+    """A header that declares no contig length must not yield inf densities.
+
+    FreeBayes and many merged VCFs write ``##contig=<ID=chr22>`` with no
+    ``length=``. The per-Mb denominator then has to fall back to the build's
+    reference length instead of dividing by zero.
+    """
+    vcf = tmp_path / "nolen.vcf"
+    samples = ["S1", "S2", "S3"]
+    lines = [
+        "##fileformat=VCFv4.2",
+        "##contig=<ID=chr22>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples),
+    ]
+    for i, pos in enumerate(range(16_000_000, 16_000_050)):
+        ref, alt = ("A", "G") if i % 2 else ("C", "T")
+        gts = ["0/1", "0/0", "1/1"] if i % 3 else ["0/0", "0/1", "0/0"]
+        lines.append(f"chr22\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\tGT\t" + "\t".join(gts))
+    vcf.write_text("\n".join(lines) + "\n")
+
+    r = vcq.run(str(vcf), build="GRCh38")
+    assert r.meta["autosome_mb"] > 0
+    assert math.isfinite(r.meta["calls_per_mb"])
+    for row in r.samples:
+        assert math.isfinite(row["nonref_per_mb"]), row["sample"]
+    # The per-chromosome view also falls back to the build's length, so the
+    # scanned contig still appears instead of vanishing from the report.
+    assert "chr22" in r.chromosomes["names"]
+
+
+def test_bundle_denominator_uses_only_scanned_contigs(tmp_path):
+    """build_bundle must normalize by scanned length too, like a run does."""
+    from vcq.config import BUILDS, RunConfig
+    from vcq.expectations.empirical import build_bundle
+
+    vcf = tmp_path / "panel.vcf"
+    samples = ["P1", "P2", "P3", "P4"]
+    lines = [
+        "##fileformat=VCFv4.2",
+        "##contig=<ID=chr1,length=248956422>",
+        "##contig=<ID=chr22,length=50818468>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples),
+    ]
+    for i, pos in enumerate(range(16_000_000, 16_000_040)):  # chr1 is declared but never scanned
+        gts = ["0/1", "0/0", "1/1", "0/1"] if i % 2 else ["0/0", "0/1", "0/0", "1/1"]
+        lines.append(f"chr22\t{pos}\t.\tA\tG\t.\tPASS\t.\tGT\t" + "\t".join(gts))
+    vcf.write_text("\n".join(lines) + "\n")
+
+    provider = build_bundle(str(vcf), RunConfig(genome=BUILDS["GRCh38"]))
+    assert provider.meta["autosome_mb"] == pytest.approx(50.818468)
+
+
+def test_compare_orders_callsets_and_reports_difference(tiny, tiny_kwargs):
+    path = tiny["modes"]["balanced"]["vcf"]
+    comparison = vcq.compare({"a": path, "b": path}, **tiny_kwargs)
+    diff = comparison.difference("a", "b")
+    assert diff["difference"] == pytest.approx(0.0)
+    assert diff["low"] < 0 < diff["high"]
+
+
+def test_cli_run_and_bundle(tiny, tmp_path, capsys):
+    bundle = str(tmp_path / "bundle.json")
+    assert main(["bundle", "build", "--panel", tiny["panel"], "--build", "sim", "--out", bundle]) == 0
+    out = str(tmp_path / "report")
+    code = main(["run", tiny["modes"]["balanced"]["vcf"], "--build", "sim", "--ped", tiny["ped"],
+                 "--controls", tiny["controls"], "--bundle", bundle, "--out", out])
+    assert code == 0
+    assert "score" in capsys.readouterr().out
+    assert os.path.exists(os.path.join(out, "vcq.html"))

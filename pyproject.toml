@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vcq"
+version = "0.0.1"
+description = "Truth-free quality assessment for multi-sample VCFs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["cyvcf2>=0.31", "numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+# msprime and pysam are needed only to simulate example and test data.
+simulate = ["msprime>=1.3", "pysam>=0.22"]
+# peddy validates pedigrees on real human data (see docs/decisions/0003).
+pedigree = ["peddy>=0.4"]
+dev = ["pytest>=8", "hypothesis>=6", "ruff", "mypy", "msprime>=1.3", "pysam>=0.22"]
+
+[project.scripts]
+vcq = "vcq.cli:main"
+
+# Estimators register here. Third-party packages add their own entries
+# under the same group; see docs/how-to-add-an-estimator.md.
+[project.entry-points."vcq.estimators"]
+hemizygous = "vcq.estimators.hemizygous:HemizygousHets"
+allele_fraction = "vcq.estimators.allele_fraction:AlleleFractionMixture"
+titv = "vcq.estimators.titv:TiTvMixture"
+rarefaction = "vcq.estimators.rarefaction:Rarefaction"
+transmission = "vcq.estimators.transmission:Transmission"
+controls = "vcq.estimators.controls:PositiveControls"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+vcq = ["report/template.html", "report/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: statistical tests that simulate larger cohorts (run nightly)"]
+addopts = "-q -m 'not slow'"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

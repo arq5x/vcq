@@ -1,0 +1,351 @@
+"""Simulated cohorts with known error rates.
+
+This is the shared test and validation tooling: the test suite, the
+benchmarks, and ``vcq simulate`` all call :func:`simulate`. It produces
+
+* a cohort of unrelated people plus two-generation families, with a
+  hemizygous X in males,
+* the same cohort "called" in several modes, each with a known
+  false-positive rate and miss rate,
+* an error-free reference panel drawn from the same population, used to
+  build an expectations bundle,
+* a pedigree file, positive controls, and a truth file per mode.
+
+Requires the ``simulate`` extra (msprime and pysam).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+
+import numpy as np
+
+#: Calling modes: false-positive genotype calls per sample per Mb, and the
+#: probability that a true heterozygous genotype is missed.
+MODES: dict[str, dict[str, float]] = {
+    "strict": {"fp_per_mb": 2.0, "fn": 0.15},
+    "balanced": {"fp_per_mb": 8.0, "fn": 0.05},
+    "unfiltered": {"fp_per_mb": 60.0, "fn": 0.02},
+}
+
+_TRANSITION = {"A": "G", "G": "A", "C": "T", "T": "C"}
+_TRANSVERSIONS = {"A": "CT", "G": "CT", "C": "AG", "T": "AG"}
+MU, RHO = 1.25e-8, 1e-8
+
+
+@dataclass
+class _Chrom:
+    """True genotypes for one chromosome."""
+
+    name: str
+    length: int
+    pos: np.ndarray      # (sites,) 1-based positions, sorted, unique
+    ref: np.ndarray      # (sites,) single-letter strings
+    alt: np.ndarray
+    cohort: np.ndarray   # (sites, cohort samples) genotypes 0, 1, 2
+    panel: np.ndarray    # (sites, panel samples)
+    is_x: bool
+
+
+def _demography(scale: float = 1.0):
+    """A human-like history: 10,000 ancestral, recent exponential growth."""
+    import msprime
+
+    demography = msprime.Demography()
+    demography.add_population(initial_size=100_000 * scale, growth_rate=0.01)
+    demography.add_population_parameters_change(
+        time=230, growth_rate=0, initial_size=10_000 * scale
+    )
+    return demography
+
+
+def _haplotypes(n_diploid: int, length: int, seed: int, is_x: bool):
+    """Simulate founder haplotypes. Returns positions and a 0/1 matrix."""
+    import msprime
+
+    ts = msprime.sim_ancestry(
+        samples=n_diploid,
+        demography=_demography(0.75 if is_x else 1.0),
+        sequence_length=length,
+        recombination_rate=RHO,
+        random_seed=seed,
+    )
+    ts = msprime.sim_mutations(
+        ts, rate=MU, model=msprime.BinaryMutationModel(), random_seed=seed + 1
+    )
+    pos = np.floor(ts.tables.sites.position).astype(np.int64) + 1
+    hap = ts.genotype_matrix().astype(np.int8)
+    keep = np.concatenate(([True], np.diff(pos) > 0))  # unique positions
+    return pos[keep], np.minimum(hap[keep], 1)
+
+
+def _gamete(h1, h2, pos, length, rng):
+    """One recombinant gamete from a parent's two haplotypes."""
+    start = rng.integers(2)
+    n_cross = rng.poisson(length * RHO)
+    if n_cross == 0:
+        return (h1, h2)[start]
+    breaks = np.sort(rng.integers(1, length, size=n_cross))
+    pick = (start + np.searchsorted(breaks, pos)) % 2
+    return np.where(pick == 0, h1, h2)
+
+
+def _alleles(n: int, rng, ti_fraction: float):
+    """Random ref and alt bases with a chosen transition fraction."""
+    ref = rng.choice(list("ACGT"), size=n)
+    is_ti = rng.random(n) < ti_fraction
+    coin = rng.integers(2, size=n)
+    alt = np.array(
+        [_TRANSITION[r] if t else _TRANSVERSIONS[r][c] for r, t, c in zip(ref, is_ti, coin)]
+    )
+    return ref, alt
+
+
+def _true_chrom(name, length, seed, is_x, n_panel, founders_sex, families, kid_sex, rng):
+    """Build true genotypes for panel and cohort (founders then children)."""
+    n_cf = len(founders_sex)
+    pos, hap = _haplotypes(n_panel + n_cf, length, seed, is_x)
+
+    def pair(i):  # the two founder haplotypes of individual i (panel first)
+        return hap[:, 2 * i], hap[:, 2 * i + 1]
+
+    def geno(a, b, male):
+        return 2 * a if (is_x and male) else a + b
+
+    panel = np.stack([sum(pair(i)) for i in range(n_panel)], axis=1).astype(np.int8)
+    columns = []
+    cohort_haps = []
+    for j, sex in enumerate(founders_sex):
+        a, b = pair(n_panel + j)
+        cohort_haps.append((a, b))
+        columns.append(geno(a, b, sex == 1))
+    for (father, mother), sexes in zip(families, kid_sex):
+        fa, fb = cohort_haps[father]
+        ma, mb = cohort_haps[mother]
+        for sex in sexes:
+            from_mother = _gamete(ma, mb, pos, length, rng)
+            if is_x:
+                from_father = fa  # a father passes his single X to daughters
+                columns.append(2 * from_mother if sex == 1 else from_father + from_mother)
+            else:
+                columns.append(_gamete(fa, fb, pos, length, rng) + from_mother)
+    cohort = np.stack(columns, axis=1).astype(np.int8)
+    ref, alt = _alleles(len(pos), rng, ti_fraction=0.68)
+    return _Chrom(name, length, pos, ref, alt, cohort, panel, is_x)
+
+
+def _write_vcf(path, samples, contigs, rows, with_ad: bool):
+    """Write rows to a bgzipped, tabix-indexed VCF."""
+    import pysam
+
+    gt_text = np.array(["0/0", "0/1", "1/1"])
+    plain = path[:-3]
+    with open(plain, "w") as out:
+        out.write("##fileformat=VCFv4.2\n")
+        for name, length in contigs.items():
+            out.write(f"##contig=<ID={name},length={length}>\n")
+        out.write('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n')
+        if with_ad:
+            out.write('##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depths">\n')
+            out.write('##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">\n')
+        out.write("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples) + "\n")
+        for chrom, pos, ref, alt, g, ad_ref, ad_alt in rows:
+            head = f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\t"
+            if with_ad:
+                fields = [
+                    f"{t}:{r},{a}:{r + a}"
+                    for t, r, a in zip(gt_text[g], ad_ref.tolist(), ad_alt.tolist())
+                ]
+                out.write(head + "GT:AD:DP\t" + "\t".join(fields) + "\n")
+            else:
+                out.write(head + "GT\t" + "\t".join(gt_text[g]) + "\n")
+    pysam.tabix_compress(plain, path, force=True)
+    pysam.tabix_index(path, preset="vcf", force=True)
+    os.remove(plain)
+
+
+def _depths(g, is_fp_row, half_depth, rng, mean_depth=30):
+    """Read depths for one site given called genotypes."""
+    depth = rng.poisson(np.where(half_depth, mean_depth / 2, mean_depth))
+    depth = np.maximum(depth, 4)
+    if is_fp_row:  # error hets: skewed, low allele fraction
+        p = np.where(g == 1, rng.beta(2.5, 7.0, size=len(g)), 0.003)
+        alt = rng.binomial(depth, p)
+        alt = np.where(g == 1, np.maximum(alt, 2), alt)
+    else:
+        p_het = np.clip(rng.normal(0.48, 0.04, size=len(g)), 0.2, 0.8)
+        p = np.where(g == 1, p_het, np.where(g == 2, 0.995, 0.003))
+        alt = rng.binomial(depth, p)
+    return depth - alt, alt
+
+
+def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool):
+    """Apply one calling mode's errors to a chromosome.
+
+    Returns VCF rows and truth tallies (true, retained, and false-positive
+    non-reference genotypes per sample).
+    """
+    g_true = chrom.cohort
+    n_sites, n = g_true.shape
+    u = rng.random(g_true.shape)
+    dropped = ((g_true == 1) & (u < mode["fn"])) | ((g_true == 2) & (u < mode["fn"] / 5))
+    if anomalies and not chrom.is_x:
+        if chrom.name == "chr2":  # one sample loses most of a chromosome
+            dropped[:, 5] |= (g_true[:, 5] > 0) & (rng.random(n_sites) < 0.6)
+        if chrom.name == "chr3":  # a dropout region shared by everyone
+            lo, hi = int(chrom.length * 0.35), int(chrom.length * 0.5)
+            window = (chrom.pos >= lo) & (chrom.pos < hi)
+            dropped[window] |= (g_true[window] > 0) & (rng.random((window.sum(), n)) < 0.9)
+    g_called = np.where(dropped, 0, g_true).astype(np.int8)
+
+    # False positives: mostly unique positions, a tenth at recurrent sites.
+    mb = chrom.length / 1e6
+    pool = rng.integers(1, chrom.length, size=max(1, int(50 * mb)))
+    taken = set(chrom.pos.tolist())
+    fp_sites: dict[int, list[int]] = {}
+    for s in range(n):
+        k = rng.poisson(mode["fp_per_mb"] * mb)
+        systematic = rng.random(k) < 0.1
+        positions = np.where(systematic, rng.choice(pool, size=k), rng.integers(1, chrom.length, size=k))
+        for p in set(positions.tolist()) - taken:
+            fp_sites.setdefault(p, []).append(s)
+    fp_pos = np.array(sorted(fp_sites), dtype=np.int64)
+    fp_ref, fp_alt = _alleles(len(fp_pos), rng, ti_fraction=1 / 3)
+
+    half = male if chrom.is_x else np.zeros(n, dtype=bool)
+    rows = []
+    for i in np.flatnonzero(g_called.any(axis=1)):
+        ad_ref, ad_alt = _depths(g_called[i], False, half, rng)
+        rows.append((chrom.name, int(chrom.pos[i]), chrom.ref[i], chrom.alt[i], g_called[i], ad_ref, ad_alt))
+    fp_count = np.zeros(n, dtype=np.int64)
+    for p, r, a in zip(fp_pos, fp_ref, fp_alt):
+        g = np.zeros(n, dtype=np.int8)
+        g[fp_sites[int(p)]] = 1
+        fp_count += g
+        ad_ref, ad_alt = _depths(g, True, half, rng)
+        rows.append((chrom.name, int(p), r, a, g, ad_ref, ad_alt))
+    rows.sort(key=lambda row: row[1])
+    tallies = {
+        "true": (g_true > 0).sum(axis=0),
+        "retained": ((g_true > 0) & ~dropped).sum(axis=0),
+        "fp": fp_count,
+    }
+    return rows, tallies
+
+
+def simulate(
+    out_dir: str,
+    n_unrelated: int = 80,
+    n_families: int = 20,
+    kids_per_family: int = 2,
+    n_panel: int = 300,
+    n_autosomes: int = 3,
+    chrom_length: int = 3_000_000,
+    n_controls: int = 200,
+    seed: int = 1,
+    modes: dict[str, dict[str, float]] | None = None,
+    anomalies: bool = True,
+) -> dict:
+    """Simulate a cohort, call it in several modes, and write everything.
+
+    Files written to ``out_dir``: ``<mode>.vcf.gz`` and ``<mode>.truth.json``
+    for each mode, ``panel.vcf.gz`` (error-free reference panel),
+    ``cohort.ped``, and ``controls.tsv``.
+
+    Returns a manifest dict with the file paths and the true rates.
+    """
+    modes = MODES if modes is None else modes
+    os.makedirs(out_dir, exist_ok=True)
+    rng = np.random.default_rng(seed)
+
+    # Cohort layout: unrelated founders, then family founders, then children.
+    founders_sex = [1 + (i % 2) for i in range(n_unrelated)]
+    families = []
+    for f in range(n_families):
+        families.append((n_unrelated + 2 * f, n_unrelated + 2 * f + 1))
+        founders_sex += [1, 2]
+    kid_sex = [[int(rng.integers(1, 3)) for _ in range(kids_per_family)] for _ in families]
+    names = [f"U{i:03d}" for i in range(n_unrelated)]
+    ped = [(name, name, "0", "0", s) for name, s in zip(names, founders_sex)]
+    sex = list(founders_sex)
+    for f in range(n_families):
+        names += [f"F{f:02d}_dad", f"F{f:02d}_mom"]
+        ped += [(f"F{f:02d}", names[-2], "0", "0", 1), (f"F{f:02d}", names[-1], "0", "0", 2)]
+    for f, sexes in enumerate(kid_sex):
+        for k, s in enumerate(sexes):
+            names.append(f"F{f:02d}_kid{k + 1}")
+            ped.append((f"F{f:02d}", names[-1], f"F{f:02d}_dad", f"F{f:02d}_mom", s))
+            sex.append(s)
+    male = np.array(sex) == 1
+    with open(os.path.join(out_dir, "cohort.ped"), "w") as out:
+        for fam, sid, dad, mom, s in ped:
+            out.write(f"{fam}\t{sid}\t{dad}\t{mom}\t{s}\t-9\n")
+
+    chrom_names = [f"chr{i + 1}" for i in range(n_autosomes)] + ["chrX"]
+    contigs = dict.fromkeys(chrom_names, chrom_length)
+    chroms = [
+        _true_chrom(name, chrom_length, seed * 1000 + 17 * i, name == "chrX",
+                    n_panel, founders_sex, families, kid_sex, rng)
+        for i, name in enumerate(chrom_names)
+    ]
+
+    panel_rows = []
+    for c in chroms:
+        for i in np.flatnonzero(c.panel.any(axis=1)):
+            panel_rows.append((c.name, int(c.pos[i]), c.ref[i], c.alt[i], c.panel[i], None, None))
+    panel_path = os.path.join(out_dir, "panel.vcf.gz")
+    _write_vcf(panel_path, [f"P{i:03d}" for i in range(n_panel)], contigs, panel_rows, with_ad=False)
+
+    # Positive controls: true non-reference genotypes on the autosomes.
+    picks = []
+    autosomes = [c for c in chroms if not c.is_x]
+    while len(picks) < n_controls:
+        c = autosomes[int(rng.integers(len(autosomes)))]
+        i, s = int(rng.integers(len(c.pos))), int(rng.integers(len(names)))
+        if c.cohort[i, s] > 0:
+            picks.append((names[s], c.name, int(c.pos[i]), c.ref[i], c.alt[i],
+                          "0/1" if c.cohort[i, s] == 1 else "1/1"))
+    controls_path = os.path.join(out_dir, "controls.tsv")
+    with open(controls_path, "w") as out:
+        out.write("sample\tchrom\tpos\tref\talt\tgenotype\tsource\n")
+        for row in picks:
+            out.write("\t".join(map(str, row)) + "\tsimulated truth\n")
+
+    manifest = {
+        "ped": os.path.join(out_dir, "cohort.ped"),
+        "panel": panel_path,
+        "controls": controls_path,
+        "samples": names,
+        "modes": {},
+    }
+    autosome_mb = n_autosomes * chrom_length / 1e6
+    for label, mode in modes.items():
+        rows, total = [], {"true": 0, "retained": 0, "fp": 0}
+        for c in chroms:
+            chrom_rows, tallies = _call_mode(c, mode, male, rng, anomalies)
+            rows += chrom_rows
+            if not c.is_x:
+                for key in total:
+                    total[key] = total[key] + tallies[key]
+        path = os.path.join(out_dir, f"{label}.vcf.gz")
+        _write_vcf(path, names, contigs, rows, with_ad=True)
+        fp_per_mb = float(total["fp"].mean() / autosome_mb)
+        sensitivity = float(total["retained"].sum() / total["true"].sum())
+        precision = float(total["retained"].sum() / (total["retained"].sum() + total["fp"].sum()))
+        truth = {
+            "label": label,
+            "fp_per_mb": fp_per_mb,
+            "sensitivity": sensitivity,
+            "precision": precision,
+            "score": 200 * precision * sensitivity / (precision + sensitivity),
+            "settings": mode,
+        }
+        truth_path = os.path.join(out_dir, f"{label}.truth.json")
+        with open(truth_path, "w") as out:
+            json.dump(truth, out, indent=2)
+        manifest["modes"][label] = {"vcf": path, "truth": truth_path, **truth}
+    with open(os.path.join(out_dir, "manifest.json"), "w") as out:
+        json.dump(manifest, out, indent=2)
+    return manifest

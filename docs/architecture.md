@@ -1,0 +1,67 @@
+# Architecture
+
+vcq is four layers. Each depends only on the ones below it.
+
+```
+cli.py            parse arguments, call the API, print a summary
+   |
+api.py            run(), compare(): orchestrate one assessment
+   |
+   +-- scan/          read the VCF once -> Counters
+   +-- estimators/    Counters -> Estimate (one file per estimator)
+   +-- expectations/  what a real population should look like
+   +-- scoring/       pool Estimates -> Score
+   |
+results.py        RunResult: plain data, serializes to JSON
+   |
+report/           JSON -> one self-contained HTML file
+```
+
+## The flow of one run
+
+1. `scan.reader` yields one `Site` per biallelic record. It is the only
+   module that imports cyvcf2.
+2. `scan.counters.Accumulator` folds each site into a `Counters` object.
+   Every field is a sum, so contigs are scanned in separate processes and
+   merged by addition.
+3. `scan.sketch` supplies the cohort structure: founders, trios, and sex
+   (from the pedigree, or inferred from X heterozygosity).
+4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
+   expectations and controls) and hands it to every registered estimator.
+5. Each estimator returns `Estimate` objects in one of two shared units, or
+   a `Skipped` with a reason.
+6. `scoring.score` pools the estimates and computes the overall score.
+7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
+   template.
+
+## The ideas that hold it together
+
+**Founders define frequency.** Relatives share rare variants, so frequency
+classes (singleton, rare, common) are computed on founders only: samples
+with no parent in the cohort.
+
+**A trusted class and a test class.** Most estimators compare a class of
+calls that is almost certainly real (common variants, or variants seen in
+relatives) with a class under suspicion (singletons). The error rate is the
+mixture fraction that explains the difference.
+
+**Two units.** Every estimator reports false-positive calls per sample per
+megabase, or sensitivity. That makes pooling a few lines of code and makes
+estimators directly comparable in the report.
+
+**Expectations are a plug-in.** Estimators that need to know what a real
+population looks like ask an `ExpectationProvider`. The only provider so
+far derives everything from a reference panel's carrier histogram by
+hypergeometric subsampling.
+
+## Where to change things
+
+| To do this | Change this |
+| --- | --- |
+| Read VCFs faster or differently | `scan/reader.py` only |
+| Collect a new statistic | `scan/counters.py` (field, `add`, `merge`) and the property tests |
+| Add an estimator | New file in `estimators/`; see how-to-add-an-estimator.md |
+| Change how estimates combine | `scoring/__init__.py`; bump `SCORE_VERSION` |
+| Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
+| Support another build | Add a `GenomeConfig` to `config.BUILDS` |
+| Add a command | `api.py` first, then `cli.py` |

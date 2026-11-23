@@ -1,0 +1,341 @@
+"""The public entry points: :func:`run` and :func:`compare`.
+
+The command line is a thin wrapper over these two functions, so anything it
+does can be done from Python.
+
+The flow of a run, top to bottom:
+
+1. read sample names and the pedigree (:mod:`vcq.scan.sketch`),
+2. scan the VCF once into counters (:mod:`vcq.scan`),
+3. hand the counters to every estimator (:mod:`vcq.estimators`),
+4. pool the estimates into a score (:mod:`vcq.scoring`),
+5. assemble a :class:`~vcq.results.RunResult`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import warnings
+from dataclasses import replace
+
+import numpy as np
+
+from vcq import __version__
+from vcq.config import BUILDS, GenomeConfig, RunConfig
+from vcq.estimators.base import Context, Estimate, Skipped, all_estimators
+from vcq.expectations.empirical import EmpiricalProvider
+from vcq.results import Comparison, RunResult
+from vcq.scan import reader, scan
+from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.sketch import MALE, Pedigree, infer_sex
+from vcq.scoring import SCORE_VERSION, score
+
+
+def run(
+    vcf: str,
+    build: str = "GRCh38",
+    pedigree: str | None = None,
+    controls: str | None = None,
+    bundle: str | None = None,
+    threads: int = 1,
+    label: str | None = None,
+    truth: str | None = None,
+    window: int = 1_000_000,
+) -> RunResult:
+    """Assess one multi-sample VCF.
+
+    Parameters
+    ----------
+    vcf
+        Path to a VCF or BCF. An index enables parallel scanning.
+    build
+        Genome build name; one of :data:`vcq.config.BUILDS`.
+    pedigree
+        Optional PED file. Enables the transmission estimator.
+    controls
+        Optional TSV of positive-control variants. Enables direct recall.
+    bundle
+        Optional expectations bundle (from ``vcq bundle build``). Enables
+        the rarefaction estimator and expected-density comparisons.
+    threads
+        Worker processes for the scan.
+    label
+        Name for this callset; defaults to the file name.
+    truth
+        Optional truth JSON from ``vcq simulate``, shown in the report so
+        estimates can be checked against known rates.
+    window
+        Window size in base pairs for the density track and the jackknife.
+
+    Returns
+    -------
+    RunResult
+        Score, estimates, per-sample metrics, and everything the report shows.
+    """
+    started = time.time()
+    config = RunConfig(genome=BUILDS[build], threads=threads, window=window)
+    samples = reader.sample_names(vcf)
+    ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
+    control_set = ControlSet.from_tsv(controls, samples) if controls else None
+    provider = EmpiricalProvider.load(bundle) if bundle else None
+
+    result = scan(vcf, ped, config, control_set)
+    counters = result.counters
+    ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
+
+    for message in check_build(result.contigs, config.genome):
+        warnings.warn(f"vcq: {message}", stacklevel=2)
+    autosome_mb, x_mb, unknown = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
+    if unknown:
+        warnings.warn(
+            f"vcq: no contig length for {unknown} (not in the VCF header or the "
+            f"{config.genome.name} reference); these contigs are excluded from per-Mb rates",
+            stacklevel=2,
+        )
+    if autosome_mb <= 0:
+        warnings.warn(
+            "vcq: no usable autosomal length was found, so per-Mb rates are unavailable; "
+            "check that the VCF's contigs match --build",
+            stacklevel=2,
+        )
+    ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set)
+
+    estimates: list[Estimate] = []
+    skipped: list[Skipped] = []
+    for estimator in all_estimators():
+        outcome = estimator.estimate(ctx)
+        if isinstance(outcome, Skipped):
+            skipped.append(outcome)
+        else:
+            estimates.extend(outcome)
+
+    calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
+    overall, pooled = score(estimates, calls_per_mb)
+    return RunResult(
+        label=label or os.path.basename(vcf).split(".")[0],
+        score=overall,
+        estimates=estimates,
+        skipped=skipped,
+        pooled=pooled,
+        samples=_sample_table(counters, ped, autosome_mb),
+        chromosomes=_chromosome_table(counters, ped, result.contigs, config.genome, provider),
+        windows=_window_table(counters, config, provider),
+        meta={
+            "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
+            "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
+            "n_trios": int(len(ped.trios)), "n_sites": counters.n_sites,
+            "n_skipped_multiallelic": counters.n_skipped, "autosome_mb": autosome_mb,
+            "x_mb": x_mb, "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
+            "seconds": round(time.time() - started, 2), "threads": threads,
+            "vcq_version": __version__, "score_version": SCORE_VERSION,
+        },
+        truth=json.load(open(truth)) if truth else None,
+    )
+
+
+def compare(vcfs: dict[str, str], truths: dict[str, str] | None = None, **kwargs) -> Comparison:
+    """Assess several callsets of the same samples and line them up.
+
+    Parameters
+    ----------
+    vcfs
+        Label to VCF path.
+    truths
+        Optional label to truth JSON (simulated data only).
+    **kwargs
+        Passed to :func:`run` for every callset (build, pedigree, ...).
+    """
+    truths = truths or {}
+    return Comparison(
+        [run(path, label=label, truth=truths.get(label), **kwargs) for label, path in vcfs.items()]
+    )
+
+
+# --------------------------------------------------------------------------
+# Build consistency and per-Mb normalization.
+# --------------------------------------------------------------------------
+
+def check_build(header_lengths: dict[str, int], genome: GenomeConfig) -> list[str]:
+    """Warn when the VCF header disagrees with the chosen build.
+
+    A length mismatch for a contig the build knows is a strong sign of the
+    wrong ``--build`` (an hg19 VCF scanned as GRCh38). When the header
+    declares contigs but none match the build's naming, that is flagged too,
+    because a GRCh37/b37 file run under GRCh38 would silently lose its sex
+    chromosome and every contig-length fallback.
+
+    Parameters
+    ----------
+    header_lengths
+        Contig lengths from the VCF header.
+    genome
+        The chosen build. Builds with no reference lengths (the simulated
+        build) are never flagged.
+
+    Returns
+    -------
+    list of str
+        Human-readable warnings, empty when the header looks consistent.
+    """
+    ref = genome.reference_lengths
+    if not ref or not header_lengths:
+        return []
+    overlap = [c for c in header_lengths if c in ref]
+    if not overlap:
+        return [
+            f"none of the VCF's contigs match {genome.name} names "
+            f"(for example {genome.x_chrom}); is --build correct?"
+        ]
+    mismatched = sorted(c for c in overlap if header_lengths[c] != ref[c])
+    if mismatched:
+        c = mismatched[0]
+        return [
+            f"contig {c} length {header_lengths[c]} does not match {genome.name} "
+            f"({ref[c]}); is --build correct?"
+        ]
+    return []
+
+
+def _scanned_mb(
+    scanned: set[str], header_lengths: dict[str, int], genome: GenomeConfig
+) -> tuple[float, float, list[str]]:
+    """Autosomal and X lengths, in Mb, over the contigs actually scanned.
+
+    The denominator for per-Mb rates is the contigs that produced at least
+    one site, not every contig the header declares; otherwise a single
+    chromosome or an exome is divided by the whole genome. Each contig's
+    length is taken from the VCF header when present, and from the build's
+    reference lengths when the header omits it (a common FreeBayes habit).
+
+    Parameters
+    ----------
+    scanned
+        Names of contigs that produced sites (``counters.chrom_nonref`` keys).
+        Excluded contigs never appear here, since the scan drops them.
+    header_lengths
+        Contig lengths from the VCF header; may be missing or zero.
+    genome
+        The genome build, for the X chromosome, its PAR spans, and the
+        reference-length fallback.
+
+    Returns
+    -------
+    autosome_mb, x_mb, unknown
+        Autosomal Mb (everything but the X chromosome), non-PAR X Mb, and the
+        sorted names of scanned contigs with no known length. Both lengths are
+        finite; unknown contigs contribute zero rather than dividing by zero.
+    """
+    x_par = sum(end - start + 1 for start, end in genome.par)
+    autosome = x = 0
+    unknown: list[str] = []
+    for contig in scanned:
+        length = header_lengths.get(contig) or genome.reference_lengths.get(contig, 0)
+        if length <= 0:
+            unknown.append(contig)
+            continue
+        if contig == genome.x_chrom:
+            x += max(0, length - x_par)
+        else:
+            autosome += length
+    return autosome / 1e6, x / 1e6, sorted(unknown)
+
+
+# --------------------------------------------------------------------------
+# Tables for the report. Each is a small pure function of the counters.
+# --------------------------------------------------------------------------
+
+def _robust_z(values: np.ndarray) -> np.ndarray:
+    """Z-scores from the median and MAD, so outliers do not hide themselves."""
+    median = np.nanmedian(values)
+    mad = np.nanmedian(np.abs(values - median)) * 1.4826
+    return (values - median) / mad if mad > 0 else np.zeros_like(values)
+
+
+def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
+    """Per-sample metrics with outlier flags (robust |z| above 4)."""
+    nonref = c.het + c.homalt
+    nonref_per_mb = nonref / autosome_mb if autosome_mb > 0 else np.zeros_like(nonref, dtype=float)
+    het_hom = c.het / np.maximum(1, c.homalt)
+    titv = c.ti / np.maximum(1, c.tv)
+    bins = (np.arange(c.ab_bins) + 0.5) / c.ab_bins
+    ab_mean = (c.common_ab * bins).sum(axis=1) / np.maximum(1, c.common_ab.sum(axis=1))
+    z = {"nonref": _robust_z(nonref_per_mb), "het_hom": _robust_z(het_hom), "titv": _robust_z(titv)}
+    rows = []
+    for i, name in enumerate(ped.samples):
+        flags = [k for k, v in z.items() if abs(v[i]) > 4]
+        rows.append({
+            "sample": name,
+            "sex": {MALE: "male", 2: "female"}.get(int(ped.sex[i]), "unknown"),
+            "founder": bool(ped.founders[i]),
+            "nonref_per_mb": round(float(nonref_per_mb[i]), 2),
+            "het": int(c.het[i]), "hom_alt": int(c.homalt[i]),
+            "het_hom_ratio": round(float(het_hom[i]), 3),
+            "titv": round(float(titv[i]), 3),
+            "singletons": int(c.single[i]),
+            "x_het": int(c.x_het[i]),
+            "mean_het_allele_fraction": round(float(ab_mean[i]), 3) if c.has_ad else None,
+            "missing": int(c.missing[i]),
+            "outlier": ",".join(flags),
+        })
+    return rows
+
+
+def _chromosome_table(c: Counters, ped: Pedigree, header_lengths: dict, genome: GenomeConfig, provider) -> dict:
+    """Observed over expected non-reference counts per sample and chromosome.
+
+    Each scanned contig's length comes from the header, or from the build's
+    reference lengths when the header omits it, so a contig still appears
+    even when its header line carries no ``length``. Autosomes are compared
+    with the bundle's expected density when a bundle is given, otherwise with
+    the cohort median. X is compared with the median of the same sex, because
+    males and females differ there.
+    """
+    x = genome.x_chrom
+    lengths = {}
+    for n in c.chrom_nonref:
+        length = header_lengths.get(n) or genome.reference_lengths.get(n, 0)
+        if length > 0:
+            lengths[n] = length
+    names = list(lengths)
+    density = {n: c.chrom_nonref[n] / (lengths[n] / 1e6) for n in names}
+    autosomes = [n for n in names if n != x]
+    if provider:
+        expected = provider.nonref_per_mb()
+    elif autosomes:
+        expected = float(np.median([np.median(density[n]) for n in autosomes]))
+    else:  # no scanned contig had a usable length
+        expected = 0.0
+    ratio = []
+    for n in names:
+        if n == x:
+            row = np.ones(len(ped.samples))
+            for sex in np.unique(ped.sex):
+                mask = ped.sex == sex
+                row[mask] = density[n][mask] / max(1e-9, np.median(density[n][mask]))
+        else:
+            row = density[n] / expected if expected else np.zeros(len(ped.samples))
+        ratio.append(np.round(row, 3).tolist())
+    return {"names": names, "samples": list(ped.samples), "ratio": ratio,
+            "expected_per_mb": expected, "reference": "bundle" if provider else "cohort median"}
+
+
+def _window_table(c: Counters, config: RunConfig, provider) -> list[dict]:
+    """Non-reference genotype density per window, relative to the median window.
+
+    Genotype density (not site density) is used because a region where most
+    genotypes are dropped still keeps its common sites. Windows below 0.6 of
+    the median are flagged as dropout, above 1.6 as excess.
+    """
+    keys = sorted(c.window_counts)
+    genotypes = np.array([c.window_counts[k][1] for k in keys], dtype=float)
+    median = float(np.median(genotypes)) if len(genotypes) else 0.0
+    rows = []
+    for (chrom, idx), count in zip(keys, genotypes):
+        ratio = count / median if median else 0.0
+        flag = "dropout" if ratio < 0.6 else ("excess" if ratio > 1.6 else "")
+        rows.append({"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
+                     "sites": int(c.window_counts[(chrom, idx)][0]),
+                     "nonref_genotypes": int(count), "ratio": round(float(ratio), 3), "flag": flag})
+    return rows
