@@ -29,23 +29,64 @@ def _scan_region(args: tuple) -> Counters:
     return acc.counters
 
 
+def _selected(regions: list[str], window: int) -> set[tuple[str, int]]:
+    """(contig, window-index) set from ``contig:start-end`` region strings."""
+    out: set[tuple[str, int]] = set()
+    for region in regions:
+        contig, span = region.split(":")
+        start = int(span.split("-")[0])
+        out.add((contig, (start - 1) // window))
+    return out
+
+
+def _scan_selected(path, pedigree, config, controls, selected):
+    """Single pass that keeps only sites inside the selected windows."""
+    acc = Accumulator(pedigree, config, controls)
+    for site in reader.iter_sites(path):
+        if site is not None and (site.chrom, (site.pos - 1) // config.window) not in selected:
+            continue
+        acc.add(site)
+    return acc.counters
+
+
 def scan(
     path: str,
     pedigree: Pedigree,
     config: RunConfig,
     controls: ControlSet | None = None,
+    regions: list[str] | None = None,
 ) -> ScanResult:
     """Read ``path`` once and return its counters.
 
     With ``config.threads > 1`` and an indexed VCF, each contig is scanned in
     its own process and the results are merged. Because counters are sums,
     the parallel result is identical to the serial one (this is tested).
+
+    With ``regions`` (a list of ``"contig:start-end"`` strings), only those
+    windows are scanned: via the index when present, otherwise in a single
+    pass that skips sites outside the selected windows (no decode saving).
+    Without ``regions`` the whole file is scanned, as before.
     """
     contigs = {
         name: length
         for name, length in reader.contig_lengths(path).items()
         if name not in config.genome.excluded
     }
+    if regions is not None:
+        if reader.has_index(path):
+            jobs = [(path, r, pedigree, config, controls) for r in regions]
+            if config.threads > 1 and len(jobs) > 1:
+                with Pool(min(config.threads, len(jobs))) as pool:
+                    parts = pool.map(_scan_region, jobs)
+            else:
+                parts = [_scan_region(job) for job in jobs]
+            counters = parts[0]
+            for part in parts[1:]:
+                counters.merge(part)
+        else:
+            counters = _scan_selected(path, pedigree, config, controls, _selected(regions, config.window))
+        return ScanResult(counters=counters, contigs=contigs)
+
     if config.threads > 1 and reader.has_index(path) and contigs:
         jobs = [(path, name, pedigree, config, controls) for name in contigs]
         with Pool(min(config.threads, len(jobs))) as pool:
