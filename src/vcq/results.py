@@ -107,6 +107,10 @@ class RunResult:
     def summary(self) -> str:
         """A short plain-text summary for the terminal."""
         lines = [f"vcq  {self.label}"]
+        if self.meta.get("mode", "full") != "full":
+            pct = 100 * self.meta.get("sampled_fraction", 1.0)
+            lines.append(f"  {self.meta['mode']} mode: {pct:.0f}% of the genome "
+                         f"(seed {self.meta.get('seed', 0)}); rerun full before reporting")
         if self.score:
             s = self.score
             lines += [

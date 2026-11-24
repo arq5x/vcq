@@ -71,3 +71,15 @@ def test_quick_estimate_is_near_full_but_wider(tiny, tiny_kwargs):
     assert (ti_quick.high - ti_quick.low) >= (ti_full.high - ti_full.low)
     if quick.score is not None:
         assert quick.score.sampled is True
+
+
+def test_cli_quick_mode_runs_and_prints_sampling(tiny, tmp_path, capsys):
+    from vcq.cli import main
+
+    out = str(tmp_path / "q")
+    code = main(["run", tiny["modes"]["balanced"]["vcf"], "--build", "sim",
+                 "--mode", "quick", "--windows", "4", "--seed", "2",
+                 "--window", "200000", "--out", out])
+    assert code == 0
+    printed = capsys.readouterr().out
+    assert "quick" in printed

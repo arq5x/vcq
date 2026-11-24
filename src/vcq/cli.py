@@ -19,6 +19,12 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan")
     p.add_argument("--window", type=int, default=1_000_000, help="window size in bp for density and jackknife")
+    p.add_argument("--mode", choices=["sketch", "quick", "full"], default="full",
+                   help="compute mode: sketch (triage), quick (sampled), full (default)")
+    p.add_argument("--windows", type=int, help="window budget for sketch/quick modes")
+    p.add_argument("--seed", type=int, default=0, help="seed for window sampling")
+    p.add_argument("--max-related-samples", type=int, default=1000,
+                   help="cap on samples used for relatedness (when implemented)")
     p.add_argument("--out", required=True, help="output directory")
 
 
@@ -64,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
 
         result = run(args.vcf, build=args.build, pedigree=args.ped, controls=args.controls,
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
-                     window=args.window)
+                     window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
+                     max_related_samples=args.max_related_samples)
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -78,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
         truths = dict(zip(labels, args.truths.split(","))) if args.truths else None
         comparison = compare(dict(zip(labels, args.vcfs)), truths=truths, build=args.build,
                              pedigree=args.ped, controls=args.controls, bundle=args.bundle,
-                             threads=args.threads, window=args.window)
+                             threads=args.threads, window=args.window, mode=args.mode,
+                             windows=args.windows, seed=args.seed,
+                             max_related_samples=args.max_related_samples)
         comparison.write(args.out)
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
