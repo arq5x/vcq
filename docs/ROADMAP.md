@@ -38,8 +38,14 @@ tested, and documented in this repository.
    bootstrap for comparisons, merged-input bounds, per-stratum pooling.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
    browser tests.
-9. **Performance.** Profile the per-site loop in `Accumulator.add`; move hot
-   paths to numba with a pure-Python twin; consider a compiled reader.
+9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
+   modes scan a seeded subset of genomic windows and lower the evidence grade
+   (see docs/superpowers/specs/2026-11-23-compute-modes-design.md). Sketch
+   mode's ancestry and relatedness panels await items 2 and 4. Still to do:
+   profile the per-site loop in `Accumulator.add`; move hot paths to numba
+   with a pure-Python twin; consider a compiled reader; make the
+   per-chromosome QC table divide by scanned (not whole-contig) length in
+   sampled modes.
 10. **Validation and release.** GIAB and pedigree truth against hap.py;
     documentation site; PyPI and Bioconda.
 

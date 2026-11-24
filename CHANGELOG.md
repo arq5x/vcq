@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
+  window sample, `quick` estimates from a seeded sample with a lowered
+  evidence grade, `full` is unchanged and the default. Sampled runs carry a
+  `sampled` flag and bump the score version to 0.2.
+- Per-Mb rates now divide by the length actually scanned, not every contig the
+  header declares, and fall back to the build's reference length when a header
+  omits it (no more `inf` densities on headerless VCFs). See
+  docs/decisions/0005-per-mb-denominator.md.
+- `GRCh37` and `b37` builds added; `check_build` warns when the header's
+  contig lengths or names disagree with `--build`.
+- Variant class (SNV/insertion/deletion/MNV) counted per site
+  (`meta.class_sites`); see docs/decisions/0006-variant-class-axis.md.
+- Per-sample outlier flags are suppressed below a minimum cohort size.
+
 ## 0.0.1 (prototype)
 
 - Single-pass scan with additive, mergeable counters; per-contig parallelism.
