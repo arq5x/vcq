@@ -1,0 +1,96 @@
+"""Pure window planning for the sampled compute modes.
+
+A plan is a list of 1-based inclusive ``(contig, start, end)`` windows to
+scan. The sketch and quick modes scan a seeded random subset; full mode scans
+every window. The matching per-Mb denominator sums the scanned spans, so
+sampled rates divide by the genome actually looked at (decision 0005).
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from vcq.config import GenomeConfig
+
+Region = tuple[str, int, int]
+
+
+def _resolved_length(contig: str, header_lengths: dict[str, int], genome: GenomeConfig) -> int:
+    """Header length if present and positive, else the build's reference length."""
+    return header_lengths.get(contig) or genome.reference_lengths.get(contig, 0)
+
+
+def _windows_of(contig: str, length: int, window: int) -> list[Region]:
+    """Every 1-based inclusive window tiling ``contig``."""
+    n = math.ceil(length / window)
+    return [(contig, i * window + 1, min((i + 1) * window, length)) for i in range(n)]
+
+
+def plan_windows(
+    declared: list[str],
+    header_lengths: dict[str, int],
+    genome: GenomeConfig,
+    mode: str,
+    windows: int | None,
+    window: int,
+    seed: int,
+) -> list[Region]:
+    """Plan which windows to scan.
+
+    Parameters
+    ----------
+    declared
+        Every contig named in the VCF header, in header order.
+    header_lengths
+        Contig lengths from the header (may omit contigs or lengths).
+    genome
+        Build, for excluded contigs and the reference-length fallback.
+    mode
+        ``"full"`` scans every window; ``"sketch"`` and ``"quick"`` sample.
+    windows
+        Window budget for sampled modes; ``None`` means "no cap" (full).
+    window
+        Window size in base pairs (``RunConfig.window``).
+    seed
+        Seed for window selection.
+
+    Returns
+    -------
+    list of (contig, start, end)
+        1-based inclusive windows, grouped by contig in ``declared`` order.
+    """
+    candidates: list[Region] = []
+    for contig in declared:
+        if contig in genome.excluded:
+            continue
+        length = _resolved_length(contig, header_lengths, genome)
+        if length > 0:
+            candidates.extend(_windows_of(contig, length, window))
+
+    if mode == "full" or windows is None or windows >= len(candidates):
+        return candidates
+
+    rng = np.random.default_rng(seed)
+    chosen = rng.choice(len(candidates), size=windows, replace=False)
+    return [candidates[i] for i in sorted(chosen.tolist())]
+
+
+def scanned_mb(regions: list[Region], genome: GenomeConfig) -> tuple[float, float]:
+    """Autosomal and non-PAR X megabases over the scanned windows.
+
+    X windows have their overlap with the pseudoautosomal regions removed, so
+    the hemizygous denominator matches the sites the scan keeps.
+    """
+    autosome = x = 0
+    for contig, start, end in regions:
+        if contig in genome.excluded:
+            continue
+        span = end - start + 1
+        if contig == genome.x_chrom:
+            par = sum(max(0, min(end, pe) - max(start, ps) + 1) for ps, pe in genome.par)
+            x += max(0, span - par)
+        else:
+            autosome += span
+    return autosome / 1e6, x / 1e6
