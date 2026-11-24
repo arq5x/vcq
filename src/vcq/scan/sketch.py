@@ -10,6 +10,8 @@ pedigree-based estimators never see them (docs/decisions/0003-peddy.md).
 from __future__ import annotations
 
 import os
+import tempfile
+import warnings
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -127,9 +129,11 @@ PEDDY_SITES = {"GRCh38": "GRCH38.sites", "GRCh37": "GRCH37.sites", "b37": "GRCH3
 REL_TOLERANCE = 0.17
 
 #: Fewest shared informative sites for peddy's relatedness on a pair to be
-#: judged. peddy samples ~25,000 sites; far fewer (a targeted panel, a single
-#: small contig) makes IBS0 and relatedness noise.
-MIN_PEDDY_SITES = 500
+#: judged. peddy samples ~24,000 sites genome-wide. A single chromosome
+#: gives a few hundred linked sites: on 1000 Genomes chr22 (577 sites) the
+#: relatedness of unrelated pairs spread from about -0.5 to +0.4, so a pair
+#: is judged only with genome-wide data (the same bar as ancestry).
+MIN_PEDDY_SITES = 5000
 
 _SEX_CODES = {"male": MALE, "1": MALE, "female": FEMALE, "2": FEMALE}
 _SEX_NAMES = {MALE: "male", FEMALE: "female", UNKNOWN_SEX: "unknown"}
@@ -200,7 +204,7 @@ def _records(frame) -> list[dict]:
     return list(frame)
 
 
-def judge_pairs(rows: list[dict]) -> list[dict]:
+def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
     """Decide which sample pairs contradict the pedigree.
 
     A pair contradicts the pedigree when peddy saw at least
@@ -221,6 +225,11 @@ def judge_pairs(rows: list[dict]) -> list[dict]:
         ``sample_duplication_error``, and optionally ``rel_difference``
         (pedigree minus observed relatedness).
 
+    pedigree_supplied
+        ``False`` when vcq built an all-unrelated PED because none was given;
+        a related pair is then reported as an unexpected relative rather
+        than as a pedigree contradiction.
+
     Returns
     -------
     list of dict
@@ -239,15 +248,24 @@ def judge_pairs(rows: list[dict]) -> list[dict]:
         reasons: list[str] = []
         if informative:
             if bool(row.get("parent_error", False)):
-                reasons.append(
-                    "parent-child in pedigree but not by IBS0"
-                    if pedigree_parents
-                    else "parent-child by IBS0 but not in pedigree"
-                )
+                if pedigree_parents:
+                    reasons.append("parent-child in pedigree but not by IBS0")
+                elif pedigree_supplied:
+                    reasons.append("parent-child by IBS0 but not in pedigree")
+                else:
+                    reasons.append("parent-child by IBS0")
             if bool(row.get("sample_duplication_error", False)):
                 reasons.append("duplicate samples")
-            if abs(diff) > REL_TOLERANCE:
-                reasons.append(f"relatedness {rel:.2f}, pedigree expects {expected:.2f}")
+            # Only relatedness above expectation suggests undeclared kin;
+            # below it, a pair the pedigree relates is contradicted. Strongly
+            # negative values between unrelated people reflect different
+            # ancestries, not a pedigree error.
+            if rel - expected > REL_TOLERANCE or (expected > 0 and expected - rel > REL_TOLERANCE):
+                reasons.append(
+                    f"relatedness {rel:.2f}, pedigree expects {expected:.2f}"
+                    if pedigree_supplied
+                    else f"unexpected relatives (relatedness {rel:.2f})"
+                )
         out.append(
             {
                 "sample_a": str(row["sample_a"]),
@@ -308,13 +326,45 @@ def _keep_pair(pair: dict) -> bool:
     return pair["contradicts"] or pair["pedigree_parents"] or pair["pedigree_relatedness"] > 0
 
 
-def peddy_check(vcf_path: str, ped_path: str, genome: GenomeConfig) -> PedigreeCheck:
-    """Validate a pedigree against the genotypes with peddy.
+def _quietly(func, *args, **kwargs):
+    """Call peddy with cyvcf2's empty-region warning silenced, in its workers too.
+
+    peddy queries every site on its list, so each contig the VCF declares but
+    does not contain prints one warning per site. Its worker processes start
+    fresh, so the filter goes through ``PYTHONWARNINGS`` as well.
+    """
+    key, rule = "PYTHONWARNINGS", "ignore:no intervals found"
+    before = os.environ.get(key)
+    os.environ[key] = f"{before},{rule}" if before else rule
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="no intervals found")
+            return func(*args, **kwargs)
+    finally:
+        if before is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = before
+
+
+def peddy_check(
+    vcf_path: str,
+    ped_path: str | None,
+    genome: GenomeConfig,
+    samples: list[str] | None = None,
+    has_depth: bool = True,
+) -> PedigreeCheck:
+    """Check relatedness (and a supplied pedigree) against the genotypes with peddy.
 
     Runs peddy's relatedness check (``Ped.ped_check``) and sex check on the
     VCF and judges each pair and sample with :func:`judge_pairs` and
     :func:`judge_sex`. peddy reads the VCF itself through cyvcf2; vcq code
     does not (docs/decisions/0007-peddy-reads-the-vcf.md).
+
+    Without a PED (``ped_path`` is ``None``) every sample is treated as
+    unrelated, so any related pair or duplicate peddy finds is reported as an
+    unexpected relationship (docs/decisions/0011). Nothing is excluded for
+    it: no trios are listed, and founders stay founders.
 
     Never raises. Returns a skipped check when peddy is not installed, when
     the build has no peddy site list (the simulated build, non-human data),
@@ -323,21 +373,34 @@ def peddy_check(vcf_path: str, ped_path: str, genome: GenomeConfig) -> PedigreeC
     Parameters
     ----------
     vcf_path, ped_path
-        The VCF and the six-column PED file.
+        The VCF and the six-column PED file, or ``None`` for no pedigree.
     genome
         The build; selects peddy's site list and the X PAR for the sex check.
+    samples
+        Sample names, needed only when ``ped_path`` is ``None``.
+    has_depth
+        Whether the VCF has FORMAT/DP. peddy drops genotypes below a depth
+        of 5; without DP every depth reads as missing, so the filter is off.
     """
     if genome.name not in PEDDY_SITES:
         return PedigreeCheck.skipped(f"peddy's site lists cover human GRCh37/GRCh38 only, not build {genome.name!r}")
     try:
         import peddy
     except ImportError:
-        return PedigreeCheck.skipped("peddy is not installed (pip install 'vcq[pedigree]')")
+        return PedigreeCheck.skipped("peddy is not installed (pip install peddy)")
 
     sites = os.path.join(os.path.dirname(peddy.__file__), PEDDY_SITES[genome.name])
+    supplied = ped_path is not None
+    min_depth = 5 if has_depth else 0
     try:
-        ped = peddy.Ped(ped_path)
-        pairs = judge_pairs(_records(ped.ped_check(vcf_path, sites=sites)))
+        with tempfile.TemporaryDirectory() as tmp:
+            if not supplied:
+                ped_path = os.path.join(tmp, "unrelated.ped")
+                with open(ped_path, "w") as fh:
+                    fh.writelines(f"{s}\t{s}\t0\t0\t0\t-9\n" for s in samples or [])
+            ped = peddy.Ped(ped_path)
+            rows = _records(_quietly(ped.ped_check, vcf_path, sites=sites, min_depth=min_depth))
+        pairs = judge_pairs(rows, pedigree_supplied=supplied)
     except Exception as err:  # peddy has many failure modes on real input; none may stop a run
         return PedigreeCheck.skipped(f"peddy relatedness failed: {type(err).__name__}: {err}")
     if not any(p["informative"] for p in pairs):
@@ -350,11 +413,11 @@ def peddy_check(vcf_path: str, ped_path: str, genome: GenomeConfig) -> PedigreeC
     x = genome.x_chrom.removeprefix("chr")
     pars = tuple(f"{x}:{start}-{end}" for start, end in genome.par)
     try:
-        sex = judge_sex(_records(ped.sex_check(vcf_path, pars=pars)))
+        sex = judge_sex(_records(_quietly(ped.sex_check, vcf_path, pars=pars))) if supplied else []
     except Exception as err:
         sex = []
         notes.append(f"peddy sex check failed: {type(err).__name__}: {err}")
-    if not sex and not notes:
+    if supplied and not sex and not notes:
         notes.append("peddy sex check found no X-chromosome sites")
     return PedigreeCheck(
         status="ok",

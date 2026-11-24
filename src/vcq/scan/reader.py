@@ -8,6 +8,7 @@ with a faster reader means changing this file and nothing else
 from __future__ import annotations
 
 import os
+import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -16,6 +17,19 @@ from cyvcf2 import VCF
 
 #: Genotype codes used throughout vcq.
 HOM_REF, HET, HOM_ALT, MISSING = 0, 1, 2, -1
+
+
+#: cyvcf2 warns for every region query on a contig that is declared in the
+#: header but has no records (a chr22-only file, a sampled window in a gap).
+#: An empty region is an expected answer, not a problem, so it is silenced.
+_EMPTY_REGION = "no intervals found"
+
+
+def _query(vcf: VCF, region: str):
+    """Records in ``region``; cyvcf2 warns while iterating, so filter there."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=_EMPTY_REGION)
+        yield from vcf(region)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +133,7 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
     """
     vcf = VCF(path, gts012=True)
     has_ad = vcf.contains("AD")
-    records = vcf(region) if region else vcf
+    records = _query(vcf, region) if region else vcf
     # The index query returns every record that overlaps the span, including
     # deletions that start in the previous window; keep only those starting here.
     start = int(region.rsplit(":", 1)[1].split("-")[0]) if region and ":" in region else None
@@ -143,3 +157,75 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
             ad_alt=v.gt_alt_depths if has_ad else None,
         )
     vcf.close()
+
+
+def has_format(path: str, field: str) -> bool:
+    """True if the header declares FORMAT ``field`` (for example ``"DP"``)."""
+    vcf = VCF(path)
+    try:
+        return any(
+            h.type == "FORMAT" and h.info().get("ID") == field for h in vcf.header_iter()
+        )
+    finally:
+        vcf.close()
+
+
+def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Genotypes of every sample at a list of biallelic sites.
+
+    Built for reference-panel projection (ancestry): peddy's site lists are
+    ~24,000 ``chrom:pos:ref:alt`` strings with unprefixed contig names, so a
+    site matches a record on ``chrom`` or ``chr`` + ``chrom`` with the same
+    position and alleles.
+
+    Parameters
+    ----------
+    path
+        VCF or BCF. With an index each site is a region query; without one
+        the file is read once and filtered.
+    sites
+        ``"chrom:pos:ref:alt"`` strings.
+
+    Returns
+    -------
+    found, genotypes
+        ``found``: bool, shape ``(len(sites),)``, the sites present as a
+        biallelic record. ``genotypes``: ``int8``, shape
+        ``(n_samples, found.sum())``, in site order, coded as peddy codes
+        them: 0 hom-ref, 1 het, 2 hom-alt, 3 missing.
+    """
+    vcf = VCF(path, gts012=True)
+    try:
+        declared = set(vcf.seqnames)
+    except (AttributeError, ValueError):
+        declared = set()
+    wanted: dict[tuple[str, int, str, str], int] = {}
+    for i, site in enumerate(sites):
+        chrom, pos, ref, alt = site.split(":")
+        name = chrom if chrom in declared else f"chr{chrom}" if f"chr{chrom}" in declared else None
+        if name is not None:
+            wanted[(name, int(pos), ref, alt)] = i
+    columns: dict[int, np.ndarray] = {}
+
+    def take(v) -> None:
+        if len(v.ALT) == 1:
+            i = wanted.get((v.CHROM, v.POS, v.REF, v.ALT[0]))
+            if i is not None and i not in columns:
+                columns[i] = v.gt_types.astype(np.int8)
+
+    try:
+        if has_index(path):
+            for chrom, pos, _, _ in wanted:
+                for v in _query(vcf, f"{chrom}:{pos}-{pos}"):
+                    take(v)
+        else:
+            for v in vcf:
+                take(v)
+    finally:
+        vcf.close()
+    found = np.zeros(len(sites), dtype=bool)
+    found[list(columns)] = True
+    order = np.flatnonzero(found)
+    n = len(sample_names(path))
+    genotypes = np.stack([columns[i] for i in order], axis=1) if len(order) else np.zeros((n, 0), np.int8)
+    return found, genotypes

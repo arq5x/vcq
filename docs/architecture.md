@@ -30,7 +30,10 @@ report/           JSON -> one self-contained HTML file
 3. `scan.sketch` supplies the cohort structure: founders, trios, and sex
    (from the pedigree, or inferred from X heterozygosity). On human builds a
    supplied pedigree is first checked with peddy, and trios the genotypes
-   contradict are dropped before the scan.
+   contradict are dropped before the scan. Relatedness is checked even
+   without a pedigree, and `scan.ancestry` projects every sample onto the
+   1000 Genomes panel; ancestry groups set the reference for per-sample
+   outlier flags (docs/decisions/0011).
 4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or

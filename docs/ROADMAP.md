@@ -24,7 +24,9 @@ tested, and documented in this repository.
    peddy's relatedness and sex checks on GRCh37/GRCh38, trios whose
    child-parent relatedness contradicts the pedigree are excluded before the
    scan, and the checks are recorded in `RunResult.pedigree_check` (JSON
-   schema 2). See docs/decisions/0007-peddy-reads-the-vcf.md. Still to do:
+   schema 2). See docs/decisions/0007-peddy-reads-the-vcf.md. Relatedness
+   now also runs without a pedigree, and ancestry is projected on every
+   human run (docs/decisions/0011). Still to do:
    run on real data (tested only with peddy's output mocked), show the check
    in the report, and decide whether cryptic relatives among founders should
    leave the frequency classes.
@@ -32,8 +34,9 @@ tested, and documented in this repository.
    and region context from BED files. Counters gain a stratum axis; estimators
    return one estimate per stratum. This is the largest structural change
    left, so do it before adding more estimators.
-4. **Human bundle.** Build from public high-coverage panels per ancestry;
-   infer ancestry by projection; add common-variant recall, frequency
+4. **Human bundle.** Build from public high-coverage panels per ancestry
+   (ancestry is already inferred by projection and used for outlier flags;
+   docs/decisions/0011); add common-variant recall, frequency
    concordance, mutation spectrum, and constraint estimators.
 5. **A sensitivity estimator that needs no extra input,** so a VCF-only run
    can produce a score.

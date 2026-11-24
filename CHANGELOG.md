@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Ancestry and relatedness run by default on GRCh37/GRCh38, in every mode,
+  with or without a pedigree (docs/decisions/0011). Each sample is
+  projected onto peddy's 1000 Genomes panel (`ancestry` top-level field;
+  `ancestry`, `ancestry_probability` per sample). Per-sample outlier flags
+  and the chromosome view's expected density now compare a sample with its
+  ancestry group (at least 10 samples) or else the whole cohort
+  (`outlier_reference`; `chromosomes.expected_by_group`). Without a
+  pedigree, peddy's relatedness check reports unexpected relatives and
+  duplicates and excludes nothing. Skipped with a reason on other builds,
+  on single chromosomes (too few reference sites), or with `--no-peddy`,
+  which now turns off both checks. **peddy and scikit-learn are now core
+  dependencies**; the `pedigree` extra is kept empty for compatibility.
+- The reader no longer prints cyvcf2's "no intervals found" warning for
+  every empty region query (contigs declared but absent, sampled windows in
+  gaps).
 - Pedigree validation with peddy (optional extra `pedigree`): on GRCh37/GRCh38
   a supplied PED is checked for relatedness and sex; trios whose child-parent
   relatedness contradicts it are excluded from the transmission estimator,

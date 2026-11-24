@@ -29,6 +29,7 @@ from vcq.config import BUILDS, GenomeConfig, RunConfig
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.empirical import EmpiricalProvider
 from vcq.results import Comparison, RunResult
+from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters
@@ -162,14 +163,19 @@ def _run(
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
     # never reach the transmission counters.
-    if not pedigree:
-        check = PedigreeCheck.skipped("no pedigree supplied")
-    elif not config.check_pedigree:
+    # Relatedness runs with or without a pedigree: without one, any related
+    # pair is reported as unexpected (docs/decisions/0011).
+    if not config.check_pedigree:
         check = PedigreeCheck.skipped("disabled by user")
     else:
-        check = peddy_check(vcf, pedigree, config.genome)
+        check = peddy_check(vcf, pedigree, config.genome, samples=samples,
+                            has_depth=reader.has_format(vcf, "DP"))
     n_trios_listed = int(len(ped.trios))
     ped, applied = apply_check(ped, check)
+    if config.check_pedigree:
+        ancestry = _ancestry(vcf, samples, config.genome, chroms)
+    else:
+        ancestry = anc.AncestryResult.skipped("disabled by user")
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = EmpiricalProvider.load(bundle) if bundle else None
     detection = _detect_input(vcf, ped, config, input_type)
@@ -250,8 +256,8 @@ def _run(
         estimates=estimates,
         skipped=skipped,
         pooled=pooled,
-        samples=_sample_table(counters, ped, autosome_mb),
-        chromosomes=_chromosome_table(counters, ped, result.contigs, config.genome, provider),
+        samples=_sample_table(counters, ped, autosome_mb, ancestry),
+        chromosomes=_chromosome_table(counters, ped, result.contigs, config.genome, provider, ancestry),
         windows=_window_table(counters, config, provider),
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
@@ -271,6 +277,7 @@ def _run(
         },
         truth=json.load(open(truth)) if truth else None,
         pedigree_check={**check.to_dict(), **applied},
+        ancestry=ancestry.to_dict(),
         # Agreement describes the reading the reported value comes from; with
         # merged input both transmission readings would otherwise count twice.
         fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
@@ -507,12 +514,60 @@ def _robust_z(values: np.ndarray) -> np.ndarray:
     return (values - median) / mad if mad > 0 else np.zeros_like(values)
 
 
-def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
+def _grouped_z(values: np.ndarray, group: np.ndarray) -> np.ndarray:
+    """Robust z-scores within ancestry groups.
+
+    Group 0 (``"cohort"``: small groups, ``UNKNOWN``, or no ancestry) is
+    scored against every sample; other groups against their own members.
+    See :func:`vcq.scan.ancestry.groups`.
+    """
+    z = _robust_z(values)
+    for g in np.unique(group):
+        if g == 0:
+            continue
+        members = group == g
+        z[members] = _robust_z(values[members])
+    return z
+
+
+def _ancestry(vcf: str, samples: list[str], genome: GenomeConfig, chroms: list[str] | None) -> anc.AncestryResult:
+    """Project the samples onto the 1000 Genomes panel; skipped with a reason when it cannot."""
+    reference = anc.load_reference(genome.name)
+    if reference is None:
+        if genome.name not in anc.SITE_LISTS:
+            return anc.AncestryResult.skipped(
+                f"the ancestry reference covers human GRCh37/GRCh38 only, not build {genome.name!r}"
+            )
+        return anc.AncestryResult.skipped("peddy's reference panel is not installed")
+    keep = np.ones(len(reference.sites), dtype=bool)
+    if chroms is not None:
+        wanted = {c.removeprefix("chr") for c in chroms}
+        keep = np.array([site.split(":", 1)[0] in wanted for site in reference.sites])
+    found = np.zeros(len(reference.sites), dtype=bool)
+    if keep.sum() < anc.MIN_SITES:  # not worth reading: too few sites can be present
+        return anc.AncestryResult.skipped(
+            f"only {int(keep.sum())} of the {len(reference.sites)} ancestry reference sites lie on "
+            f"{', '.join(chroms or [])} (need {anc.MIN_SITES}); ancestry needs genome-wide data"
+        )
+    subset = [site for site, k in zip(reference.sites, keep) if k]
+    found_subset, genotypes = reader.genotypes_at(vcf, subset)
+    found[np.flatnonzero(keep)[found_subset]] = True
+    return anc.project(samples, genotypes, found, reference)
+
+
+def _sample_table(
+    c: Counters, ped: Pedigree, autosome_mb: float, ancestry: anc.AncestryResult | None = None
+) -> list[dict]:
     """Per-sample metrics with outlier flags (robust |z| above 4).
 
     Outlier flags are only computed once the cohort has at least
     :data:`_MIN_OUTLIER_SAMPLES` samples; smaller cohorts flag nothing,
     because robust z-scores on a handful of samples are noise.
+
+    Heterozygosity, and so variant counts, differ by ancestry, so each
+    sample is scored against others of its predicted super-population when
+    that group has at least :data:`_MIN_OUTLIER_SAMPLES` members, and
+    against the whole cohort otherwise (``outlier_reference``).
     """
     flag_outliers = len(ped.samples) >= _MIN_OUTLIER_SAMPLES
     nonref = c.het + c.homalt
@@ -521,7 +576,10 @@ def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
     titv = c.ti / np.maximum(1, c.tv)
     bins = (np.arange(c.ab_bins) + 0.5) / c.ab_bins
     ab_mean = (c.common_ab * bins).sum(axis=1) / np.maximum(1, c.common_ab.sum(axis=1))
-    z = {"nonref": _robust_z(nonref_per_mb), "het_hom": _robust_z(het_hom), "titv": _robust_z(titv)}
+    group, group_names = anc.groups(ancestry, len(ped.samples), _MIN_OUTLIER_SAMPLES)
+    z = {"nonref": _grouped_z(nonref_per_mb, group), "het_hom": _grouped_z(het_hom, group),
+         "titv": _grouped_z(titv, group)}
+    labels = ancestry.label if ancestry is not None and ancestry.status == "ok" else None
     rows = []
     for i, name in enumerate(ped.samples):
         flags = [k for k, v in z.items() if abs(v[i]) > 4] if flag_outliers else []
@@ -538,19 +596,27 @@ def _sample_table(c: Counters, ped: Pedigree, autosome_mb: float) -> list[dict]:
             "mean_het_allele_fraction": round(float(ab_mean[i]), 3) if c.has_ad else None,
             "missing": int(c.missing[i]),
             "outlier": ",".join(flags),
+            "ancestry": labels[i] if labels else None,
+            "ancestry_probability": round(float(ancestry.probability[i]), 3) if labels else None,
+            "outlier_reference": group_names[group[i]],
         })
     return rows
 
 
-def _chromosome_table(c: Counters, ped: Pedigree, header_lengths: dict, genome: GenomeConfig, provider) -> dict:
+def _chromosome_table(
+    c: Counters, ped: Pedigree, header_lengths: dict, genome: GenomeConfig, provider,
+    ancestry: anc.AncestryResult | None = None,
+) -> dict:
     """Observed over expected non-reference counts per sample and chromosome.
 
     Each scanned contig's length comes from the header, or from the build's
     reference lengths when the header omits it, so a contig still appears
     even when its header line carries no ``length``. Autosomes are compared
     with the bundle's expected density when a bundle is given, otherwise with
-    the cohort median. X is compared with the median of the same sex, because
-    males and females differ there.
+    the median of the sample's ancestry group (or of the whole cohort, as for
+    the outlier flags), because variant density differs by ancestry. X is
+    compared with the median of the same sex, because males and females
+    differ there.
     """
     x = genome.x_chrom
     lengths = {}
@@ -567,6 +633,19 @@ def _chromosome_table(c: Counters, ped: Pedigree, header_lengths: dict, genome: 
         expected = float(np.median([np.median(density[n]) for n in autosomes]))
     else:  # no scanned contig had a usable length
         expected = 0.0
+    # Per-sample expected autosomal density: the bundle's, or the median of
+    # the sample's ancestry group (group 0 uses the whole cohort).
+    group, group_names = anc.groups(ancestry, len(ped.samples), _MIN_OUTLIER_SAMPLES)
+    per_sample = np.full(len(ped.samples), expected, dtype=float)
+    by_group = {"cohort": expected}
+    if not provider and autosomes:
+        for g in np.unique(group):
+            if g == 0:
+                continue
+            members = group == g
+            value = float(np.median([np.median(density[n][members]) for n in autosomes]))
+            per_sample[members] = value
+            by_group[group_names[g]] = value
     ratio = []
     for n in names:
         if n == x:
@@ -575,10 +654,12 @@ def _chromosome_table(c: Counters, ped: Pedigree, header_lengths: dict, genome: 
                 mask = ped.sex == sex
                 row[mask] = density[n][mask] / max(1e-9, np.median(density[n][mask]))
         else:
-            row = density[n] / expected if expected else np.zeros(len(ped.samples))
+            row = np.divide(density[n], per_sample, out=np.zeros(len(ped.samples)), where=per_sample > 0)
         ratio.append(np.round(row, 3).tolist())
     return {"names": names, "samples": list(ped.samples), "ratio": ratio,
-            "expected_per_mb": expected, "reference": "bundle" if provider else "cohort median"}
+            "expected_per_mb": expected,
+            "reference": "bundle" if provider else "ancestry-group median",
+            "expected_by_group": {k: round(v, 3) for k, v in by_group.items()}}
 
 
 def _window_table(c: Counters, config: RunConfig, provider) -> list[dict]:

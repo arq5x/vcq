@@ -16,7 +16,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--build", default="GRCh38", help="genome build: GRCh38, GRCh37, b37, or sim")
     p.add_argument("--ped", help="pedigree file (PED); enables transmission estimates")
     p.add_argument("--no-peddy", dest="peddy", action="store_false",
-                   help="do not check the pedigree with peddy; trust it as given")
+                   help="skip the peddy relatedness/pedigree check and ancestry estimation")
     p.add_argument("--controls", help="positive-control variants (TSV); enables direct recall")
     p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan")

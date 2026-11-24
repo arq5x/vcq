@@ -8,6 +8,7 @@ shaped like peddy's ``ped_check`` and ``sex_check`` DataFrames.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import types
 
@@ -194,9 +195,12 @@ def fake_peddy(monkeypatch, pairs, sex=(), sex_error=None, pairs_error=None):
     class Ped:
         def __init__(self, path):
             calls["ped"] = path
+            with open(path) if os.path.exists(path) else open(os.devnull) as fh:
+                calls["ped_lines"] = fh.read().splitlines()
 
-        def ped_check(self, vcf, sites):
+        def ped_check(self, vcf, sites, min_depth=5):
             calls["sites"] = sites
+            calls["min_depth"] = min_depth
             if pairs_error:
                 raise pairs_error
             return _Frame(list(pairs))

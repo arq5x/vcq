@@ -17,7 +17,7 @@ from vcq.scoring import Score
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
-#: ``meta.n_trios_listed``, ``fit``, ``input``, and ``missing_as`` on
+#: ``meta.n_trios_listed``, ``fit``, ``input``, ``ancestry``, and ``missing_as`` on
 #: estimates and ``input_type``/``views`` on the score.
 SCHEMA_VERSION = 2
 
@@ -70,6 +70,7 @@ class RunResult:
     meta: dict
     truth: dict | None = None
     pedigree_check: dict | None = None
+    ancestry: dict = field(default_factory=dict)
     fit: dict = field(default_factory=dict)
     input: dict = field(default_factory=dict)
     _extra: dict = field(default_factory=dict, repr=False)
@@ -95,6 +96,7 @@ class RunResult:
             "meta": self.meta,
             "truth": self.truth,
             "pedigree_check": self.pedigree_check,
+            "ancestry": self.ancestry,
             "fit": self.fit,
             "input": self.input,
         }
@@ -163,6 +165,20 @@ class RunResult:
                              f"{check['n_sex_errors']} sex mismatches (peddy)")
             else:
                 lines.append(f"  pedigree     not checked: {check['reason']}")
+        elif check:
+            if check["status"] == "ok":
+                dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
+                lines.append(f"  relatedness  {check['n_contradicted_pairs']} unexpected related pairs"
+                             + (f", {dups} duplicates" if dups else "") + " (peddy)")
+            else:
+                lines.append(f"  relatedness  not checked: {check['reason']}")
+        anc = self.ancestry
+        if anc:
+            if anc.get("status") == "ok":
+                counts = ", ".join(f"{k} {v}" for k, v in anc["counts"].items())
+                lines.append(f"  ancestry     {counts} ({anc['n_sites']} reference sites)")
+            else:
+                lines.append(f"  ancestry     not estimated: {anc.get('reason', '')}")
         return "\n".join(lines)
 
 

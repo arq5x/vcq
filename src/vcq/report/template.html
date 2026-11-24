@@ -69,8 +69,8 @@
 
   <section id="samples">
     <h2>Which samples are outliers?</h2>
-    <p class="lead">Click a point or a table row to select a sample. The selection is highlighted in every view, including the chromosome heatmap.</p>
-    <div class="controls">x <select id="sx"></select> y <select id="sy"></select> colour <select id="sc"><option>sex</option><option>founder</option><option>outlier</option></select><span id="selname"></span></div>
+    <p class="lead">Click a point or a table row to select a sample. The selection is highlighted in every view, including the chromosome heatmap. Variant counts differ by ancestry, so each sample is flagged against others of its predicted ancestry when that group has at least 10 samples, and against the whole cohort otherwise.</p>
+    <div class="controls">x <select id="sx"></select> y <select id="sy"></select> colour <select id="sc"><option>ancestry</option><option>sex</option><option>founder</option><option>outlier</option></select><span id="selname"></span></div>
     <div class="plot" id="sample_scatter" style="min-height:420px"></div>
     <h2>Per-sample metrics</h2>
     <div class="scroll"><table id="sample_table"></table></div>
@@ -199,10 +199,10 @@ function overview() {
 const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt'];
 function samples() {
   const r = R(), xs = $('sx').value, ys = $('sy').value, cby = $('sc').value;
-  const groups = {}; r.samples.forEach(s => { const g = cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });
+  const groups = {}; r.samples.forEach(s => { const g = cby === 'ancestry' ? (s.ancestry || 'not estimated') : cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });
   const kind = r.samples.length > 5000 ? 'scattergl' : 'scatter';
   const traces = Object.entries(groups).map(([g, rows], i) => ({type: kind, mode: 'markers', name: g, x: rows.map(s => s[xs]), y: rows.map(s => s[ys]),
-    text: rows.map(s => s.sample + (s.outlier ? ' (outlier: ' + s.outlier + ')' : '')), customdata: rows.map(s => s.sample), hovertemplate: '%{text}<br>%{x}, %{y}<extra></extra>',
+    text: rows.map(s => s.sample + (s.ancestry ? ' · ' + s.ancestry + ' (p ' + s.ancestry_probability + ')' : '') + (s.outlier ? ' (outlier vs ' + s.outlier_reference + ': ' + s.outlier + ')' : '')), customdata: rows.map(s => s.sample), hovertemplate: '%{text}<br>%{x}, %{y}<extra></extra>',
     marker: {size: 8, color: PALETTE[i % PALETTE.length], opacity: 0.8}}));
   const sel = r.samples.find(s => s.sample === selected);
   if (sel) traces.push({type: kind, mode: 'markers', name: 'selected', x: [sel[xs]], y: [sel[ys]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
