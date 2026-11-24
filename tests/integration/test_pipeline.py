@@ -79,7 +79,8 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
     assert saved["schema_version"] == SCHEMA_VERSION == 2
-    assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta"} <= set(saved)
+    assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta", "fit",
+            "pedigree_check"} <= set(saved)
     html = (tmp_path / "vcq.html").read_text()
     assert "Plotly" in html and '"label": "balanced"' in html
     assert "http://" not in html.split("<script>")[0]  # no remote assets in the page shell

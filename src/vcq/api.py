@@ -32,6 +32,7 @@ from vcq.scan.counters import ControlSet, Counters
 from vcq.scan.plan import plan_windows, scanned_mb
 from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check
 from vcq.scoring import SCORE_VERSION, score
+from vcq.scoring.fit import assess
 
 
 def run(
@@ -202,6 +203,7 @@ def run(
         },
         truth=json.load(open(truth)) if truth else None,
         pedigree_check={**check.to_dict(), **applied},
+        fit=assess(estimates),
     )
 
 

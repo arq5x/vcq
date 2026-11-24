@@ -16,8 +16,8 @@ from vcq.estimators.base import Estimate, Skipped
 from vcq.scoring import Score
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
-#: field is added, removed, or changes meaning. 2: ``pedigree_check`` and
-#: ``meta.n_trios_listed``.
+#: field is added, removed, or changes meaning. 2: ``pedigree_check``,
+#: ``meta.n_trios_listed``, and ``fit``.
 SCHEMA_VERSION = 2
 
 
@@ -50,6 +50,9 @@ class RunResult:
         plus the trios excluded and sexes reset because of it; ``status`` is
         ``"skipped"`` with a ``reason`` when the check could not run.
         ``None`` only for results built outside :func:`vcq.run`.
+    fit
+        How well the estimators agree: heterogeneity per quantity and the
+        agreement index (:func:`vcq.scoring.fit.assess`). Added in schema 2.
     """
 
     label: str
@@ -63,6 +66,7 @@ class RunResult:
     meta: dict
     truth: dict | None = None
     pedigree_check: dict | None = None
+    fit: dict = field(default_factory=dict)
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -86,6 +90,7 @@ class RunResult:
             "meta": self.meta,
             "truth": self.truth,
             "pedigree_check": self.pedigree_check,
+            "fit": self.fit,
         }
 
     # --------------------------------------------------------------- output
@@ -130,6 +135,11 @@ class RunResult:
             ]
         else:
             lines.append("  score        not available (see skipped estimators)")
+        agree = self.fit.get("agreement") if self.fit else None
+        if agree and agree["index"] is not None:
+            flagged = f"; disagree on {', '.join(agree['flagged'])}" if agree["flagged"] else ""
+            lines.append(f"  agreement    {agree['index']:5.1f}  (Q {agree['q']:.1f} on {agree['df']} df, "
+                         f"p {agree['p']:.3g}{flagged})")
         for e in self.estimates:
             lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  ({e.low:.3f} to {e.high:.3f})")
         for s in self.skipped:

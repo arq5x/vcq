@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from vcq.estimators.base import Dependence, Estimate, Quantity
+from vcq.scoring.fit import dersimonian_laird, standard_errors
 
 SCORE_VERSION = "0.2"
 
@@ -44,24 +45,16 @@ def pool(estimates: list[Estimate]) -> Pooled | None:
     Each estimate is weighted by the inverse of its variance plus a shared
     between-estimator variance. When estimators disagree, that shared term
     grows, the weights even out, and the pooled interval widens. Disagreement
-    is therefore reported as uncertainty, not averaged away.
+    is therefore reported as uncertainty, not averaged away;
+    :mod:`vcq.scoring.fit` measures how much there was.
     """
     if not estimates:
         return None
     v = np.array([e.value for e in estimates], dtype=float)
-    # Floor each standard error at 2% of the value so one over-confident
-    # estimator cannot take all the weight.
-    se = np.array([max((e.high - e.low) / 3.92, 0.02 * abs(e.value), 1e-9) for e in estimates])
     if len(v) == 1:
         return Pooled(float(v[0]), float(estimates[0].low), float(estimates[0].high), 1, 0.0)
-    w = 1 / se**2
-    fixed = (w * v).sum() / w.sum()
-    q = (w * (v - fixed) ** 2).sum()
-    c = w.sum() - (w**2).sum() / w.sum()
-    tau2 = max(0.0, (q - (len(v) - 1)) / c)
-    w_star = 1 / (se**2 + tau2)
-    value = float((w_star * v).sum() / w_star.sum())
-    half = 1.96 * float(np.sqrt(1 / w_star.sum()))
+    _, tau2, value, var = dersimonian_laird(v, standard_errors(estimates))
+    half = 1.96 * float(np.sqrt(var))
     return Pooled(value, value - half, value + half, len(v), float(np.sqrt(tau2)))
 
 
