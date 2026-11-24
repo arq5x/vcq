@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- gnomAD expectations merged from the prototype: `vcq.expectations.gnomad`
+  (`GnomadProvider`, `build_provider`) projects per-group AC, AN and nhomalt
+  to the cohort; `vcq.scan.reader.gnomad_sites` reads a sites VCF;
+  `vcq.stats.sfs_fit` has shape, scale and error fits, a window block
+  bootstrap and a two-callset comparison. `--bundle` now accepts either
+  bundle kind (`expectations.base.load_provider`); `rarefaction` runs on a
+  gnomAD bundle unchanged. Docs: docs/expectations/gnomad.md. Benchmark:
+  `benchmarks/validate_gnomad_projection.py` (simulated only; no real
+  gnomAD file has been read yet).
 - Report: new **Ancestry** tab (PC1-PC4 of the 1000 Genomes projection by
   label, low-confidence samples outlined, table with each sample's outlier
   reference group) and **Relatedness** tab (related, duplicate, and

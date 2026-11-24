@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -229,3 +229,55 @@ def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
     n = len(sample_names(path))
     genotypes = np.stack([columns[i] for i in order], axis=1) if len(order) else np.zeros((n, 0), np.int8)
     return found, genotypes
+
+
+def gnomad_sites(
+    path: str,
+    groups: Sequence[str],
+    regions: Sequence[str] | None = None,
+    field_format: str = "{stat}_{group}",
+    with_total: bool = True,
+) -> Iterator[dict[str, tuple[int, int, int]]]:
+    """Yield ``{group: (AC, AN, nhomalt)}`` for biallelic PASS sites of a sites VCF.
+
+    Feeds :func:`vcq.expectations.gnomad.build_provider`.
+
+    Parameters
+    ----------
+    path
+        A gnomAD sites VCF (or any VCF with per-group AC, AN and nhomalt).
+    groups
+        Group labels as they appear in INFO keys, for example ``["nfe", "afr"]``.
+    regions
+        Optional region strings (``"chr20:1-5000000"``); needs an index.
+    field_format
+        How INFO keys are spelled. ``"{stat}_{group}"`` gives ``AC_nfe``; use
+        ``"{stat}_joint_{group}"`` for the v4 joint release.
+    with_total
+        Also yield all-of-gnomAD counts under ``"total"`` (INFO ``AC``, ``AN``,
+        ``nhomalt``), which the novelty expectation needs.
+
+    Notes
+    -----
+    Multiallelic records are skipped; split them first (``bcftools norm -m-``).
+    Sites missing any requested field are skipped.
+    """
+    vcf = VCF(path)
+    keys = {g: tuple(field_format.format(stat=s, group=g) for s in ("AC", "AN", "nhomalt")) for g in groups}
+    if with_total:
+        keys["total"] = ("AC", "AN", "nhomalt")
+    records = (r for region in regions for r in _query(vcf, region)) if regions else vcf
+    try:
+        for record in records:
+            if len(record.ALT) != 1 or record.FILTER is not None:
+                continue
+            site = {}
+            for group, (ac, an, hom) in keys.items():
+                values = (record.INFO.get(ac), record.INFO.get(an), record.INFO.get(hom))
+                if None in values:
+                    break
+                site[group] = tuple(int(v) for v in values)
+            else:
+                yield site
+    finally:
+        vcf.close()

@@ -27,7 +27,7 @@ import numpy as np
 from vcq import __version__
 from vcq.config import BUILDS, GenomeConfig, RunConfig
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
-from vcq.expectations.empirical import EmpiricalProvider
+from vcq.expectations.base import load_provider
 from vcq.results import Comparison, RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
@@ -77,8 +77,9 @@ def run(
     controls
         Optional TSV of positive-control variants. Enables direct recall.
     bundle
-        Optional expectations bundle (from ``vcq bundle build``). Enables
-        the rarefaction estimator and expected-density comparisons.
+        Optional expectations bundle: an empirical panel (``vcq bundle
+        build``) or a gnomAD projection (:mod:`vcq.expectations.gnomad`).
+        Enables the rarefaction estimator and expected-density comparisons.
     threads
         Worker processes for the scan.
     label
@@ -177,7 +178,7 @@ def _run(
     else:
         ancestry = anc.AncestryResult.skipped("disabled by user")
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
-    provider = EmpiricalProvider.load(bundle) if bundle else None
+    provider = load_provider(bundle) if bundle else None
     detection = _detect_input(vcf, ped, config, input_type)
     config = replace(config, input_type=detection.input_type)
 

@@ -11,6 +11,7 @@ api.py            run(), compare(): orchestrate one assessment
    +-- estimators/    Counters -> Estimate (one file per estimator)
    +-- expectations/  what a real population should look like
    +-- scoring/       pool Estimates -> Score
+   +-- stats/         pure statistics shared by estimators (spectrum fit)
    |
 results.py        RunResult: plain data, serializes to JSON
    |
@@ -62,9 +63,13 @@ megabase, or sensitivity. That makes pooling a few lines of code and makes
 estimators directly comparable in the report.
 
 **Expectations are a plug-in.** Estimators that need to know what a real
-population looks like ask an `ExpectationProvider`. The only provider so
-far derives everything from a reference panel's carrier histogram by
-hypergeometric subsampling.
+population looks like ask an `ExpectationProvider`. Two providers exist:
+`expectations.empirical` derives everything from a reference panel's
+carrier histogram by hypergeometric subsampling, and `expectations.gnomad`
+projects gnomAD's per-group AC, AN and nhomalt to the cohort's size and
+ancestry mix (docs/expectations/gnomad.md). `expectations.base.load_provider`
+opens either kind of bundle. `stats.sfs_fit` holds the shape, scale and
+error fits of a carrier spectrum against an expectation, as pure functions.
 
 ## Where to change things
 
@@ -77,5 +82,6 @@ hypergeometric subsampling.
 | Change how estimator agreement is measured | `scoring/fit.py`; it shares the standard errors and fit with `pool` |
 | Change how callsets are compared | `scoring/compare.py` and `Comparison` in `results.py` |
 | Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
+| Read another reference sites VCF | `scan/reader.py:gnomad_sites` (INFO key spelling is a parameter) |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |
 | Add a command | `api.py` first, then `cli.py` |

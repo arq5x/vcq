@@ -1,14 +1,15 @@
 """The expectation interface.
 
 Estimators never hard-code what a real population should look like. They
-ask an :class:`ExpectationProvider`. Version 1 ships one provider, backed by
-an empirical reference panel (:mod:`vcq.expectations.empirical`). Parametric
-and self-calibrated providers can implement the same protocol later without
-any change to estimators.
+ask an :class:`ExpectationProvider`. Two providers implement it: an
+empirical reference panel (:mod:`vcq.expectations.empirical`) and gnomAD
+counts projected to the cohort (:mod:`vcq.expectations.gnomad`).
+:func:`load_provider` opens either kind of bundle.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Protocol
 
 import numpy as np
@@ -45,3 +46,17 @@ class ExpectationProvider(Protocol):
     def nonref_per_mb(self) -> float:
         """Expected non-reference genotypes per sample per Mb."""
         ...
+
+
+def load_provider(path: str) -> ExpectationProvider:
+    """Open an expectations bundle of either kind.
+
+    gnomAD bundles say ``"bundle_kind": "gnomad"`` in their metadata;
+    anything else is read as an empirical-panel bundle.
+    """
+    from vcq.expectations.empirical import EmpiricalProvider
+    from vcq.expectations.gnomad import BUNDLE_KIND, GnomadProvider
+
+    with open(path) as handle:
+        kind = json.load(handle).get("meta", {}).get("bundle_kind")
+    return GnomadProvider.load(path) if kind == BUNDLE_KIND else EmpiricalProvider.load(path)
