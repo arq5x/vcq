@@ -12,7 +12,7 @@ tested, and documented in this repository.
 | 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls` |
 | 3. Minimal report | Self-contained HTML with seven tabs, linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel |
-| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, unpaired comparison |
+| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, unpaired comparison |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
 ## Next, in order
@@ -39,8 +39,12 @@ tested, and documented in this repository.
    can produce a score.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD
    discordance, private variants versus IBD coverage).
-7. **Scoring completion.** Goodness-of-fit statistics and fit index, paired
-   bootstrap for comparisons, merged-input bounds, per-stratum pooling.
+7. **Scoring completion.** Estimator-agreement statistics exist (Q, I^2,
+   tau^2, leave-one-out influence, agreement index; see
+   docs/decisions/0008-estimator-agreement.md) but do not yet feed the grade.
+   Still to do: population goodness-of-fit statistics and the fit index
+   (needs reference callsets), paired bootstrap for comparisons,
+   merged-input bounds, per-stratum pooling.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
    browser tests.
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled

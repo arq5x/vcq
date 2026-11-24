@@ -32,7 +32,8 @@ report/           JSON -> one self-contained HTML file
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or
    a `Skipped` with a reason.
-6. `scoring.score` pools the estimates and computes the overall score.
+6. `scoring.score` pools the estimates and computes the overall score;
+   `scoring.fit.assess` measures how well the estimators agree.
 7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
    template.
 
@@ -64,6 +65,7 @@ hypergeometric subsampling.
 | Collect a new statistic | `scan/counters.py` (field, `add`, `merge`) and the property tests |
 | Add an estimator | New file in `estimators/`; see how-to-add-an-estimator.md |
 | Change how estimates combine | `scoring/__init__.py`; bump `SCORE_VERSION` |
+| Change how estimator agreement is measured | `scoring/fit.py`; it shares the standard errors and fit with `pool` |
 | Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |
 | Add a command | `api.py` first, then `cli.py` |

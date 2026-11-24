@@ -17,7 +17,7 @@ it, using the standard random-effects meta-analysis diagnostics:
 The agreement index summarizes both quantities in one number from 0 to 100.
 It is reported beside the score, not folded into it. It is not the
 population fit index of the design document, which needs reference callsets
-that do not exist yet (see docs/decisions/0007-estimator-agreement.md).
+that do not exist yet (see docs/decisions/0008-estimator-agreement.md).
 
 Everything here is a pure function of values and standard errors, so the
 numbers can be checked by hand.

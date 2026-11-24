@@ -42,10 +42,33 @@ interval is computed from the low and high ends of both components.
 The grade says how much independent evidence stands behind the score, not
 how good the callset is.
 
+## Estimator agreement
+
+`vcq.scoring.fit` reports how well the estimators of each quantity agree,
+using the same standard errors and fit as the pooling
+(docs/decisions/0008-estimator-agreement.md). In `report.json` under `fit`:
+
+| Field | Meaning |
+| --- | --- |
+| `heterogeneity.<quantity>.q`, `df`, `p` | Cochran's Q, k - 1, chi-square p-value |
+| `heterogeneity.<quantity>.i2` | Share of the spread that is disagreement rather than noise, 0 to 1 |
+| `heterogeneity.<quantity>.tau2`, `tau` | Between-estimator variance and SD, in the quantity's units |
+| `heterogeneity.<quantity>.flagged` | `p < 0.05` and `i2 >= 0.5` |
+| `heterogeneity.<quantity>.influence[]` | Per estimator: weight share, residual, leave-one-out value, I^2, and residual, and `outlier` (Bonferroni over k) |
+| `agreement.index` | `100 * (1 - I^2)` with Q and df summed over quantities; 100 is full agreement |
+| `agreement.flagged` | Quantities whose estimators disagree |
+
+Agreement is reported beside the score and does not change it or the grade.
+A flagged quantity means at least one estimator's assumptions do not hold
+for this callset; the outlier is the one that disagrees with the rest, not
+necessarily the wrong one.
+
 ## Not yet implemented
 
 - Pooling per stratum, weighted by expected true variants per stratum.
-- Goodness-of-fit statistics and the fit index.
+- Population goodness-of-fit statistics and the design's fit index, which
+  standardizes them against reference callsets.
+- Using estimator agreement in the evidence grade (see decision 0008).
 - Paired bootstrap for comparing callsets of the same samples.
 - Bounded estimates for merged single-sample input.
 

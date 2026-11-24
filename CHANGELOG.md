@@ -14,6 +14,12 @@
   turns the pedigree check off; `pedigree_check` is then recorded as skipped
   with reason "disabled by user". On by default. CLI and API addition; the
   JSON shape is unchanged from schema version 2.
+- Estimator agreement: Cochran's Q, I^2, tau^2, and leave-one-out influence
+  per pooled quantity, plus an agreement index, in `RunResult.fit`, the new
+  top-level `fit` key of `report.json` (schema version 2), and the terminal
+  summary. Reported beside the score; the score, pooling, and grade are
+  unchanged (score version stays 0.2). See
+  docs/decisions/0008-estimator-agreement.md.
 - Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
   window sample, `quick` estimates from a seeded sample with a lowered
   evidence grade, `full` is unchanged and the default. Sampled runs carry a

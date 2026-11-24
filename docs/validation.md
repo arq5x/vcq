@@ -18,51 +18,83 @@ chr3 loses 90% of genotypes in everyone.
 
 | Mode | Quantity | Estimator | Estimate | 95% interval | Truth |
 | --- | --- | --- | --- | --- | --- |
-| strict | fp_per_mb | allele_fraction | 1.87 | 1.77 to 1.96 | 2.00 |
-| strict | fp_per_mb | hemizygous | 1.95 | 1.78 to 2.13 | 2.00 |
-| strict | fp_per_mb | rarefaction | 1.34 | 0.00 to 4.45 | 2.00 |
-| strict | fp_per_mb | titv | 1.83 | 1.51 to 2.15 | 2.00 |
-| strict | fp_per_mb | transmission | 2.56 | 2.23 to 2.84 | 2.00 |
-| strict | sensitivity | controls | 0.840 | 0.783 to 0.884 | 0.848 |
+| strict | fp_per_mb | allele_fraction | 1.82 | 1.72 to 1.93 | 2.00 |
+| strict | fp_per_mb | hemizygous | 1.86 | 1.69 to 2.03 | 2.00 |
+| strict | fp_per_mb | rarefaction | 1.33 | 0.00 to 4.36 | 2.00 |
+| strict | fp_per_mb | titv | 2.05 | 1.74 to 2.37 | 2.00 |
+| strict | fp_per_mb | transmission | 2.66 | 2.34 to 2.94 | 2.00 |
+| strict | sensitivity | controls | 0.780 | 0.718 to 0.832 | 0.848 |
 | strict | sensitivity | rarefaction | 0.815 | 0.638 to 0.992 | 0.848 |
-| strict | sensitivity | transmission | 0.913 | 0.903 to 0.927 | 0.848 |
-| strict | score | pooled (grade A) | 93.1 | 89.3 to 96.5 | 91.6 |
-| balanced | fp_per_mb | allele_fraction | 7.62 | 7.41 to 7.82 | 7.96 |
-| balanced | fp_per_mb | hemizygous | 7.82 | 7.46 to 8.19 | 7.96 |
-| balanced | fp_per_mb | rarefaction | 7.27 | 3.53 to 11.02 | 7.96 |
-| balanced | fp_per_mb | titv | 7.33 | 6.88 to 7.79 | 7.96 |
-| balanced | fp_per_mb | transmission | 7.55 | 7.18 to 7.88 | 7.96 |
-| balanced | sensitivity | controls | 0.890 | 0.839 to 0.926 | 0.918 |
+| strict | sensitivity | transmission | 0.910 | 0.899 to 0.923 | 0.848 |
+| strict | score | pooled (grade A) | 91.2 | 84.6 to 97.1 | 91.6 |
+| balanced | fp_per_mb | allele_fraction | 7.23 | 7.04 to 7.44 | 7.93 |
+| balanced | fp_per_mb | hemizygous | 8.10 | 7.73 to 8.48 | 7.93 |
+| balanced | fp_per_mb | rarefaction | 7.12 | 3.39 to 10.86 | 7.93 |
+| balanced | fp_per_mb | titv | 7.33 | 6.88 to 7.79 | 7.93 |
+| balanced | fp_per_mb | transmission | 7.61 | 7.28 to 7.92 | 7.93 |
+| balanced | sensitivity | controls | 0.900 | 0.851 to 0.934 | 0.918 |
 | balanced | sensitivity | rarefaction | 0.890 | 0.691 to 1.000 | 0.918 |
-| balanced | sensitivity | transmission | 0.972 | 0.960 to 0.985 | 0.918 |
-| balanced | score | pooled (grade A) | 95.7 | 91.9 to 99.2 | 95.2 |
-| unfiltered | fp_per_mb | allele_fraction | 54.30 | 53.95 to 54.76 | 59.29 |
-| unfiltered | fp_per_mb | hemizygous | 59.07 | 58.15 to 59.99 | 59.29 |
-| unfiltered | fp_per_mb | rarefaction | 53.72 | 44.18 to 63.25 | 59.29 |
-| unfiltered | fp_per_mb | titv | 53.17 | 51.62 to 54.72 | 59.29 |
-| unfiltered | fp_per_mb | transmission | 53.33 | 52.83 to 53.80 | 59.29 |
-| unfiltered | sensitivity | controls | 0.910 | 0.862 to 0.942 | 0.938 |
-| unfiltered | sensitivity | rarefaction | 0.930 | 0.738 to 1.000 | 0.938 |
-| unfiltered | sensitivity | transmission | 0.975 | 0.962 to 0.990 | 0.938 |
-| unfiltered | score | pooled (grade A) | 93.5 | 90.7 to 96.2 | 93.1 |
+| balanced | sensitivity | transmission | 0.971 | 0.960 to 0.985 | 0.918 |
+| balanced | score | pooled (grade A) | 95.9 | 92.6 to 99.0 | 95.2 |
+| unfiltered | fp_per_mb | allele_fraction | 54.64 | 54.24 to 55.02 | 59.04 |
+| unfiltered | fp_per_mb | hemizygous | 59.83 | 58.85 to 60.81 | 59.04 |
+| unfiltered | fp_per_mb | rarefaction | 53.59 | 43.85 to 63.32 | 59.04 |
+| unfiltered | fp_per_mb | titv | 52.52 | 50.97 to 54.07 | 59.04 |
+| unfiltered | fp_per_mb | transmission | 53.38 | 52.94 to 53.76 | 59.04 |
+| unfiltered | sensitivity | controls | 0.905 | 0.856 to 0.938 | 0.939 |
+| unfiltered | sensitivity | rarefaction | 0.930 | 0.738 to 1.000 | 0.939 |
+| unfiltered | sensitivity | transmission | 0.972 | 0.960 to 0.986 | 0.939 |
+| unfiltered | score | pooled (grade A) | 93.3 | 90.5 to 96.1 | 93.1 |
 
 ### What this shows
 
 - **Ranking is correct.** The estimated score orders the three modes the
   same way as the true score.
-- **The score is close.** Estimated scores are within about 1.5 points of
-  the truth, and every interval contains the truth.
+- **The score is close.** Estimated scores are within 0.7 points of the
+  truth, and every interval contains the truth.
 - **False-positive estimators track the truth at the moderate error rate.**
-  At the lowest rate (truth 2.0 per Mb) they scatter between 1.3 and 2.6.
-- **Singleton-based estimators read about 10% low in the unfiltered mode.**
-  They cannot see the tenth of errors that recur across samples.
+  At the lowest rate (truth 2.0 per Mb) they scatter between 1.3 and 2.7.
+- **Singleton-based estimators read about 7 to 11% low in the unfiltered
+  mode.** They cannot see the tenth of errors that recur across samples.
   `hemizygous` can, and matches the truth.
-- **`transmission` overestimates sensitivity by 0.04 to 0.07.** It
+- **`transmission` overestimates sensitivity by 0.03 to 0.06.** It
   conditions on the parent's call, so it does not see the planted chr3
   dropout, and missed parental hets inflate the common transmission rate.
   `controls` and `rarefaction` are closer.
 - **`rarefaction` reads somewhat low and is imprecise,** and here the panel
   matches the cohort exactly, which real data will not.
+
+### Estimator agreement
+
+From the same run. Q, p, and I² are per quantity (see docs/score.md); the
+last column is the estimator farthest from what the others predict, as an
+externally standardized residual. The agreement index row sums Q over both
+quantities.
+
+| Mode | Quantity | k | Q | p | I² | Flagged | Largest leave-one-out residual |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| strict | fp_per_mb | 5 | 29.0 | 7.9e-06 | 0.86 | yes | transmission (+5.2) |
+| strict | sensitivity | 3 | 14.7 | 0.00065 | 0.86 | yes | transmission (+3.8) |
+| strict | agreement index 14 | | 43.6 | 8.7e-08 | | fp_per_mb, sensitivity | |
+| balanced | fp_per_mb | 5 | 14.4 | 0.006 | 0.72 | yes | hemizygous (+3.2) |
+| balanced | sensitivity | 3 | 6.5 | 0.039 | 0.69 | yes | transmission (+2.5) |
+| balanced | agreement index 29 | | 20.9 | 0.0019 | | fp_per_mb, sensitivity | |
+| unfiltered | fp_per_mb | 5 | 24.2 | 7.2e-05 | 0.83 | yes | hemizygous (+4.7) |
+| unfiltered | sensitivity | 3 | 5.6 | 0.062 | 0.64 | no | transmission (+2.3) |
+| unfiltered | agreement index 20 | | 29.8 | 4.3e-05 | | fp_per_mb | |
+
+- **The heterogeneity statistics see the known biases.** Five of six
+  quantity-mode pairs are flagged. The estimator singled out is
+  `transmission` where it overestimates (sensitivity everywhere; false
+  positives in strict mode), and `hemizygous` where the singleton
+  estimators all read low together.
+- **The odd one out is not always the wrong one.** In the balanced and
+  unfiltered modes `hemizygous` is the closest false-positive estimator to
+  the truth; it is singled out because the three singleton-based
+  estimators share a blind spot. Agreement diagnoses violated assumptions,
+  not which side is right.
+- **The grade does not use these flags.** Every mode would lose its A if it
+  did; see docs/decisions/0008-estimator-agreement.md.
 
 ### What this does not show
 

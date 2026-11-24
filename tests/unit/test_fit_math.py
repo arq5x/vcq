@@ -102,7 +102,7 @@ def test_pooling_uses_the_same_fit():
 
 def test_fit_does_not_change_the_grade():
     # Disagreement is reported beside the score, not folded into the grade
-    # (docs/decisions/0007-estimator-agreement.md).
+    # (docs/decisions/0008-estimator-agreement.md).
     fp = [_e(n, Quantity.FP_PER_MB, v, v - 0.1, v + 0.1) for n, v in zip("htf", (1.0, 1.02, 3.0))]
     sens = [_e(n, Quantity.SENSITIVITY, 0.95, 0.9, 0.99) for n in ("tr", "co")]
     assert assess(fp + sens)["agreement"]["flagged"] == ["fp_per_mb"]
