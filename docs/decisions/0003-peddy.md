@@ -1,6 +1,6 @@
 # 0003: Use peddy for relatedness when a pedigree is supplied
 
-Date: 2026-11-23. Status: accepted, not yet implemented.
+Date: 2026-11-23. Status: accepted, implemented (see 0007).
 
 ## Decision
 
@@ -16,7 +16,9 @@ same lab. Reimplementing it would add code to maintain for no gain.
 
 ## State in the prototype
 
-`scan/sketch.py:peddy_check` is a stub that returns `None`. The pedigree is
-read and trusted as given. peddy's site lists are specific to human
-builds, so the simulated test data cannot exercise it; test this on real
-data.
+`scan/sketch.py:peddy_check` runs peddy and `apply_check` drops contradicted
+trios before the scan; the outcome is in `RunResult.pedigree_check`. How
+peddy reads the VCF, and the contradiction rules, are in
+0007-peddy-reads-the-vcf.md. peddy's site lists are specific to human
+builds, so the simulated test data skips the check and the logic is tested
+with peddy's output mocked; it has not yet run on real data.

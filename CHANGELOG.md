@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Pedigree validation with peddy (optional extra `pedigree`): on GRCh37/GRCh38
+  a supplied PED is checked for relatedness and sex; trios whose child-parent
+  relatedness contradicts it are excluded from the transmission estimator,
+  and contradicted pedigree sexes are re-inferred. Recorded in the new
+  top-level `pedigree_check` field and `meta.n_trios_listed`; **JSON schema
+  version 1 -> 2**. Skipped with a reason (never an error) without peddy, on
+  other builds, or when peddy fails. See
+  docs/decisions/0007-peddy-reads-the-vcf.md.
 - Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
   window sample, `quick` estimates from a seeded sample with a lowered
   evidence grade, `full` is unchanged and the default. Sampled runs carry a

@@ -20,9 +20,14 @@ tested, and documented in this repository.
 1. **Run on real data.** One pedigree callset (CEPH 1463) in each DeepVariant
    mode. Fix what breaks: multi-allelic handling (split or model them),
    indels as their own stratum, sites without AD, contigs to exclude.
-2. **peddy integration.** Implement `scan/sketch.py:peddy_check`; exclude pairs
-   whose relatedness contradicts the pedigree; record the checks in
-   `RunResult`.
+2. **peddy integration.** Implemented: `scan/sketch.py:peddy_check` runs
+   peddy's relatedness and sex checks on GRCh37/GRCh38, trios whose
+   child-parent relatedness contradicts the pedigree are excluded before the
+   scan, and the checks are recorded in `RunResult.pedigree_check` (JSON
+   schema 2). See docs/decisions/0007-peddy-reads-the-vcf.md. Still to do:
+   run on real data (tested only with peddy's output mocked), show the check
+   in the report, and decide whether cryptic relatives among founders should
+   leave the frequency classes.
 3. **Strata.** Variant class (SNV, insertion, deletion), allele-frequency bin,
    and region context from BED files. Counters gain a stratum axis; estimators
    return one estimate per stratum. This is the largest structural change
@@ -64,7 +69,8 @@ tested, and documented in this repository.
 - No sensitivity estimator runs on a bare VCF, so no score is produced
   without a pedigree, controls, or a bundle.
 - Without a pedigree every sample is treated as unrelated; cryptic
-  relatedness is not yet inferred.
+  relatedness is not yet inferred. With a pedigree, peddy reports cryptic
+  relatives but they stay in the founder set.
 - Multi-allelic records are skipped and counted.
 - Comparison intervals treat callsets as independent (conservative).
 - Throughput is a few million genotypes per second per core; a
