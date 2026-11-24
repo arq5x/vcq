@@ -17,7 +17,7 @@ import numpy as np
 
 from vcq.estimators.base import Dependence, Estimate, Quantity
 
-SCORE_VERSION = "0.1"
+SCORE_VERSION = "0.2"
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,7 @@ class Score:
     sensitivity: tuple[float, float, float]
     grade: str
     grade_reason: str
+    sampled: bool = False
     version: str = SCORE_VERSION
 
     def to_dict(self) -> dict:
@@ -113,7 +114,15 @@ def grade(fp: list[Estimate], sens: list[Estimate]) -> tuple[str, str]:
     return "C", "too few independent estimators; add a pedigree, controls, or a bundle"
 
 
-def score(estimates: list[Estimate], calls_per_mb: float) -> tuple[Score | None, dict]:
+_LOWER = {"A": "B", "B": "C", "C": "C"}
+
+
+def _demote(letter: str) -> str:
+    """One grade lower; sampled runs never earn the top grade."""
+    return _LOWER[letter]
+
+
+def score(estimates: list[Estimate], calls_per_mb: float, sampled: bool = False) -> tuple[Score | None, dict]:
     """Combine estimates into a :class:`Score`.
 
     Parameters
@@ -123,6 +132,10 @@ def score(estimates: list[Estimate], calls_per_mb: float) -> tuple[Score | None,
     calls_per_mb
         Mean non-reference genotype calls per sample per Mb, used to turn
         false positives per Mb into precision.
+    sampled
+        Whether this run scanned a subsample of records rather than all of
+        them. Sampled runs are graded one letter lower, since the evidence
+        behind the estimate is thinner.
 
     Returns
     -------
@@ -143,13 +156,16 @@ def score(estimates: list[Estimate], calls_per_mb: float) -> tuple[Score | None,
     precision = tuple(clip(1 - x / calls_per_mb) for x in (pooled_fp.value, pooled_fp.high, pooled_fp.low))
     sensitivity = tuple(clip(x) for x in (pooled_s.value, pooled_s.low, pooled_s.high))
     letter, reason = grade(fp, sens)
+    if sampled:
+        reason = f"{reason}; sampled run, grade lowered"
+        letter = _demote(letter)
     return (
         Score(
             value=_f(precision[0], sensitivity[0]),
             low=_f(precision[1], sensitivity[1]),
             high=_f(precision[2], sensitivity[2]),
             precision=precision, sensitivity=sensitivity,
-            grade=letter, grade_reason=reason,
+            grade=letter, grade_reason=reason, sampled=sampled,
         ),
         pooled,
     )
