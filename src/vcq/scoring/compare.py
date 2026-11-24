@@ -24,7 +24,7 @@ What is resampled (``units``):
   counted roughly three times over and the interval is conservative (wider
   by up to about the square root of three). On simulated data that margin
   also absorbs the estimators' small biases in the difference; see
-  docs/decisions/0007-paired-bootstrap.md.
+  docs/decisions/0010-paired-bootstrap.md.
 * ``"blocks"``: genomic blocks of ``block_size`` bp only. Every count varies,
   including site-level ones (frequency-class Ti/Tv, carrier histograms),
   and so does the scanned length; samples stay fixed.

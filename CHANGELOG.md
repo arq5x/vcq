@@ -35,6 +35,24 @@
   See docs/decisions/0009-merged-input-bounds.md.
   Estimator agreement (`fit`) uses the hom-ref reading, so each estimator
   counts once.
+- Paired bootstrap for `vcq compare`: when two callsets hold the same
+  samples, score, precision, and sensitivity differences get intervals from
+  resampling samples and genomic blocks jointly across both callsets
+  (`method: "paired_bootstrap"`); otherwise the old independent formula is
+  used and `reason` says why (`method: "unpaired"`). See
+  docs/decisions/0010-paired-bootstrap.md.
+  With merged input, replicates use the hom-ref reading.
+  - API: `vcq.compare(..., replicates=200, units="both")`; `Comparison` gains
+    `replicates`, `seed`, `units`, `differences()`, and `to_dict()`;
+    `difference()` adds `method`, `reason`, and, when paired, `precision`,
+    `sensitivity`, `replicates`, `failed`, `seed`, `units`, `block_size`.
+    Comparing a callset with itself now gives a zero-width interval.
+  - API: `Context.point_only` (default `False`); built-in estimators skip
+    their own interval work when it is set.
+  - CLI: `vcq compare --replicates N`; `--seed` also seeds the bootstrap.
+  - Output: `vcq compare` writes `comparison.json` (schema version 1) and
+    prints the differences. The paired bootstrap adds nothing to per-callset
+    `report.json` and does not change `SCORE_VERSION`.
 - Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
   window sample, `quick` estimates from a seeded sample with a lowered
   evidence grade, `full` is unchanged and the default. Sampled runs carry a

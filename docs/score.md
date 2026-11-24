@@ -75,13 +75,38 @@ A flagged quantity means at least one estimator's assumptions do not hold
 for this callset; the outlier is the one that disagrees with the rest, not
 necessarily the wrong one.
 
+## Comparing two callsets
+
+`vcq compare` reports, for every pair of callsets, the score difference
+with a 95% interval, and says how the interval was made:
+
+- `paired_bootstrap`, when both callsets hold the same samples. Samples and
+  genomic blocks (about 100 per genome) are resampled jointly, the same draw
+  is applied to both callsets, every estimator is rerun on the resampled
+  counters, and the replicate differences give a percentile interval.
+  Precision and sensitivity differences get intervals too. Replicates pool
+  with the full run's weights. Default 200 replicates, seeded by `--seed`
+  (`--replicates` changes the count). The interval is deliberately
+  conservative; see docs/decisions/0010-paired-bootstrap.md. With merged
+  input, replicates use the hom-ref reading, the one the score's value
+  reports.
+- `unpaired`, otherwise (different samples, or results not produced by
+  `vcq.compare`): the two score intervals are combined as if independent,
+  and `reason` says why pairing was not possible.
+
+The differences are written to `comparison.json` (its own
+`schema_version`, currently 1) and printed after the per-callset summaries.
+Comparison intervals do not change any single callset's score, so they do
+not change `SCORE_VERSION`.
+
 ## Not yet implemented
 
 - Pooling per stratum, weighted by expected true variants per stratum.
 - Population goodness-of-fit statistics and the design's fit index, which
   standardizes them against reference callsets.
 - Using estimator agreement in the evidence grade (see decision 0008).
-- Paired bootstrap for comparing callsets of the same samples.
+- Rarefying both callsets to a common sample size before an unpaired
+  comparison, and independent bootstraps in place of the unpaired formula.
 
 ## Changing the score
 

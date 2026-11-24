@@ -37,6 +37,9 @@ report/           JSON -> one self-contained HTML file
    a `Skipped` with a reason.
 6. `scoring.score` pools the estimates and computes the overall score;
    `scoring.fit.assess` measures how well the estimators agree.
+   For `vcq.compare`, the scan also keeps one `Counters` per genomic block,
+   and `scoring.compare` bootstraps score differences from them (paired
+   when the callsets share samples).
 7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
    template.
 
@@ -69,6 +72,7 @@ hypergeometric subsampling.
 | Add an estimator | New file in `estimators/`; see how-to-add-an-estimator.md |
 | Change how estimates combine | `scoring/__init__.py`; bump `SCORE_VERSION` |
 | Change how estimator agreement is measured | `scoring/fit.py`; it shares the standard errors and fit with `pool` |
+| Change how callsets are compared | `scoring/compare.py` and `Comparison` in `results.py` |
 | Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |
 | Add a command | `api.py` first, then `cli.py` |

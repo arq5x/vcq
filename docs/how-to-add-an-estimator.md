@@ -65,6 +65,10 @@ Rules:
 - Always give an interval. If you cannot compute one, be wide and say so in
   the note.
 - Keep the estimator pure: same `Context` in, same result out.
+- If computing your interval is expensive (an internal bootstrap or
+  jackknife), skip it when `ctx.point_only` is true and return
+  `low == high == value`. The comparison bootstrap sets it in every
+  replicate, where only the point value is used.
 
 ## 4. Document it
 

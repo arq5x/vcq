@@ -12,7 +12,7 @@ tested, and documented in this repository.
 | 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls` |
 | 3. Minimal report | Self-contained HTML with seven tabs, linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel |
-| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, unpaired comparison |
+| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
 ## Next, in order
@@ -39,16 +39,18 @@ tested, and documented in this repository.
    can produce a score.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD
    discordance, private variants versus IBD coverage).
-7. **Scoring completion.** Estimator-agreement statistics exist (Q, I^2,
-   tau^2, leave-one-out influence, agreement index; see
-   docs/decisions/0008-estimator-agreement.md) but do not yet feed the grade.
-   Merged-input detection and bounds exist
-   (docs/decisions/0009-merged-input-bounds.md). Still to do: population
-   goodness-of-fit statistics and the fit index (needs reference callsets),
-   paired bootstrap for comparisons, per-stratum pooling; check the merged
-   detection thresholds on real joint and merged callsets, simulate partially
-   merged input (DeepVariant `RefCall` `0/0`s), and show the score range and
-   `missing_as` readings in the report.
+7. **Scoring completion.** Done: estimator-agreement statistics (Q, I^2,
+   tau^2, leave-one-out influence, agreement index;
+   docs/decisions/0008-estimator-agreement.md), not yet feeding the grade;
+   merged-input detection and bounds
+   (docs/decisions/0009-merged-input-bounds.md); the paired bootstrap for
+   comparisons (docs/decisions/0010-paired-bootstrap.md). Still to do:
+   population goodness-of-fit statistics and the fit index (needs reference
+   callsets), per-stratum pooling, a block bootstrap interval on a single
+   callset's score, per-sample/per-stratum differences and ranking reversals
+   in comparisons; check the merged detection thresholds on real joint and
+   merged callsets, simulate partially merged input (DeepVariant `RefCall`
+   `0/0`s), and show the score range and `missing_as` readings in the report.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
    browser tests.
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
@@ -80,10 +82,13 @@ tested, and documented in this repository.
   relatedness is not yet inferred. With a pedigree, peddy reports cryptic
   relatives but they stay in the founder set.
 - Multi-allelic records are skipped and counted.
-- Comparison intervals treat callsets as independent (conservative).
 - Merged-input bounds cover only `transmission`; with a plain `./.` merge its
   "unknown" reading has no data, so the score range is one-sided there. The
   report does not yet draw the range.
+- Paired comparison intervals resample samples and blocks together, which
+  is conservative, and they do not model estimator bias that differs
+  between callsets (precision differences are biased slightly low in
+  simulation). Unpaired comparisons still use the independent formula.
 - Throughput is a few million genotypes per second per core; a
   1,000-sample whole genome would take CPU-hours until the hot loop is
   optimized.
