@@ -24,6 +24,9 @@ report/           JSON -> one self-contained HTML file
 2. `scan.counters.Accumulator` folds each site into a `Counters` object.
    Every field is a sum, so contigs are scanned in separate processes and
    merged by addition.
+   Before the scan, `scan.input_type` decides whether the input is
+   joint-genotyped or merged from single-sample calls, using header hints
+   and the first records. Merged input changes how the scan reads `./.`.
 3. `scan.sketch` supplies the cohort structure: founders, trios, and sex
    (from the pedigree, or inferred from X heterozygosity). On human builds a
    supplied pedigree is first checked with peddy, and trios the genotypes

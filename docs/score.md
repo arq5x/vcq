@@ -1,6 +1,6 @@
 # The overall score
 
-Score version: **0.1** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
+Score version: **0.3** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
 only within one score version.
 
 ## Definition
@@ -31,6 +31,17 @@ interval widens. Disagreement becomes uncertainty.
 Precision is `1 - pooled FP per Mb / calls per sample per Mb`. The score
 interval is computed from the low and high ends of both components.
 
+## Merged input
+
+For a VCF merged from single-sample calls, estimators that need other
+samples to be confidently reference (currently `transmission`) return one
+estimate per reading of an unknown genotype (`missing_as`: `"ref"` or
+`"unknown"`). The estimates are pooled once per reading, together with the
+unaffected estimators. The score's value and components are the `"ref"`
+reading. Its interval spans both readings, and both are in `score.views`. A
+reading with no estimator for a component takes that side's no-information
+limit. See docs/decisions/0009-merged-input-bounds.md.
+
 ## Evidence grade
 
 | Grade | Requires |
@@ -40,7 +51,8 @@ interval is computed from the low and high ends of both components.
 | C | Anything less |
 
 The grade says how much independent evidence stands behind the score, not
-how good the callset is.
+how good the callset is. It is lowered one letter for a sampled run
+(`--mode quick`) and one letter for merged input with bounded estimators.
 
 ## Estimator agreement
 
@@ -70,7 +82,6 @@ necessarily the wrong one.
   standardizes them against reference callsets.
 - Using estimator agreement in the evidence grade (see decision 0008).
 - Paired bootstrap for comparing callsets of the same samples.
-- Bounded estimates for merged single-sample input.
 
 ## Changing the score
 
@@ -80,3 +91,5 @@ Any change to pooling, weights, floors, or grade rules must bump
 | Version | Change |
 | --- | --- |
 | 0.1 | First definition |
+| 0.2 | Sampled runs (`--mode quick`) are graded one letter lower |
+| 0.3 | Merged input: bounded estimates pooled per reading, score interval spans both, grade one letter lower |

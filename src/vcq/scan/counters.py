@@ -145,7 +145,7 @@ class Counters:
         The same four transmission counts with unknown genotypes kept
         unknown: filled only for merged input, where the main four read
         unknown genotypes as hom-ref. The two sets bound the transmission
-        estimator (docs/decisions/0007-merged-input-bounds.md).
+        estimator (docs/decisions/0009-merged-input-bounds.md).
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
     """

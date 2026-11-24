@@ -42,9 +42,13 @@ tested, and documented in this repository.
 7. **Scoring completion.** Estimator-agreement statistics exist (Q, I^2,
    tau^2, leave-one-out influence, agreement index; see
    docs/decisions/0008-estimator-agreement.md) but do not yet feed the grade.
-   Still to do: population goodness-of-fit statistics and the fit index
-   (needs reference callsets), paired bootstrap for comparisons,
-   merged-input bounds, per-stratum pooling.
+   Merged-input detection and bounds exist
+   (docs/decisions/0009-merged-input-bounds.md). Still to do: population
+   goodness-of-fit statistics and the fit index (needs reference callsets),
+   paired bootstrap for comparisons, per-stratum pooling; check the merged
+   detection thresholds on real joint and merged callsets, simulate partially
+   merged input (DeepVariant `RefCall` `0/0`s), and show the score range and
+   `missing_as` readings in the report.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
    browser tests.
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
@@ -77,6 +81,9 @@ tested, and documented in this repository.
   relatives but they stay in the founder set.
 - Multi-allelic records are skipped and counted.
 - Comparison intervals treat callsets as independent (conservative).
+- Merged-input bounds cover only `transmission`; with a plain `./.` merge its
+  "unknown" reading has no data, so the score range is one-sided there. The
+  report does not yet draw the range.
 - Throughput is a few million genotypes per second per core; a
   1,000-sample whole genome would take CPU-hours until the hot loop is
   optimized.

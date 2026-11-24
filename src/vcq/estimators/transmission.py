@@ -12,7 +12,7 @@ For merged input (single-sample calls merged), a non-carrier is ``./.``
 and may be a missed call. The estimate is then made twice: reading unknown
 genotypes as hom-ref, and keeping them unknown (which needs a confidently
 hom-ref parent and a called child). The two bound the answer. See
-docs/estimators/transmission.md and docs/decisions/0007-merged-input-bounds.md.
+docs/estimators/transmission.md and docs/decisions/0009-merged-input-bounds.md.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ class Transmission:
         if as_unknown is None:
             # Without confidently hom-ref parents nothing is informative when
             # unknown stays unknown, so this side of the bound is open; the
-            # other estimators carry it (see docs/decisions/0007).
+            # other estimators carry it (see docs/decisions/0009).
             as_ref[0].details["unknown_view"] = "too few informative trios with unknown genotypes kept unknown"
             return as_ref
         return as_ref + as_unknown

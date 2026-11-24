@@ -69,7 +69,7 @@ class Estimate:
         genotypes are read. For merged input, a bounded estimator returns one
         estimate per reading: ``"ref"`` (unknown read as hom-ref) and
         ``"unknown"`` (kept unknown). Scoring pools each reading separately
-        and reports the range (docs/decisions/0007-merged-input-bounds.md).
+        and reports the range (docs/decisions/0009-merged-input-bounds.md).
     """
 
     estimator: str

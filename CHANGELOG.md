@@ -20,6 +20,21 @@
   summary. Reported beside the score; the score, pooling, and grade are
   unchanged (score version stays 0.2). See
   docs/decisions/0008-estimator-agreement.md.
+- Merged input (VCFs merged from single-sample calls, for example with
+  `bcftools merge`) is detected from the share of non-variant genotypes that
+  are `./.` or `0/0` without depth, plus `bcftools merge` header lines. The
+  detection and its evidence are recorded in `RunResult.input`, and
+  `--input-type auto|joint|merged` (`vcq.run(input_type=...)`) overrides it.
+  For merged input, `transmission` reports bounds (unknown genotypes read as
+  hom-ref, or kept unknown). The score is pooled per reading, its interval
+  spans both, and the grade is lowered one letter. Score version 0.3.
+  JSON schema version 2: top-level `input`, `missing_as` on estimates (and in
+  `estimates.tsv`), and `input_type`/`views` on the score. New `Counters`
+  fields: `homref`, `homref_nodepth`, and four `*_u` transmission counts.
+  `vcq simulate --merged missing|ref` also writes each callset as a merge.
+  See docs/decisions/0009-merged-input-bounds.md.
+  Estimator agreement (`fit`) uses the hom-ref reading, so each estimator
+  counts once.
 - Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
   window sample, `quick` estimates from a seeded sample with a lowered
   evidence grade, `full` is unchanged and the default. Sampled runs carry a

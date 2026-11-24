@@ -24,6 +24,22 @@ Over informative parent-child pairs:
 The false-positive estimate is the error fraction times singletons per
 founder per Mb. Intervals are a bootstrap over trios.
 
+## Merged input
+
+In a VCF merged from single-sample calls, a non-carrier is `./.` (or `0/0`
+without depth), which may be a missed call. The estimate is then made twice
+and tagged with `missing_as`:
+
+- `"ref"`: unknown genotypes read as hom-ref. A `./.` parent counts as
+  hom-ref and a `./.` child as not inheriting.
+- `"unknown"`: unknown genotypes kept unknown. A pair is informative only
+  if the other parent is a `0/0` with depth and the child is called.
+
+A plain `./.` merge has no confidently hom-ref parents, so the `"unknown"`
+reading is absent and the range is open on that side. Scoring then relies
+on the other estimators for that side
+(docs/decisions/0009-merged-input-bounds.md).
+
 ## When it fails
 
 - No trios: skipped.
@@ -34,3 +50,5 @@ founder per Mb. Intervals are a bootstrap over trios.
   parent instead, inflating `t_common` slightly.
 - Sample swaps or wrong pedigrees destroy it; validate the pedigree first.
 - Counts singleton errors only; recurrent artifacts are missed.
+- Merged input: see above. Read as joint (`--input-type joint`), a `./.`
+  merge has no hom-ref parents and the estimator is skipped.

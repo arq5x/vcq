@@ -9,7 +9,7 @@ or a variant the sample's caller missed, and nothing in the file says which.
 
 Detection reads that directly: among non-variant autosomal genotypes, the
 fraction with no evidence of being reference. Header lines are a second,
-weaker clue. See docs/decisions/0007-merged-input-bounds.md.
+weaker clue. See docs/decisions/0009-merged-input-bounds.md.
 
 This module is pure: it sees :class:`~vcq.scan.counters.Counters` and
 header text, never the VCF.
