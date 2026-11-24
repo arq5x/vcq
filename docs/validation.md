@@ -8,7 +8,9 @@ agreement, merged-input bounds, the paired bootstrap, and default ancestry;
 the estimate and comparison tables reproduced the previous run exactly.
 The estimate and agreement tables below were regenerated on 2026-11-24
 after adding the `spectrum` and `sharing` estimators; every other estimate
-is unchanged.
+is unchanged. They were regenerated again the same day for score version
+0.4, which leaves `spectrum` out of the score (decision 0013): only the
+score rows changed.
 
 ## Estimates versus simulated truth
 
@@ -36,7 +38,7 @@ chr3 loses 90% of genotypes in everyone.
 | strict | sensitivity | sharing | 0.847 | 0.820 to 0.873 | 0.848 |
 | strict | sensitivity | spectrum | 0.920 | 0.905 to 0.940 | 0.848 |
 | strict | sensitivity | transmission | 0.910 | 0.899 to 0.923 | 0.848 |
-| strict | score | pooled (grade A) | 92.6 | 89.5 to 95.4 | 91.6 |
+| strict | score | pooled (grade A) | 91.5 | 87.9 to 94.9 | 91.6 |
 | balanced | fp_per_mb | allele_fraction | 7.23 | 7.04 to 7.44 | 7.93 |
 | balanced | fp_per_mb | hemizygous | 8.10 | 7.73 to 8.48 | 7.93 |
 | balanced | fp_per_mb | rarefaction | 7.12 | 3.39 to 10.86 | 7.93 |
@@ -49,7 +51,7 @@ chr3 loses 90% of genotypes in everyone.
 | balanced | sensitivity | sharing | 0.933 | 0.906 to 0.959 | 0.918 |
 | balanced | sensitivity | spectrum | 0.970 | 0.945 to 0.990 | 0.918 |
 | balanced | sensitivity | transmission | 0.971 | 0.960 to 0.985 | 0.918 |
-| balanced | score | pooled (grade A) | 96.5 | 94.9 to 98.1 | 95.2 |
+| balanced | score | pooled (grade A) | 96.1 | 94.1 to 97.9 | 95.2 |
 | unfiltered | fp_per_mb | allele_fraction | 54.64 | 54.24 to 55.02 | 59.04 |
 | unfiltered | fp_per_mb | hemizygous | 59.83 | 58.85 to 60.81 | 59.04 |
 | unfiltered | fp_per_mb | rarefaction | 53.59 | 43.85 to 63.32 | 59.04 |
@@ -62,16 +64,16 @@ chr3 loses 90% of genotypes in everyone.
 | unfiltered | sensitivity | sharing | 0.918 | 0.892 to 0.944 | 0.939 |
 | unfiltered | sensitivity | spectrum | 0.985 | 0.960 to 1.000 | 0.939 |
 | unfiltered | sensitivity | transmission | 0.972 | 0.960 to 0.986 | 0.939 |
-| unfiltered | score | pooled (grade A) | 93.7 | 91.8 to 95.5 | 93.1 |
+| unfiltered | score | pooled (grade A) | 93.1 | 91.2 to 94.9 | 93.1 |
 
 ### What this shows
 
 - **Ranking is correct.** The estimated score orders the three modes the
   same way as the true score.
-- **The score is close.** Estimated scores are within 1.3 points of the
-  truth, and every interval contains the truth. Before `spectrum` was added
-  they were within 0.7; its high sensitivity pulls the score up, and
-  `sharing` pulls it part of the way back.
+- **The score is close.** Estimated scores are within 0.9 points of the
+  truth (-0.1, +0.9, 0.0), and every interval contains the truth.
+  `spectrum` is listed but not pooled (decision 0013); pooled, it moved
+  the score to +1.0, +1.3 and +0.6.
 - **False-positive estimators track the truth at the moderate error rate.**
   At the lowest rate (truth 2.0 per Mb) they scatter between 1.3 and 2.7.
 - **Singleton-based estimators read about 7 to 11% low in the unfiltered
@@ -89,9 +91,11 @@ chr3 loses 90% of genotypes in everyone.
   a chr3 region in everyone, 60% of one sample's chr2) are concentrated and
   read as a smaller uniform rate. On the recovery set, which has no planted
   anomalies, it lands within 0.01 of true sensitivity
-  (`tests/statistical/test_recovery.py`). Its intervals are the narrowest
-  of all, so it carries much weight in the pooled score, and they do not
-  cover these model errors.
+  (`tests/statistical/test_recovery.py`). Its intervals cover sampling of
+  the genome, not these model errors. Pooled, it took about a quarter of
+  the sensitivity weight, as much as `controls`, `sharing` or
+  `transmission` (the between-estimator variance evens the weights out),
+  so it is reported but not pooled.
 - **`sharing` is the closest sensitivity estimator here** (0.847, 0.933,
   0.918 against 0.848, 0.918, 0.939). Unlike `transmission` it counts a
   child's calls against a parent's at rare sites seen outside the family,

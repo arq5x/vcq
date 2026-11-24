@@ -273,7 +273,7 @@ def replicate(
 
     pooled = {}
     for quantity in Quantity:
-        full = [e for e in inp.estimates if e.quantity is quantity and e.missing_as != MISSING_AS_UNKNOWN]
+        full = [e for e in inp.estimates if e.quantity is quantity and e.pooled and e.missing_as != MISSING_AS_UNKNOWN]
         if not full:
             return None
         w = pool_weights(full)

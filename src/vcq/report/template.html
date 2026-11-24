@@ -60,7 +60,7 @@
     <div class="cards" id="cards"></div>
     <div id="verdicts"></div>
     <h2>Do the estimators agree?</h2>
-    <p class="lead">Each row is an independent estimator with its 95% interval. The shaded band is the pooled estimate. Overlapping intervals mean a trustworthy answer; a lone outlier points to a violated assumption.</p>
+    <p class="lead">Each row is an independent estimator with its 95% interval. The shaded band is the pooled estimate; hollow markers are reported as checks and not pooled. Overlapping intervals mean a trustworthy answer; a lone outlier points to a violated assumption.</p>
     <div class="grid2"><div class="plot" id="agree_fp"></div><div class="plot" id="agree_sens"></div></div>
     <h2>Estimators</h2>
     <div class="scroll"><table id="est_table"></table></div>
@@ -197,10 +197,10 @@ function table(id, rows, cols, onRow) {
 function agreement(id, r, quantity, title, unit, logx) {
   const es = r.estimates.filter(e => e.quantity === quantity);
   if (!es.length) return empty(id, 'No estimator of this quantity could run.');
-  const pooled = r.pooled[quantity], names = es.map(e => e.estimator);
+  const pooled = r.pooled[quantity], names = es.map(e => e.pooled === false ? `${e.estimator} (not pooled)` : e.estimator);
   const traces = [{type: 'scatter', mode: 'markers', name: 'estimate', x: es.map(e => e.value), y: names,
     error_x: {type: 'data', symmetric: false, array: es.map(e => e.high - e.value), arrayminus: es.map(e => e.value - e.low), color: INK, thickness: 1.5},
-    marker: {size: 10, color: es.map(e => e.demography === 'none' ? ACCENT : WARN)},
+    marker: {size: 10, color: es.map(e => e.demography === 'none' ? ACCENT : WARN), symbol: es.map(e => e.pooled === false ? 'circle-open' : 'circle'), line: {width: 2}},
     text: es.map(e => `${e.estimator}: ${fmt(e.value, 3)} (${fmt(e.low, 3)} to ${fmt(e.high, 3)})<br>model dependence: ${e.demography}<br>n = ${e.n}`), hoverinfo: 'text'}];
   const shapes = [];
   if (pooled) shapes.push({type: 'rect', xref: 'x', yref: 'paper', x0: pooled.low, x1: pooled.high, y0: 0, y1: 1, fillcolor: ACCENT, opacity: 0.12, line: {width: 0}},
@@ -246,7 +246,7 @@ function overview() {
   $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
   agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
   agreement('agree_sens', r, 'sensitivity', 'Sensitivity', 'fraction of real non-reference genotypes detected', false);
-  table('est_table', r.estimates.map(e => ({estimator: e.estimator, quantity: e.quantity, value: e.value, low: e.low, high: e.high, n: e.n, model_dependence: e.demography, note: e.note})));
+  table('est_table', r.estimates.map(e => ({estimator: e.estimator, quantity: e.quantity, value: e.value, low: e.low, high: e.high, n: e.n, model_dependence: e.demography, pooled: e.pooled === false ? 'no' : 'yes', note: e.note})));
   $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2>' + r.skipped.map(k => `<div class="verdict" style="border-color:${GREY}"><b>${k.estimator}</b>: ${k.reason}</div>`).join('') : '';
 }
 

@@ -1,6 +1,6 @@
 # The overall score
 
-Score version: **0.3** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
+Score version: **0.4** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
 only within one score version.
 
 ## Definition
@@ -27,6 +27,10 @@ meta-analysis (DerSimonian-Laird):
 
 When estimators disagree, `tau` grows, the weights even out, and the pooled
 interval widens. Disagreement becomes uncertainty.
+
+Estimates with `pooled: false` are reported as checks and left out of
+pooling, the score, the grade and comparisons; they still enter the
+agreement statistics. Only `spectrum` is (docs/decisions/0013).
 
 Precision is `1 - pooled FP per Mb / calls per sample per Mb`. The score
 interval is computed from the low and high ends of both components.
@@ -118,3 +122,4 @@ Any change to pooling, weights, floors, or grade rules must bump
 | 0.1 | First definition |
 | 0.2 | Sampled runs (`--mode quick`) are graded one letter lower |
 | 0.3 | Merged input: bounded estimates pooled per reading, score interval spans both, grade one letter lower |
+| 0.4 | `spectrum` is reported but not pooled (`Estimate.pooled`, decision 0013) |

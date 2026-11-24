@@ -299,7 +299,7 @@ The projection has been validated only on simulations; it has not yet read a rea
 - [ ] Add supervised ancestry proportions (recommended), so AMR and other admixed samples enter the fit?
 - [ ] Which gnomAD release, and genomes, exomes or joint? INFO key spelling differs by release and is configurable in the reader.
 - [ ] Ship prebuilt bundles for common mixes, or build on demand from sampled windows?
-- [ ] Should a `spectrum` estimator enter the pooled score, given its dependence on the panel?
+- [x] Should a `spectrum` estimator enter the pooled score, given its dependence on the panel? No: reported, not pooled (docs/decisions/0013, 2026-11-24).
 - [ ] Add an inbreeding estimate from runs of homozygosity, or keep reporting inbreeding as a pattern?
 
 ### Validation plan

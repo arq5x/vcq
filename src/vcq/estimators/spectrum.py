@@ -124,12 +124,23 @@ class SpectrumFit:
         note = (
             "Depends on the expectation matching the cohort's ancestry and demography; "
             "errors that recur at a site across samples are not counted. "
-            "Fitted miss rates below about 2% are indistinguishable from zero."
+            "Fitted miss rates below about 2% are indistinguishable from zero. "
+            "Reported as a check, not pooled into the score: one uniform miss rate "
+            "reads concentrated dropout as a small one."
         )
         sites = int(observed[1:].sum())
         return [
             Estimate(
-                self.name, Quantity.FP_PER_MB, e, float(e_low), float(e_high), sites, self.demography, note, details
+                self.name,
+                Quantity.FP_PER_MB,
+                e,
+                float(e_low),
+                float(e_high),
+                sites,
+                self.demography,
+                note,
+                details,
+                pooled=False,
             ),
             Estimate(
                 self.name,
@@ -140,6 +151,7 @@ class SpectrumFit:
                 sites,
                 self.demography,
                 note,
+                pooled=False,
             ),
         ]
 

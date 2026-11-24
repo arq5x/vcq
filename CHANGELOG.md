@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Score version 0.4:** `spectrum` is reported but not pooled
+  (docs/decisions/0013). New `Estimate.pooled` (default true; in the JSON
+  estimates); `scoring.score` and the comparison bootstrap skip unpooled
+  estimates, the agreement statistics keep them. On the validation
+  simulation this brings the score back within 0.9 points of the truth.
+  The report draws unpooled estimates hollow and labels them "not pooled".
 - Report: new **Spectrum** tab (samples pruned from the carrier spectrum
   and why, gnomAD weights and samples not covered, observed over expected
   by carrier bin with shape and scale, the fit by ancestry label, and
@@ -30,10 +36,9 @@
   shape (KL bits per site) and scale (observed over expected sites), and
   with a gnomAD bundle the same fit per ancestry label. Works with either
   bundle kind: `EmpiricalProvider.carrier_spectrum` and the
-  `ExpectationProvider` protocol now take `miss`. It enters the pooled
-  score; on the validation simulation the score moves 1.0 to 1.4 points
-  above the truth (was 0.2 to 0.7), because `spectrum` overestimates
-  sensitivity under concentrated dropout (docs/validation.md).
+  `ExpectationProvider` protocol now take `miss`. It overestimates
+  sensitivity under concentrated dropout (docs/validation.md), so it is
+  not pooled (see above).
 - Ancestry sets a gnomAD bundle's weights: labels map to gnomAD groups
   (AFR afr, EAS eas, SAS sas, EUR nfe; `expectations.gnomad.LABEL_TO_GROUP`),
   each weighted by its share of the spectrum set; AMR, UNKNOWN and groups

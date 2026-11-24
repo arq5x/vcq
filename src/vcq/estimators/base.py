@@ -70,6 +70,11 @@ class Estimate:
         estimate per reading: ``"ref"`` (unknown read as hom-ref) and
         ``"unknown"`` (kept unknown). Scoring pools each reading separately
         and reports the range (docs/decisions/0009-merged-input-bounds.md).
+    pooled
+        Whether the estimate enters the overall score. ``False`` for an
+        estimate reported as a check only (``spectrum``,
+        docs/decisions/0013-spectrum-not-pooled.md); it still enters the
+        estimator-agreement statistics.
     """
 
     estimator: str
@@ -82,6 +87,7 @@ class Estimate:
     note: str
     details: dict = field(default_factory=dict)
     missing_as: str | None = None
+    pooled: bool = True
 
     def to_dict(self) -> dict:
         d = asdict(self)

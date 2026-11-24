@@ -118,7 +118,8 @@ evidence.
 | `controls`        | Are your positive controls found?                 | Missed variants | Controls file |
 
 See [docs/estimators/](docs/estimators/) for the math and when each one
-fails, and [docs/score.md](docs/score.md) for how they are pooled.
+fails, and [docs/score.md](docs/score.md) for how they are pooled
+(`spectrum` is reported but not pooled).
 
 ## Can I trust it?
 

@@ -89,12 +89,9 @@ tested, and documented in this repository.
   parent inflates the common transmission rate.
 - `rarefaction` intervals are wide and depend on the panel matching the
   cohort.
-- `spectrum` intervals are narrow and cover only genome sampling, so it
-  weighs heavily in the pooled score; with concentrated dropout it reads
-  sensitivity 0.05 to 0.07 high (docs/validation.md). Whether it should
-  enter the score is an open decision in
-  docs/design/popgen-expectations.md; for now it is pooled like
-  `rarefaction`.
+- `spectrum` reads sensitivity 0.05 to 0.07 high with concentrated
+  dropout (docs/validation.md), so it is reported but not pooled
+  (decision 0013). A per-window miss rate could let it back in.
 - No sensitivity estimator runs on a bare VCF, so no score is produced
   without a pedigree, controls, or a bundle.
 - Without a pedigree every sample is a founder. peddy's relatives are

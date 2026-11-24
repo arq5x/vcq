@@ -69,6 +69,10 @@ Rules:
   jackknife), skip it when `ctx.point_only` is true and return
   `low == high == value`. The comparison bootstrap sets it in every
   replicate, where only the point value is used.
+- An estimate is pooled into the score by default. Set `pooled=False` for
+  one that should be reported as a check only; that changes the score, so
+  it needs a decision record and a `SCORE_VERSION` bump (see
+  docs/decisions/0013-spectrum-not-pooled.md).
 
 ## 4. Document it
 

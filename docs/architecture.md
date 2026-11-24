@@ -50,8 +50,9 @@ report/           JSON -> one self-contained HTML file
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or
    a `Skipped` with a reason.
-6. `scoring.score` pools the estimates and computes the overall score;
-   `scoring.fit.assess` measures how well the estimators agree.
+6. `scoring.score` pools the estimates and computes the overall score,
+   skipping estimates marked `pooled=False` (`spectrum`, decision 0013);
+   `scoring.fit.assess` measures how well all the estimators agree.
    For `vcq.compare`, the scan also keeps one `Counters` per genomic block,
    and `scoring.compare` bootstraps score differences from them (paired
    when the callsets share samples).

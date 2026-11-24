@@ -2,8 +2,10 @@
 
 ## What it estimates
 
-Both false-positive calls per sample per Mb (`fp_per_mb`) and sensitivity.
-It also reports two diagnostics that are not pooled: the spectrum's
+Both false-positive calls per sample per Mb (`fp_per_mb`) and sensitivity,
+reported as a check: neither enters the pooled score
+(docs/decisions/0013-spectrum-not-pooled.md), but both enter the
+estimator-agreement statistics. It also reports two diagnostics that are not pooled: the spectrum's
 **shape** (Kullback-Leibler divergence of observed from expected bin
 proportions, in bits per site) and **scale** (observed over expected
 variable sites).
@@ -54,7 +56,7 @@ misfit in every label to the call set.
 - Dropout concentrated in a region or a sample is read as a smaller
   uniform miss rate. In the validation simulation (docs/validation.md),
   with 90% dropout over part of one chromosome, it overestimated
-  sensitivity by 0.05 to 0.07.
+  sensitivity by 0.05 to 0.07. This is why it is not pooled.
 - Errors that recur at a site across samples look like real shared
   variants and are not counted in `e` (about 10% low in simulation).
 - Relatives that are not pruned (third degree and beyond, or all relatives

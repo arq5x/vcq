@@ -18,7 +18,7 @@ import numpy as np
 from vcq.estimators.base import MISSING_AS_REF, MISSING_AS_UNKNOWN, Dependence, Estimate, Quantity
 from vcq.scoring.fit import dersimonian_laird, standard_errors
 
-SCORE_VERSION = "0.3"
+SCORE_VERSION = "0.4"
 
 
 @dataclass(frozen=True)
@@ -158,7 +158,7 @@ def score(
     Parameters
     ----------
     estimates
-        All estimates from a run.
+        All estimates from a run. Those with ``pooled`` false are ignored.
     calls_per_mb
         Mean non-reference genotype calls per sample per Mb, used to turn
         false positives per Mb into precision.
@@ -179,6 +179,7 @@ def score(
         ``pooled`` maps quantity name to its :class:`Pooled` dict; for
         bounded merged input this is the ``"ref"`` reading.
     """
+    estimates = [e for e in estimates if e.pooled]
     bounded = input_type == "merged" and any(e.missing_as for e in estimates)
     if bounded:
         as_ref = [e for e in estimates if e.missing_as in (None, MISSING_AS_REF)]

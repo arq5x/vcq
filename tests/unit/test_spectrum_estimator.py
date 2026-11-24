@@ -59,6 +59,7 @@ def test_recovers_injected_rates(provider, fp, miss):
     assert est[Quantity.FP_PER_MB].value == pytest.approx(fp, abs=0.6)
     assert est[Quantity.SENSITIVITY].value == pytest.approx(1 - miss, abs=0.02)
     assert est[Quantity.FP_PER_MB].low <= est[Quantity.FP_PER_MB].value <= est[Quantity.FP_PER_MB].high
+    assert not any(e.pooled for e in est.values())  # a check, not in the score (decision 0013)
 
 
 def test_shape_and_scale_flag_errors(provider):
