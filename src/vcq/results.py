@@ -18,8 +18,10 @@ from vcq.scoring import Score
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
 #: ``meta.n_trios_listed``, ``fit``, ``input``, ``ancestry``, and ``missing_as`` on
-#: estimates and ``input_type``/``views`` on the score.
-SCHEMA_VERSION = 2
+#: estimates and ``input_type``/``views`` on the score. 3: ``spectrum`` (the
+#: samples the carrier spectrum counts, docs/decisions/0012) and
+#: ``meta.n_spectrum``.
+SCHEMA_VERSION = 3
 
 
 @dataclass
@@ -57,6 +59,11 @@ class RunResult:
     input
         Joint or merged, and the evidence behind the call
         (:class:`vcq.scan.input_type.InputDetection` as a dict).
+    spectrum
+        The samples the carrier spectrum is counted over: ``status``
+        (``"pruned"`` or ``"not pruned"`` with a ``reason``), ``n_founders``,
+        ``n_samples``, and the ``pruned`` samples with their close pairs.
+        Added in schema 3.
     """
 
     label: str
@@ -73,6 +80,7 @@ class RunResult:
     ancestry: dict = field(default_factory=dict)
     fit: dict = field(default_factory=dict)
     input: dict = field(default_factory=dict)
+    spectrum: dict = field(default_factory=dict)
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -99,6 +107,7 @@ class RunResult:
             "ancestry": self.ancestry,
             "fit": self.fit,
             "input": self.input,
+            "spectrum": self.spectrum,
         }
 
     # --------------------------------------------------------------- output

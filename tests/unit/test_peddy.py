@@ -299,6 +299,31 @@ def test_run_excludes_contradicted_trio(tiny, tiny_kwargs, monkeypatch):
     assert "1 trios excluded" in result.summary()
 
 
+def test_run_prunes_close_relatives_from_the_spectrum_only(tiny, tiny_kwargs, monkeypatch):
+    """A duplicate and a sibling pair among founders leave carrier_hist, and nothing else (decision 0012)."""
+    import vcq
+
+    vcf = tiny["modes"]["balanced"]["vcf"]
+    fake_peddy(monkeypatch, pairs=[pair("U000", "U001", 0.99, 0.0), pair("U002", "U003", 0.5, 0.0)])
+    monkeypatch.setitem(sketch.PEDDY_SITES, "sim", "GRCH38.sites")
+    result = vcq.run(vcf, **tiny_kwargs)
+    baseline = vcq.run(vcf, **{**tiny_kwargs, "peddy": False})
+
+    spectrum = result.spectrum
+    assert spectrum["status"] == "pruned" and len(spectrum["pruned"]) == 2
+    assert {p["sample"] for p in spectrum["pruned"]} <= {"U000", "U001", "U002", "U003"}
+    assert result.meta["n_spectrum"] == result.meta["n_founders"] - 2
+    assert baseline.spectrum["status"] == "not pruned" and "disabled by user" in baseline.spectrum["reason"]
+    assert baseline.meta["n_spectrum"] == baseline.meta["n_founders"]
+    # Founders, singletons and the per-sample table are unchanged.
+    assert result.meta["n_founders"] == baseline.meta["n_founders"]
+    assert result.samples == baseline.samples
+    for name in ("titv", "allele_fraction", "transmission"):
+        a = next(e for e in result.estimates if e.estimator == name)
+        b = next(e for e in baseline.estimates if e.estimator == name)
+        assert a.value == b.value, name
+
+
 def test_run_with_peddy_missing_records_the_skip(tiny, tiny_kwargs, monkeypatch):
     import vcq
 

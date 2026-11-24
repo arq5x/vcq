@@ -34,7 +34,7 @@ from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.plan import block_mb, plan_windows, scanned_mb
-from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check
+from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check, spectrum_set
 from vcq.scoring import SCORE_VERSION, score
 from vcq.scoring.compare import REPLICATES, BootstrapInput
 from vcq.scoring.fit import assess
@@ -177,6 +177,8 @@ def _run(
         ancestry = _ancestry(vcf, samples, config.genome, chroms)
     else:
         ancestry = anc.AncestryResult.skipped("disabled by user")
+    # Close relatives leave the carrier spectrum before the scan fills it.
+    ped, spectrum = _spectrum(ped, check, ancestry)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = load_provider(bundle) if bundle else None
     detection = _detect_input(vcf, ped, config, input_type)
@@ -264,6 +266,7 @@ def _run(
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
             "n_trios": int(len(ped.trios)), "n_trios_listed": n_trios_listed,
+            "n_spectrum": ped.n_spectrum,
             "n_sites": counters.n_sites,
             "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
             "autosome_mb": autosome_mb,
@@ -279,6 +282,7 @@ def _run(
         truth=json.load(open(truth)) if truth else None,
         pedigree_check={**check.to_dict(), **applied},
         ancestry=ancestry.to_dict(),
+        spectrum=spectrum,
         # Agreement describes the reading the reported value comes from; with
         # merged input both transmission readings would otherwise count twice.
         fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
@@ -554,6 +558,24 @@ def _ancestry(vcf: str, samples: list[str], genome: GenomeConfig, chroms: list[s
     found_subset, genotypes = reader.genotypes_at(vcf, subset)
     found[np.flatnonzero(keep)[found_subset]] = True
     return anc.project(samples, genotypes, found, reference)
+
+
+def _spectrum(ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult) -> tuple[Pedigree, dict]:
+    """Prune close relatives from the carrier spectrum (docs/decisions/0012).
+
+    Returns the pedigree with its spectrum set, and the record shown in the
+    report: how many founders entered, which were pruned, and why nothing
+    was pruned when relatedness did not run.
+    """
+    record = {"n_founders": ped.n_founders, "pruned": []}
+    if check.status != "ok":
+        return ped, {**record, "status": "not pruned", "reason": f"relatedness not checked: {check.reason}",
+                     "n_samples": ped.n_founders}
+    missing = ancestry.missing if ancestry.missing is not None else np.zeros(len(ped.samples), dtype=np.int64)
+    mask, pruned = spectrum_set(ped.samples, check.pairs, missing, ped.founders)
+    ped = replace(ped, spectrum=mask)
+    return ped, {**record, "status": "pruned", "reason": "", "n_samples": ped.n_spectrum, "pruned": pruned,
+                 "missing_from": "ancestry sites" if ancestry.missing is not None else "none (ties by sample order)"}
 
 
 def _sample_table(

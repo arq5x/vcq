@@ -60,8 +60,10 @@ class Rarefaction:
         exp = ctx.expectations
         if exp is None:
             return Skipped(self.name, "no expectations bundle was supplied")
-        founders = ctx.counters.n_founders
-        n_max = min(founders, exp.max_n)
+        # The carrier histogram counts the spectrum set: founders with close
+        # relatives pruned (docs/decisions/0012).
+        people = ctx.counters.n_spectrum
+        n_max = min(people, exp.max_n)
         if n_max < 10:
             return Skipped(self.name, "fewer than 10 unrelated samples")
         n = np.unique(np.round(np.geomspace(1, n_max, 14)).astype(int))
@@ -89,9 +91,9 @@ class Rarefaction:
             se_e, se_m = e, 0.1  # too few windows for a real interval: be wide
 
         hist = ctx.counters.total_carrier_hist()
-        c = np.arange(founders + 1)
+        c = np.arange(people + 1)
         private_obs = [
-            float((hist * hypergeom.pmf(1, founders, c, m)).sum() / m / ctx.autosome_mb) for m in n
+            float((hist * hypergeom.pmf(1, people, c, m)).sum() / m / ctx.autosome_mb) for m in n
         ]
         private_exp = [float(exp.carrier_spectrum(int(m))[1] / m) for m in n]
         details = {
@@ -102,14 +104,14 @@ class Rarefaction:
             "private_observed": np.round(private_obs, 3).tolist(),
             "private_expected": np.round(private_exp, 3).tolist(),
         }
-        if founders <= exp.max_n:
-            spectrum = exp.carrier_spectrum(founders)
-            edges = [(1, 1), (2, 2), (3, 5), (6, 10), (11, founders)]
+        if people <= exp.max_n:
+            spectrum = exp.carrier_spectrum(people)
+            edges = [(1, 1), (2, 2), (3, 5), (6, 10), (11, people)]
             details["sfs"] = [
                 {"bin": f"{a}" if a == b_ else f"{a}-{b_}",
                  "observed": float(hist[a:b_ + 1].sum() / ctx.autosome_mb),
                  "expected": float(spectrum[a:b_ + 1].sum())}
-                for a, b_ in edges if a <= founders
+                for a, b_ in edges if a <= people
             ]
         note = ("Depends on the reference panel matching this cohort's ancestry. "
                 "Errors that recur at the same site across samples are not counted.")

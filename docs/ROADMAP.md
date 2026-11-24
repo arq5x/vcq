@@ -28,8 +28,9 @@ tested, and documented in this repository.
    now also runs without a pedigree, and ancestry is projected on every
    human run (docs/decisions/0011). Still to do:
    run on real data (tested only with peddy's output mocked), show the check
-   in the report, and decide whether cryptic relatives among founders should
-   leave the frequency classes.
+   in the report. Close relatives among founders now leave the carrier
+   spectrum (and so the spectrum fit and `rarefaction`) but stay in the
+   frequency classes (docs/decisions/0012).
 3. **Strata.** Variant class (SNV, insertion, deletion), allele-frequency bin,
    and region context from BED files. Counters gain a stratum axis; estimators
    return one estimate per stratum. This is the largest structural change
@@ -81,9 +82,10 @@ tested, and documented in this repository.
   cohort.
 - No sensitivity estimator runs on a bare VCF, so no score is produced
   without a pedigree, controls, or a bundle.
-- Without a pedigree every sample is treated as unrelated; cryptic
-  relatedness is not yet inferred. With a pedigree, peddy reports cryptic
-  relatives but they stay in the founder set.
+- Without a pedigree every sample is a founder. peddy's relatives are
+  pruned from the carrier spectrum only; they stay in the singleton classes
+  that `titv`, `allele_fraction` and `transmission` use. Third-degree and
+  more distant relatives are not detected.
 - Multi-allelic records are skipped and counted.
 - Merged-input bounds cover only `transmission`; with a plain `./.` merge its
   "unknown" reading has no data, so the score range is one-sided there. The

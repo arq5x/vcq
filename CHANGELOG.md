@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The carrier spectrum (`Counters.carrier_hist`, and so `rarefaction`) is
+  counted over a spectrum set: founders with duplicates and first- and
+  second-degree relatives pruned (`scan.sketch.spectrum_set`; most pairs
+  first, ties by missing genotypes at the ancestry sites). New
+  `Counters.n_spectrum`, `Pedigree.spectrum`, `meta.n_spectrum`, and a
+  top-level `spectrum` record (status, samples pruned and why). **JSON
+  schema 3.** Nothing changes when relatedness does not run (simulated
+  builds, single chromosomes, `--no-peddy`).
 - gnomAD expectations merged from the prototype: `vcq.expectations.gnomad`
   (`GnomadProvider`, `build_provider`) projects per-group AC, AN and nhomalt
   to the cohort; `vcq.scan.reader.gnomad_sites` reads a sites VCF;

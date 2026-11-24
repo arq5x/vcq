@@ -127,8 +127,10 @@ class Counters:
     chrom_nonref
         Contig to per-sample non-reference genotype counts.
     carrier_hist
-        ``(contig, window)`` to a histogram over the number of founders
-        carrying the site: entry ``c`` counts sites with ``c`` carriers.
+        ``(contig, window)`` to a histogram over the number of carriers in
+        the spectrum set (``Pedigree.spectrum_mask``: founders with close
+        relatives pruned, docs/decisions/0012): entry ``c`` counts sites
+        with ``c`` carriers, length ``n_spectrum + 1``.
     window_counts
         ``(contig, window)`` to ``[sites, non-reference genotypes]`` summed
         over all samples; the genotype count is what exposes dropout.
@@ -154,6 +156,7 @@ class Counters:
     n_founders: int
     n_trios: int
     ab_bins: int
+    n_spectrum: int | None = None
     het: np.ndarray = field(init=False)
     homalt: np.ndarray = field(init=False)
     missing: np.ndarray = field(init=False)
@@ -199,6 +202,8 @@ class Counters:
     )
 
     def __post_init__(self) -> None:
+        if self.n_spectrum is None:
+            self.n_spectrum = self.n_founders
         for name in self._PER_SAMPLE:
             setattr(self, name, np.zeros(self.n_samples, dtype=np.int64))
         for name in self._PER_SAMPLE_AB:
@@ -257,7 +262,7 @@ class Counters:
         if not parts:
             raise ValueError("weighted_sum needs at least one part")
         first = parts[0]
-        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins)
+        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins, first.n_spectrum)
         w = np.asarray(weights, dtype=np.int64)
         used = [(int(k), p) for k, p in zip(w, parts) if k > 0]
         for name in cls._PER_SAMPLE + cls._PER_SAMPLE_AB + cls._PER_TRIO:
@@ -299,7 +304,7 @@ class Counters:
         """
         samples = np.asarray(samples, dtype=np.int64)
         trios = np.asarray(trios, dtype=np.int64)
-        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins)
+        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins, self.n_spectrum)
         for name in self._PER_SAMPLE + self._PER_SAMPLE_AB:
             setattr(out, name, getattr(self, name)[samples])
         for name in self._PER_TRIO:
@@ -315,8 +320,8 @@ class Counters:
 
     # ----------------------------------------------------------- convenience
     def total_carrier_hist(self) -> np.ndarray:
-        """Carrier histogram summed over all windows."""
-        total = np.zeros(self.n_founders + 1, dtype=np.int64)
+        """Carrier histogram summed over all windows, length ``n_spectrum + 1``."""
+        total = np.zeros(self.n_spectrum + 1, dtype=np.int64)
         for hist in self.carrier_hist.values():
             total += hist
         return total
@@ -333,6 +338,7 @@ class Accumulator:
         self.config = config
         self.controls = controls
         self.founder_idx = np.flatnonzero(pedigree.founders)
+        self.spectrum_idx = np.flatnonzero(pedigree.spectrum_mask)
         self.child = pedigree.trios[:, 0]
         self.father = pedigree.trios[:, 1]
         self.mother = pedigree.trios[:, 2]
@@ -342,6 +348,7 @@ class Accumulator:
             n_founders=pedigree.n_founders,
             n_trios=len(pedigree.trios),
             ab_bins=config.ab_bins,
+            n_spectrum=pedigree.n_spectrum,
         )
 
     def _ab_bins(self, site: Site, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -412,15 +419,16 @@ class Accumulator:
         c.homref += raw == HOM_REF
         c.homref_nodepth += nodepth
 
-        # Frequency class from founders only.
+        # Frequency class from founders only; the carrier spectrum from the
+        # spectrum set, which also leaves out close relatives (decision 0012).
         fg = g[self.founder_idx]
         carriers = int((fg > 0).sum())
         called = int((fg >= 0).sum())
         key = (site.chrom, (site.pos - 1) // self.config.window)
         hist = c.carrier_hist.get(key)
         if hist is None:
-            hist = c.carrier_hist[key] = np.zeros(c.n_founders + 1, dtype=np.int64)
-        hist[carriers] += 1
+            hist = c.carrier_hist[key] = np.zeros(c.n_spectrum + 1, dtype=np.int64)
+        hist[int((g[self.spectrum_idx] > 0).sum())] += 1
         window = c.window_counts.get(key)
         if window is None:
             window = c.window_counts[key] = np.zeros(2, dtype=np.int64)

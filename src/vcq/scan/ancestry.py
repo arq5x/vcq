@@ -132,6 +132,10 @@ class AncestryResult:
         ``(n_samples, 4)``.
     n_sites
         Reference sites found in the VCF and used.
+    missing
+        Missing genotypes per sample at those sites, shape ``(n_samples,)``.
+        Read before the scan, it breaks ties when close relatives are pruned
+        from the carrier spectrum (:func:`vcq.scan.sketch.spectrum_set`).
     """
 
     status: str
@@ -141,6 +145,7 @@ class AncestryResult:
     probability: np.ndarray | None = None
     pcs: np.ndarray | None = None
     n_sites: int = 0
+    missing: np.ndarray | None = None
 
     @classmethod
     def skipped(cls, reason: str) -> "AncestryResult":
@@ -223,7 +228,15 @@ def project(samples: list[str], genotypes: np.ndarray, found: np.ndarray, refere
     pca = model.named_steps["pca"]
     label = tuple(POPULATIONS[classes[b]] if p >= MIN_PROBABILITY else UNKNOWN for b, p in zip(best, top))
     pcs = pca.transform(query)
-    return AncestryResult(status="ok", samples=tuple(samples), label=label, probability=top, pcs=pcs, n_sites=n_sites)
+    return AncestryResult(
+        status="ok",
+        samples=tuple(samples),
+        label=label,
+        probability=top,
+        pcs=pcs,
+        n_sites=n_sites,
+        missing=(genotypes == 3).sum(axis=1),
+    )
 
 
 def groups(result: AncestryResult | None, n_samples: int, min_size: int) -> tuple[np.ndarray, list[str]]:

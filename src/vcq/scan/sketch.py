@@ -36,16 +36,30 @@ class Pedigree:
         ``int`` array of shape ``(n_trios, 3)``: child, father, mother indexes.
     sex
         ``int8`` array: 1 male, 2 female, 0 unknown (to be inferred).
+    spectrum
+        Boolean mask of the samples the carrier spectrum is counted over
+        (:func:`spectrum_set`), or ``None`` for the founders. Only
+        ``Counters.carrier_hist`` uses it (docs/decisions/0012).
     """
 
     samples: tuple[str, ...]
     founders: np.ndarray
     trios: np.ndarray
     sex: np.ndarray
+    spectrum: np.ndarray | None = None
 
     @property
     def n_founders(self) -> int:
         return int(self.founders.sum())
+
+    @property
+    def spectrum_mask(self) -> np.ndarray:
+        """The spectrum set: :attr:`spectrum`, or the founders when it is unset."""
+        return self.founders if self.spectrum is None else self.spectrum
+
+    @property
+    def n_spectrum(self) -> int:
+        return int(self.spectrum_mask.sum())
 
     @classmethod
     def unrelated(cls, samples: list[str]) -> "Pedigree":
@@ -455,6 +469,78 @@ def peddy_check(
         n_pairs=len(pairs),
         notes=tuple(notes),
     )
+
+
+#: Relationships that keep a pair out of the carrier spectrum together
+#: (docs/decisions/0012). Third-degree and more distant relatives are not
+#: resolved at peddy's sites.
+CLOSE_RELATIONSHIPS = ("duplicate", "parent-child", "siblings", "second-degree")
+
+
+def spectrum_set(
+    samples: tuple[str, ...] | list[str],
+    pairs: tuple[dict, ...] | list[dict],
+    missing: np.ndarray,
+    eligible: np.ndarray,
+) -> tuple[np.ndarray, list[dict]]:
+    """Choose the samples the carrier spectrum is counted over.
+
+    Starting from ``eligible`` (the founders), samples are removed until no
+    two remaining samples are a judged pair in :data:`CLOSE_RELATIONSHIPS`.
+    Each step removes the sample in the most such pairs among those left;
+    ties go to the sample with more missing genotypes, then to the later
+    sample in VCF order, so the result does not depend on pair order.
+    Pruning among the eligible samples only means a related non-founder
+    never costs a founder its place.
+
+    Parameters
+    ----------
+    samples
+        Sample names in VCF order, shape ``(n,)``.
+    pairs
+        Judged pairs (:func:`judge_pairs` rows): ``sample_a``, ``sample_b``,
+        ``relationship``. Pairs naming a sample not in ``samples`` are ignored.
+    missing
+        Missing genotypes per sample (any consistent count), shape ``(n,)``.
+    eligible
+        Boolean mask of samples that may enter the spectrum, shape ``(n,)``.
+
+    Returns
+    -------
+    mask, pruned
+        ``mask``: the spectrum set, bool, shape ``(n,)``. ``pruned``: one row
+        per removed sample, in removal order, with ``sample``, ``pairs`` (its
+        close pairs still open when it was removed), ``relationships``, and
+        ``missing``.
+    """
+    index = {name: i for i, name in enumerate(samples)}
+    keep = np.asarray(eligible, dtype=bool).copy()
+    edges: dict[int, dict[int, str]] = {}
+    for p in pairs:
+        a, b = index.get(p["sample_a"]), index.get(p["sample_b"])
+        if a is None or b is None or a == b or p.get("relationship") not in CLOSE_RELATIONSHIPS:
+            continue
+        if keep[a] and keep[b]:
+            edges.setdefault(a, {})[b] = p["relationship"]
+            edges.setdefault(b, {})[a] = p["relationship"]
+    pruned: list[dict] = []
+    while edges:
+        worst = max(edges, key=lambda i: (len(edges[i]), int(missing[i]), i))
+        partners = edges.pop(worst)
+        for j in partners:
+            del edges[j][worst]
+            if not edges[j]:
+                del edges[j]
+        keep[worst] = False
+        pruned.append(
+            {
+                "sample": samples[worst],
+                "pairs": len(partners),
+                "relationships": sorted({f"{rel} of {samples[j]}" for j, rel in partners.items()}),
+                "missing": int(missing[worst]),
+            }
+        )
+    return keep, pruned
 
 
 def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:

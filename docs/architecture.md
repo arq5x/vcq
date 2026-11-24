@@ -34,7 +34,10 @@ report/           JSON -> one self-contained HTML file
    contradict are dropped before the scan. Relatedness is checked even
    without a pedigree, and `scan.ancestry` projects every sample onto the
    1000 Genomes panel; ancestry groups set the reference for per-sample
-   outlier flags (docs/decisions/0011).
+   outlier flags (docs/decisions/0011). `sketch.spectrum_set` then prunes
+   duplicates and first- and second-degree relatives from the founders to
+   give the spectrum set, the only samples `carrier_hist` counts
+   (docs/decisions/0012).
 4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or
@@ -51,7 +54,8 @@ report/           JSON -> one self-contained HTML file
 
 **Founders define frequency.** Relatives share rare variants, so frequency
 classes (singleton, rare, common) are computed on founders only: samples
-with no parent in the cohort.
+with no parent in the cohort. The carrier spectrum goes one step further and
+also leaves out close relatives that peddy finds among the founders.
 
 **A trusted class and a test class.** Most estimators compare a class of
 calls that is almost certainly real (common variants, or variants seen in

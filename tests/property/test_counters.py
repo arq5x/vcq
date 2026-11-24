@@ -25,6 +25,8 @@ PED = Pedigree(
     trios=np.array([[6, 0, 1], [7, 2, 3], [8, 2, 3]]),
     sex=np.array([1, 2, 1, 2, 1, 2, 1, 2, 1], dtype=np.int8),
 )
+#: The same cohort with founder 5 pruned from the carrier spectrum (decision 0012).
+PRUNED = replace(PED, spectrum=np.array([True] * 5 + [False] * 4))
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
 
@@ -39,8 +41,8 @@ def sites(draw):
                 draw(st.booleans()), gt, depth - alt, alt)
 
 
-def counters_of(stream, config=CONFIG) -> Counters:
-    acc = Accumulator(PED, config)
+def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
+    acc = Accumulator(ped, config)
     for site in stream:
         acc.add(site)
     return acc.counters
@@ -56,6 +58,7 @@ def assert_equal(a: Counters, b: Counters) -> None:
     assert a.class_ti == b.class_ti and a.class_tv == b.class_tv
     assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
+    assert a.n_spectrum == b.n_spectrum
 
 
 @settings(max_examples=60, deadline=None)
@@ -72,6 +75,29 @@ def test_merge_equals_single_pass_for_merged_input(stream, cut):
     cut = min(cut, len(stream))
     merged = counters_of(stream[:cut], MERGED).merge(counters_of(stream[cut:], MERGED))
     assert_equal(merged, counters_of(stream, MERGED))
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_a_pruned_spectrum(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], ped=PRUNED).merge(counters_of(stream[cut:], ped=PRUNED))
+    assert_equal(merged, counters_of(stream, ped=PRUNED))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_carrier_hist_counts_the_spectrum_set_only(stream):
+    full, pruned = counters_of(stream), counters_of(stream, ped=PRUNED)
+    autosomal = [s for s in stream if s.chrom != "chrX"]
+    assert pruned.n_spectrum == 5 and len(pruned.total_carrier_hist()) == 6
+    assert pruned.total_carrier_hist().sum() == len(autosomal)
+    carriers = sum(int((s.gt[:5] > 0).sum()) for s in autosomal)
+    assert (np.arange(6) * pruned.total_carrier_hist()).sum() == carriers
+    # Only the spectrum changes: singletons and frequency classes still use founders.
+    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO:
+        assert np.array_equal(getattr(full, name), getattr(pruned, name)), name
+    assert full.class_ti == pruned.class_ti and full.class_tv == pruned.class_tv
 
 
 @settings(max_examples=40, deadline=None)
