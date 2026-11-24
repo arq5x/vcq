@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math  # noqa: F401  (used by later-task tests)
 
-import pytest  # noqa: F401  (used by later-task tests)
+import pytest
 
-import vcq  # noqa: F401  (used by later-task tests)
+import vcq
 from vcq.scan import reader
 
 
@@ -43,3 +43,31 @@ def test_scan_with_regions_is_deterministic(tiny):
     a = scan(path, ped, cfg, regions=regions).counters
     b = scan(path, ped, cfg, regions=regions).counters
     assert np.array_equal(a.het, b.het) and a.n_sites == b.n_sites
+
+
+def test_sketch_mode_has_tables_but_no_score(tiny):
+    r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", mode="sketch", window=200_000)
+    assert r.score is None
+    assert r.estimates == []
+    assert len(r.samples) == r.meta["n_samples"]
+    assert r.meta["mode"] == "sketch"
+
+
+def test_quick_mode_is_deterministic_and_records_sampling(tiny):
+    kw = dict(build="sim", mode="quick", windows=3, seed=5, window=200_000)
+    a = vcq.run(tiny["modes"]["balanced"]["vcf"], **kw)
+    b = vcq.run(tiny["modes"]["balanced"]["vcf"], **kw)
+    assert a.meta["windows_scanned"] == b.meta["windows_scanned"] == 3
+    assert a.meta["mode"] == "quick" and 0 < a.meta["sampled_fraction"] <= 1
+    assert a.meta["scanned_mb"] == pytest.approx(b.meta["scanned_mb"])
+
+
+def test_quick_estimate_is_near_full_but_wider(tiny, tiny_kwargs):
+    full = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs)
+    quick = vcq.run(tiny["modes"]["balanced"]["vcf"], mode="quick", windows=6, seed=1, **tiny_kwargs)
+    ti_full = next(e for e in full.estimates if e.estimator == "titv")
+    ti_quick = next(e for e in quick.estimates if e.estimator == "titv")
+    assert ti_quick.value == pytest.approx(ti_full.value, rel=0.6)
+    assert (ti_quick.high - ti_quick.low) >= (ti_full.high - ti_full.low)
+    if quick.score is not None:
+        assert quick.score.sampled is True

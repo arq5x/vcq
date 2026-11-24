@@ -29,6 +29,7 @@ from vcq.expectations.empirical import EmpiricalProvider
 from vcq.results import Comparison, RunResult
 from vcq.scan import reader, scan
 from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.plan import plan_windows, scanned_mb
 from vcq.scan.sketch import MALE, Pedigree, infer_sex
 from vcq.scoring import SCORE_VERSION, score
 
@@ -43,6 +44,10 @@ def run(
     label: str | None = None,
     truth: str | None = None,
     window: int = 1_000_000,
+    mode: str = "full",
+    windows: int | None = None,
+    seed: int = 0,
+    max_related_samples: int = 1000,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -68,6 +73,18 @@ def run(
         estimates can be checked against known rates.
     window
         Window size in base pairs for the density track and the jackknife.
+    mode
+        ``"full"`` scans every window. ``"sketch"`` scans a small seeded
+        sample and skips every estimator, for a fast sample/contig sanity
+        check. ``"quick"`` scans a larger seeded sample and runs the
+        estimators, trading precision for speed.
+    windows
+        Window budget for ``"sketch"`` or ``"quick"``; ``None`` uses the
+        mode's default.
+    seed
+        Seed for window selection in sampled modes.
+    max_related_samples
+        Cap on samples considered for relatedness inference. Not yet used.
 
     Returns
     -------
@@ -81,38 +98,53 @@ def run(
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = EmpiricalProvider.load(bundle) if bundle else None
 
-    result = scan(vcf, ped, config, control_set)
-    counters = result.counters
-    ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
+    sampled = mode in ("sketch", "quick")
+    default_windows = {"sketch": 30, "quick": 300}
+    if sampled:
+        budget = windows if windows is not None else default_windows[mode]
+        plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
+                            config.genome, mode, budget, config.window, seed)
+        result = scan(vcf, ped, config, control_set, regions=[f"{c}:{s}-{e}" for c, s, e in plan])
+        counters = result.counters
+        autosome_mb, x_mb = scanned_mb(plan, config.genome)
+        windows_scanned, windows_total = len(plan), _total_windows(vcf, config)
+    else:
+        result = scan(vcf, ped, config, control_set)
+        counters = result.counters
+        autosome_mb, x_mb, unknown = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
+        if unknown:
+            warnings.warn(
+                f"vcq: no contig length for {unknown} (not in the VCF header or the "
+                f"{config.genome.name} reference); these contigs are excluded from per-Mb rates",
+                stacklevel=2,
+            )
+        if autosome_mb <= 0:
+            warnings.warn(
+                "vcq: no usable autosomal length was found, so per-Mb rates are unavailable; "
+                "check that the VCF's contigs match --build",
+                stacklevel=2,
+            )
+        windows_scanned = windows_total = 0
 
     for message in check_build(result.contigs, config.genome):
         warnings.warn(f"vcq: {message}", stacklevel=2)
-    autosome_mb, x_mb, unknown = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
-    if unknown:
-        warnings.warn(
-            f"vcq: no contig length for {unknown} (not in the VCF header or the "
-            f"{config.genome.name} reference); these contigs are excluded from per-Mb rates",
-            stacklevel=2,
-        )
-    if autosome_mb <= 0:
-        warnings.warn(
-            "vcq: no usable autosomal length was found, so per-Mb rates are unavailable; "
-            "check that the VCF's contigs match --build",
-            stacklevel=2,
-        )
+    ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []
-    for estimator in all_estimators():
-        outcome = estimator.estimate(ctx)
-        if isinstance(outcome, Skipped):
-            skipped.append(outcome)
-        else:
-            estimates.extend(outcome)
+    if mode == "sketch":
+        skipped = [Skipped(e.name, "sketch mode runs no estimators") for e in all_estimators()]
+    else:
+        for estimator in all_estimators():
+            outcome = estimator.estimate(ctx)
+            if isinstance(outcome, Skipped):
+                skipped.append(outcome)
+            else:
+                estimates.extend(outcome)
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
-    overall, pooled = score(estimates, calls_per_mb)
+    overall, pooled = score(estimates, calls_per_mb, sampled=sampled)
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         score=overall,
@@ -128,7 +160,11 @@ def run(
             "n_trios": int(len(ped.trios)), "n_sites": counters.n_sites,
             "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
             "autosome_mb": autosome_mb,
-            "x_mb": x_mb, "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
+            "x_mb": x_mb,
+            "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
+            "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
+            "seed": seed, "scanned_mb": autosome_mb,
+            "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__, "score_version": SCORE_VERSION,
         },
@@ -241,6 +277,13 @@ def _scanned_mb(
         else:
             autosome += length
     return autosome / 1e6, x / 1e6, sorted(unknown)
+
+
+def _total_windows(vcf: str, config: RunConfig) -> int:
+    """How many windows the full genome would tile, for the sampled fraction."""
+    plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
+                        config.genome, "full", None, config.window, 0)
+    return len(plan)
 
 
 # --------------------------------------------------------------------------
