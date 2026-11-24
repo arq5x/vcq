@@ -114,6 +114,30 @@
     <div id="rel_trios"></div>
   </section>
 
+  <section id="spectrum">
+    <h2>Which samples does the carrier spectrum count?</h2>
+    <p class="lead">The spectrum counts unrelated people: founders with duplicates and first- and second-degree relatives pruned, because relatives turn singletons into doubletons. With a gnomAD bundle, only samples whose ancestry it covers are counted, and the bundle is weighted by their ancestry labels.</p>
+    <div id="spec_note"></div>
+    <div class="scroll" style="margin-top:10px"><table id="spec_pruned"></table></div>
+    <h2>Does the carrier spectrum have the expected shape and size?</h2>
+    <p class="lead">Observed over expected sites by number of carriers. False positives raise the singleton bar; missed genotypes move sites to fewer carriers and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
+    <div class="grid2"><div class="plot" id="spec_ratio"></div><div class="plot" id="spec_counts"></div></div>
+    <h2>Is the misfit in one ancestry or in all of them?</h2>
+    <p class="lead">The same fit for each ancestry label against its own gnomAD group. A misfit in one label points to the reference panel; a misfit in every label points to the call set.</p>
+    <div class="scroll"><table id="spec_labels"></table></div>
+    <h2>Does each sample carry the genotypes its ancestry predicts?</h2>
+    <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in jackknife standard errors (over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error. Click a point to select a sample.</p>
+    <div class="grid2"><div class="plot" id="spec_het"></div><div class="plot" id="spec_hom"></div></div>
+  </section>
+  <section id="sharing">
+    <h2>Do relatives share rare variants as often as they should?</h2>
+    <p class="lead">A rare variant carried by one person is carried by a relative with probability r: 1 for duplicates, 0.5 for parent-child and siblings, 0.25 for second-degree relatives. Rare variants seen also outside the family are real, so their sharing measures sensitivity; variants private to the family also hold the false positives, which are never shared.</p>
+    <div class="plot" id="share_rel" style="min-height:380px"></div>
+    <div class="scroll" style="margin-top:14px"><table id="share_rel_table"></table></div>
+    <h2>Pairs</h2>
+    <div class="plot" id="share_pairs" style="min-height:400px"></div>
+    <div class="scroll" style="margin-top:14px"><table id="share_pair_table"></table></div>
+  </section>
   <section id="transmission">
     <h2>Do parental variants reach the children?</h2>
     <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
@@ -215,6 +239,9 @@ function overview() {
   } else if (c) v.push(`<span style="color:#6b6a64">Relatedness not checked: ${c.reason}</span>`);
   if (a && a.status === 'ok') v.push(`Ancestry: ${Object.entries(a.counts).map(([k, n]) => `${k} ${n}`).join(', ')}. Outlier flags compare each sample with its own group (see the Ancestry tab).`);
   else if (a && a.status) v.push(`<span style="color:#6b6a64">Ancestry not estimated: ${a.reason}</span>`);
+  const sp = r.spectrum;
+  if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the carrier spectrum as close relatives (see the Spectrum tab).`);
+  if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
   $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
   agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
@@ -223,7 +250,7 @@ function overview() {
   $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2>' + r.skipped.map(k => `<div class="verdict" style="border-color:${GREY}"><b>${k.estimator}</b>: ${k.reason}</div>`).join('') : '';
 }
 
-const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt'];
+const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt', 'het_residual_z', 'homalt_residual_z'];
 function samples() {
   const r = R(), xs = $('sx').value, ys = $('sy').value, cby = $('sc').value;
   const groups = {}; r.samples.forEach(s => { const g = cby === 'ancestry' ? (s.ancestry || 'not estimated') : cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });
@@ -389,7 +416,85 @@ function compare() {
     ...(r.truth ? {true_score: r.truth.score, true_precision: r.truth.precision, true_sensitivity: r.truth.sensitivity} : {}), sites: r.meta.n_sites})));
 }
 
-const TABS = {overview, samples, ancestry, relatedness, transmission, frequency, genome, controls, compare};
+function spectrum() {
+  const r = R(), sp = r.spectrum || {}, f = est(r, 'spectrum', 'fp_per_mb');
+  const notes = [];
+  if (!sp.status) notes.push('The spectrum record is not in this report (it was made by an older vcq).');
+  else {
+    notes.push(sp.status === 'pruned'
+      ? `${sp.n_samples} of ${sp.n_founders} founders enter the spectrum; ${sp.pruned.length} pruned as close relatives.`
+      : `${sp.n_samples} founders enter the spectrum; nobody was pruned (${sp.reason}).`);
+    if (sp.weights) notes.push(`Expectation weights (${sp.weights_source}${sp.weights_reason ? ': ' + sp.weights_reason : ''}): ${Object.entries(sp.weights).filter(([, w]) => w > 0).map(([g, w]) => `${g} ${fmt(100 * w, 0)}%`).join(', ')}.`);
+    const out = Object.entries(sp.not_covered || {});
+    if (out.length) notes.push(`Left out of the fit, not covered by the bundle: ${out.map(([k, n]) => `${k} ${n}`).join(', ')}.`);
+  }
+  $('spec_note').innerHTML = notes.map(x => `<div class="verdict">${x}</div>`).join('');
+  table('spec_pruned', (sp.pruned || []).map(p => ({sample: p.sample, close_pairs: p.pairs, relationships: p.relationships.join('; '), missing_genotypes: p.missing})), null, select);
+  if (f) { const d = f.details;
+    draw('spec_ratio', [{type: 'bar', x: d.bins, y: d.ratio, marker: {color: d.ratio.map(x => Math.abs(Math.log(x)) > 0.2 ? WARN : ACCENT)},
+        text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
+      base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: false,
+        shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
+        xaxis: {title: {text: `carriers among ${d.n} unrelated samples`}, type: 'category'}, yaxis: {title: {text: 'observed / expected (same total)'}, gridcolor: '#eeede8'}}));
+    draw('spec_counts', [
+      {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
+      {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
+      {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: WARN, size: 9}}],
+      base('Sites per Mb by number of carriers', {xaxis: {title: {text: 'carriers'}, type: 'category'}, yaxis: {title: {text: 'sites per Mb'}, type: 'log', gridcolor: '#eeede8'}}));
+    table('spec_labels', (d.by_label || []).map(x => ({label: x.label, gnomad_group: x.group || '', people: x.people, status: x.status,
+      fp_per_mb: x.fp_per_mb, sensitivity: x.sensitivity, shape_kl_bits: x.shape_kl_bits, scale_ratio: x.scale_ratio})));
+    if (!(d.by_label || []).length) $('spec_labels').innerHTML = '<tr><td>Fits by ancestry label need a gnomAD bundle and inferred ancestry.</td></tr>';
+  } else { const why = (r.skipped.find(k => k.estimator === 'spectrum') || {}).reason || 'not run';
+    ['spec_ratio', 'spec_counts'].forEach(id => empty(id, `The spectrum fit did not run: ${why}.`)); $('spec_labels').innerHTML = ''; }
+  const resid = (id, key, title) => {
+    const rows = r.samples.filter(x => x[key] != null);
+    if (!rows.length) return empty(id, 'Needs a gnomAD bundle, inferred ancestry, and at least three chromosomes.');
+    const labels = [...new Set(rows.map(x => x.ancestry))].sort();
+    const traces = labels.map(l => { const g = rows.filter(x => x.ancestry === l);
+      return {type: 'box', name: l, y: g.map(x => x[key]), boxpoints: 'all', jitter: 0.5, pointpos: 0, customdata: g.map(x => x.sample),
+        text: g.map(x => `${x.sample} (${x.expectation_group})`), hovertemplate: '%{text}: %{y:.1f} SE<extra></extra>',
+        marker: {size: 6, color: ANCESTRY_COLOURS[l] || INK}, line: {color: ANCESTRY_COLOURS[l] || INK}}; });
+    const sel = rows.find(x => x.sample === selected);
+    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel.ancestry], y: [sel[key]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+    draw(id, traces, base(title, {showlegend: false, yaxis: {title: {text: 'observed - expected, in jackknife SE'}, gridcolor: '#eeede8', zeroline: true}}));
+    $(id).removeAllListeners && $(id).removeAllListeners('plotly_click');
+    $(id).on('plotly_click', ev => select(ev.points[0].customdata));
+  };
+  resid('spec_het', 'het_residual_z', 'Heterozygous genotypes against the expectation for each ancestry');
+  resid('spec_hom', 'homalt_residual_z', 'Hom-alt genotypes against the expectation for each ancestry');
+}
+
+function sharing() {
+  const r = R(), s = est(r, 'sharing', 'fp_per_mb');
+  if (!s) { const why = (r.skipped.find(k => k.estimator === 'sharing') || {}).reason || 'not run';
+    ['share_rel', 'share_pairs'].forEach(id => empty(id, `Rare-variant sharing did not run: ${why}.`)); $('share_rel_table').innerHTML = ''; $('share_pair_table').innerHTML = ''; return; }
+  const d = s.details, rel = d.by_relationship;
+  draw('share_rel', [
+    {type: 'bar', name: 'nominal r', x: rel.map(x => x.relationship), y: rel.map(x => x.r), marker: {color: '#d3d1c7'}},
+    {type: 'bar', name: 'rare, also outside the family', x: rel.map(x => x.relationship), y: rel.map(x => x.rare_sharing), marker: {color: ACCENT}},
+    {type: 'bar', name: 'private to the family', x: rel.map(x => x.relationship), y: rel.map(x => x.private_sharing), marker: {color: WARN}}],
+    base(`Share of one relative's rare variants the other carries · ${fmt(100 * d.false_fraction_private, 1)}% of family-private calls estimated false`,
+      {barmode: 'group', xaxis: {type: 'category'}, yaxis: {title: {text: 'share carried by the relative'}, gridcolor: '#eeede8', range: [0, 1.05]}}));
+  table('share_rel_table', rel.map(x => ({relationship: x.relationship, r: x.r, pairs: x.pairs, rare_sharing: x.rare_sharing, private_sharing: x.private_sharing,
+    sensitivity: x.sensitivity, fp_per_mb: x.fp_per_mb, rare_calls: x.rare_calls, private_calls: x.private_calls})));
+  const kinds = [...new Set(d.pairs.map(p => p.relationship))];
+  const traces = kinds.map(k => { const rows = d.pairs.filter(p => p.relationship === k);
+    return {type: 'scatter', mode: 'markers', name: k, x: rows.map(p => p.rare_sharing), y: rows.map(p => p.private_sharing), customdata: rows.map(p => p.sample_a),
+      text: rows.map(p => `${p.sample_a} – ${p.sample_b} (${p.relationship}, from ${p.source}): ${p.private_calls} family-private calls`), hovertemplate: '%{text}<br>rare %{x:.3f}, private %{y:.3f}<extra></extra>',
+      marker: {size: 10, color: RELATIONSHIP_COLOURS[k] || INK, opacity: 0.85}}; });
+  const sel = d.pairs.filter(p => selected && (p.sample_a === selected || p.sample_b === selected));
+  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.rare_sharing), y: sel.map(p => p.private_sharing), hoverinfo: 'skip', marker: {size: 18, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+  draw('share_pairs', traces, base('Each pair: sharing of rare and of family-private variants (below the diagonal: false calls)', {
+    xaxis: {title: {text: 'share of rare variants (also outside the family) the relative carries'}, gridcolor: '#eeede8', range: [0, 1.05]},
+    yaxis: {title: {text: 'share of family-private variants the relative carries'}, gridcolor: '#eeede8', range: [0, 1.05]},
+    shapes: [{type: 'line', x0: 0, x1: 1, y0: 0, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
+  $('share_pairs').removeAllListeners && $('share_pairs').removeAllListeners('plotly_click');
+  $('share_pairs').on('plotly_click', ev => select(ev.points[0].customdata));
+  table('share_pair_table', d.pairs.map(p => ({sample: p.sample_a, sample_b: p.sample_b, relationship: p.relationship, source: p.source,
+    rare_sharing: p.rare_sharing, private_sharing: p.private_sharing, private_calls: p.private_calls})), null, select);
+}
+
+const TABS = {overview, samples, ancestry, relatedness, spectrum, sharing, transmission, frequency, genome, controls, compare};
 function render() {
   const m = R().meta;
   $('meta').textContent = `${R().label} · ${m.n_samples} samples (${m.n_founders} unrelated, ${m.n_trios} trios) · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}, score version ${m.score_version}`;

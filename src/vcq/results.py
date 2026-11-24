@@ -19,8 +19,10 @@ from vcq.scoring import Score
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
 #: ``meta.n_trios_listed``, ``fit``, ``input``, ``ancestry``, and ``missing_as`` on
 #: estimates and ``input_type``/``views`` on the score. 3: ``spectrum`` (the
-#: samples the carrier spectrum counts, docs/decisions/0012) and
-#: ``meta.n_spectrum``.
+#: samples the carrier spectrum counts, docs/decisions/0012, and with a gnomAD
+#: bundle its ancestry weights and strata), ``meta.n_spectrum``, and per-sample
+#: expectation fields (``expectation_group``, ``het_per_mb``,
+#: ``expected_het_per_mb``, ``het_residual_z`` and the hom-alt equivalents).
 SCHEMA_VERSION = 3
 
 

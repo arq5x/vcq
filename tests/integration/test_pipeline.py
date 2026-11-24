@@ -188,3 +188,17 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
     assert code == 0
     assert "score" in capsys.readouterr().out
     assert os.path.exists(os.path.join(out, "vcq.html"))
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_every_report_tab_renders_with_spectrum_and_sharing(result, tmp_path):
+    """The Spectrum and Sharing tabs render from a run where both estimators ran (tests/report_smoke.js)."""
+    import subprocess
+
+    assert {"spectrum", "sharing"} <= {e.estimator for e in result.estimates}
+    result.write(str(tmp_path))
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    done = subprocess.run(["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "report.json")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

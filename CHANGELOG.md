@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Report: new **Spectrum** tab (samples pruned from the carrier spectrum
+  and why, gnomAD weights and samples not covered, observed over expected
+  by carrier bin with shape and scale, the fit by ancestry label, and
+  per-sample het and hom-alt residuals by label) and **Sharing** tab
+  (sharing of rare and of family-private variants by relationship against
+  nominal r, and by pair). The Overview lists pruned and not-covered
+  samples. Per-sample rows gain `expectation_group`, `het_per_mb`,
+  `expected_het_per_mb`, `het_residual_z` and hom-alt equivalents (gnomAD
+  bundle and inferred ancestry only), standardized by a delete-one-contig
+  jackknife (new additive counters `chrom_het`, `chrom_homalt`). The
+  novelty panel in the design is not built: it needs a gnomAD site lookup
+  during the scan.
 - New estimator `sharing`: rare-variant sharing between close relatives
   (duplicates, parent-child, siblings, second-degree; nominal r of 1, 0.5,
   0.5, 0.25), from peddy's judged pairs and the pedigree's trios. Sites

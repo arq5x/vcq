@@ -10,7 +10,7 @@ tested, and documented in this repository.
 | 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`, `vcq.compare`), result dataclasses, JSON schema v1, CI workflow |
 | 1. Scan and counters | Single reader, additive counters, per-contig parallel scan, pedigree parsing, sex inference |
 | 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by peddy or listed in the pedigree) |
-| 3. Minimal report | Self-contained HTML with seven tabs, linked sample selection, deep links (`#genome:label`) |
+| 3. Minimal report | Self-contained HTML with eleven tabs (including Ancestry, Relatedness, Spectrum, Sharing), linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
@@ -62,7 +62,10 @@ tested, and documented in this repository.
    merged callsets, simulate partially merged input (DeepVariant `RefCall`
    `0/0`s), and show the score range and `missing_as` readings in the report.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
-   browser tests.
+   browser tests (tabs are smoke-tested in Node with the DOM stubbed, not
+   looked at in a browser). Population-genetic panels: Spectrum and Sharing
+   tabs exist; per-sample novelty (observed variants absent from gnomAD)
+   needs a gnomAD site lookup during the scan and is not built.
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
    modes scan a seeded subset of genomic windows and lower the evidence grade
    (see docs/superpowers/specs/2026-11-23-compute-modes-design.md). Sketch

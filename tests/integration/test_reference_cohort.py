@@ -89,6 +89,12 @@ def test_spectrum_prunes_relatives_and_weights_a_gnomad_bundle_by_ancestry(refer
     build_provider(sites, {"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, callable_mb=1.0).save(bundle)
 
     result = vcq.run(reference_cohort["vcf"], build="b37", bundle=bundle, label="gnomad")
+    result.write(str(tmp_path / "gnomad_report"))
+    if shutil.which("node"):
+        done = subprocess.run(
+            ["node", SMOKE, TEMPLATE, str(tmp_path / "gnomad_report" / "report.json")], capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stderr
     spectrum, expected = result.spectrum, reference_cohort["expected"]
     pruned = {p["sample"] for p in spectrum["pruned"]}
     # At least one of each close pair is gone, and no one outside those pairs.
@@ -106,6 +112,12 @@ def test_spectrum_prunes_relatives_and_weights_a_gnomad_bundle_by_ancestry(refer
         assert spectrum["weights"][group] == pytest.approx(covered[label] / total)
     assert sum(spectrum["not_covered"].values()) + total == spectrum["n_samples"]
     assert spectrum["stratum"] == "covered" and spectrum["strata"]["EUR"] >= 20
+    # Each covered sample is compared with its own group's expected genotypes.
+    rows = {r["sample"]: r for r in result.samples}
+    for r in rows.values():
+        group = spectrum["label_to_group"].get(r["ancestry"])
+        assert r["expectation_group"] == group
+        assert (r["expected_het_per_mb"] is None) == (group is None)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

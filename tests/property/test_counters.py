@@ -60,7 +60,7 @@ def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
 def assert_equal(a: Counters, b: Counters) -> None:
     for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO + Counters._PER_PAIR:
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
-    for name in ("chrom_nonref", "carrier_hist", "window_counts"):
+    for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts"):
         x, y = getattr(a, name), getattr(b, name)
         assert x.keys() == y.keys(), name
         assert all(np.array_equal(x[k], y[k]) for k in x), name
@@ -171,6 +171,8 @@ def test_counts_are_consistent(stream):
     c = counters_of(stream)
     autosomal = [s for s in stream if s.chrom != "chrX"]
     assert c.het.sum() == sum(int((s.gt == 1).sum()) for s in autosomal)
+    assert np.array_equal(sum(c.chrom_het.values(), np.zeros(N, dtype=np.int64)), c.het)
+    assert np.array_equal(sum(c.chrom_homalt.values(), np.zeros(N, dtype=np.int64)), c.homalt)
     assert c.total_carrier_hist().sum() == len(autosomal)
     assert (c.rare_tx <= c.rare_inf).all() and (c.common_tx <= c.common_inf).all()
     assert c.single[~PED.founders].sum() == 0  # singletons are counted in founders only

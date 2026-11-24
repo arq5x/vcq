@@ -277,7 +277,10 @@ def _run(
         estimates=estimates,
         skipped=skipped,
         pooled=pooled,
-        samples=_sample_table(counters, ped, autosome_mb, ancestry),
+        samples=_with_expectations(
+            _sample_table(counters, ped, autosome_mb, ancestry), counters, result.contigs, config.genome,
+            provider, ancestry,
+        ),
         chromosomes=_chromosome_table(counters, ped, result.contigs, config.genome, provider, ancestry),
         windows=_window_table(counters, config, provider),
         meta={
@@ -706,6 +709,80 @@ def _sample_table(
             "outlier_reference": group_names[group[i]],
         })
     return rows
+
+
+def jackknife_rate(counts: dict[str, np.ndarray], lengths_mb: dict[str, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Per-sample rate per Mb, and its delete-one-contig jackknife standard error.
+
+    Parameters
+    ----------
+    counts
+        Contig to per-sample counts, each shape ``(n_samples,)``.
+    lengths_mb
+        Contig to length in Mb; contigs without a length are ignored.
+
+    Returns
+    -------
+    rate, se
+        Shape ``(n_samples,)`` each. ``se`` is NaN with fewer than three
+        contigs, where a jackknife says nothing.
+    """
+    names = [k for k in counts if lengths_mb.get(k, 0) > 0]
+    if not names:
+        return np.array([]), np.array([])
+    h = np.stack([counts[k] for k in names]).astype(float)  # (contigs, samples)
+    length = np.array([lengths_mb[k] for k in names])
+    rate = h.sum(axis=0) / length.sum()
+    g = len(names)
+    if g < 3:
+        return rate, np.full_like(rate, np.nan)
+    loo = (h.sum(axis=0)[None, :] - h) / (length.sum() - length)[:, None]
+    se = np.sqrt((g - 1) / g * ((loo - loo.mean(axis=0)) ** 2).sum(axis=0))
+    return rate, se
+
+
+def _with_expectations(rows: list[dict], c: Counters, header_lengths: dict, genome: GenomeConfig, provider,
+                       ancestry: anc.AncestryResult) -> list[dict]:
+    """Add each sample's expected het and hom-alt counts for its ancestry, and the residuals.
+
+    Only with a gnomAD bundle and an ancestry label that maps to one of its
+    groups (docs/design/popgen-expectations.md, per-sample expectation).
+    The residual is standardized by a delete-one-contig jackknife of the
+    sample's own rate. No inbreeding term: long runs of homozygosity show
+    as low het and high hom-alt with a normal singleton count.
+    """
+    from vcq.expectations.gnomad import LABEL_TO_GROUP, GnomadProvider
+
+    keys = ("expectation_group", "het_per_mb", "expected_het_per_mb", "het_residual_z",
+            "homalt_per_mb", "expected_homalt_per_mb", "homalt_residual_z")
+    for row in rows:
+        row.update(dict.fromkeys(keys))
+    if not isinstance(provider, GnomadProvider) or ancestry.status != "ok":
+        return rows
+    lengths = {k: (header_lengths.get(k) or genome.reference_lengths.get(k, 0)) / 1e6
+               for k in c.chrom_het if k != genome.x_chrom}
+    het, het_se = jackknife_rate(c.chrom_het, lengths)
+    hom, hom_se = jackknife_rate(c.chrom_homalt, lengths)
+    if not len(het):
+        return rows
+    expected = provider.genotypes_by_group()
+    for i, row in enumerate(rows):
+        group = LABEL_TO_GROUP.get(ancestry.label[i])
+        if group not in expected:
+            continue
+        e_het, e_hom = expected[group]["het"], expected[group]["homalt"]
+        row.update(
+            expectation_group=group,
+            het_per_mb=round(float(het[i]), 3), expected_het_per_mb=round(e_het, 3),
+            het_residual_z=_z(het[i] - e_het, het_se[i]),
+            homalt_per_mb=round(float(hom[i]), 3), expected_homalt_per_mb=round(e_hom, 3),
+            homalt_residual_z=_z(hom[i] - e_hom, hom_se[i]),
+        )
+    return rows
+
+
+def _z(diff: float, se: float) -> float | None:
+    return round(float(diff / se), 2) if np.isfinite(se) and se > 0 else None
 
 
 def _chromosome_table(

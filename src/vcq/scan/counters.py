@@ -135,6 +135,9 @@ class Counters:
         for hets at common sites, at founder singletons, and on non-PAR X.
     chrom_nonref
         Contig to per-sample non-reference genotype counts.
+    chrom_het, chrom_homalt
+        Contig to per-sample het and hom-alt counts on the autosomes (for a
+        delete-one-contig jackknife of each sample's heterozygosity).
     carrier_hist
         ``(contig, window, stratum)`` to a histogram over the number of
         carriers in that stratum of the spectrum set (founders with close
@@ -215,6 +218,8 @@ class Counters:
     rare_alt: np.ndarray = field(init=False)
     rare_alt_sq: np.ndarray = field(init=False)
     chrom_nonref: dict[str, np.ndarray] = field(default_factory=dict)
+    chrom_het: dict[str, np.ndarray] = field(default_factory=dict)
+    chrom_homalt: dict[str, np.ndarray] = field(default_factory=dict)
     carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     class_ti: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
@@ -256,6 +261,8 @@ class Counters:
             getattr(self, name).__iadd__(getattr(other, name))
         for store, theirs in (
             (self.chrom_nonref, other.chrom_nonref),
+            (self.chrom_het, other.chrom_het),
+            (self.chrom_homalt, other.chrom_homalt),
             (self.carrier_hist, other.carrier_hist),
             (self.window_counts, other.window_counts),
         ):
@@ -308,7 +315,7 @@ class Counters:
             total = getattr(out, name)
             for k, p in used:
                 total += k * getattr(p, name)
-        for name in ("chrom_nonref", "carrier_hist", "window_counts"):
+        for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts"):
             store = getattr(out, name)
             for k, p in used:
                 for key, value in getattr(p, name).items():
@@ -353,6 +360,8 @@ class Counters:
         for name in self._PER_PAIR:
             setattr(out, name, getattr(self, name).copy())
         out.chrom_nonref = {k: v[samples] for k, v in self.chrom_nonref.items()}
+        out.chrom_het = {k: v[samples] for k, v in self.chrom_het.items()}
+        out.chrom_homalt = {k: v[samples] for k, v in self.chrom_homalt.items()}
         out.carrier_hist = dict(self.carrier_hist)
         out.window_counts = dict(self.window_counts)
         out.class_ti, out.class_tv = dict(self.class_ti), dict(self.class_tv)
@@ -477,6 +486,11 @@ class Accumulator:
 
         c.het += het
         c.homalt += g == HOM_ALT
+        if site.chrom not in c.chrom_het:
+            c.chrom_het[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
+            c.chrom_homalt[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
+        c.chrom_het[site.chrom] += het
+        c.chrom_homalt[site.chrom] += g == HOM_ALT
         c.missing += raw == MISSING
         c.homref += raw == HOM_REF
         c.homref_nodepth += nodepth
