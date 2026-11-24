@@ -1,6 +1,7 @@
 # 0011: Ancestry and relatedness run by default
 
-Date: 2026-11-24. Status: accepted. Extends 0003 and 0007.
+Date: 2026-11-24. Status: accepted. Extends 0003 and 0007; narrowed by 0012
+for the carrier spectrum (close relatives are pruned from `carrier_hist`).
 
 ## Decision
 
