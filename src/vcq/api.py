@@ -18,17 +18,20 @@ import json
 import os
 import time
 import warnings
+from contextlib import closing
 from dataclasses import replace
+from itertools import islice
 
 import numpy as np
 
 from vcq import __version__
 from vcq.config import BUILDS, GenomeConfig, RunConfig
-from vcq.estimators.base import Context, Estimate, Skipped, all_estimators
+from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.empirical import EmpiricalProvider
 from vcq.results import Comparison, RunResult
+from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
-from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.plan import plan_windows, scanned_mb
 from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check
 from vcq.scoring import SCORE_VERSION, score
@@ -51,6 +54,7 @@ def run(
     max_related_samples: int = 1000,
     chroms: list[str] | None = None,
     peddy: bool = True,
+    input_type: str = "auto",
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -98,6 +102,11 @@ def run(
     peddy
         Check a supplied pedigree with peddy (the default). ``False`` skips
         the check and records it as skipped, "disabled by user".
+    input_type
+        ``"auto"`` (detect), ``"joint"``, or ``"merged"`` (single-sample
+        calls merged, for example with ``bcftools merge``). Merged input
+        reports bounded estimates and a score range with a lowered grade.
+        The decision and its evidence are in ``RunResult.input``.
 
     Returns
     -------
@@ -128,6 +137,8 @@ def run(
     ped, applied = apply_check(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = EmpiricalProvider.load(bundle) if bundle else None
+    detection = _detect_input(vcf, ped, config, input_type)
+    config = replace(config, input_type=detection.input_type)
 
     sampled = mode in ("sketch", "quick")
     default_windows = {"sketch": 30, "quick": 300}
@@ -158,10 +169,21 @@ def run(
             )
         windows_scanned = windows_total = 0
 
+    full_evidence = input_kind.evidence(counters)
+    full_call, _ = input_kind.detect(full_evidence, detection.hints)
+    if detection.source == "auto" and full_call != detection.input_type and full_evidence.unknown_fraction is not None:
+        warnings.warn(
+            f"vcq: input detected as {detection.input_type} from the start of the file, but the whole "
+            f"scan looks {full_call}; rerun with --input-type {full_call} if that is right",
+            stacklevel=2,
+        )
+    detection = replace(detection, full_scan=full_evidence.to_dict())
+
     for message in check_build(result.contigs, config.genome):
         warnings.warn(f"vcq: {message}", stacklevel=2)
     ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
-    ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set)
+    ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
+                  input_type=detection.input_type)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []
@@ -176,7 +198,7 @@ def run(
                 estimates.extend(outcome)
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
-    overall, pooled = score(estimates, calls_per_mb, sampled=sampled)
+    overall, pooled = score(estimates, calls_per_mb, sampled=sampled, input_type=detection.input_type)
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         score=overall,
@@ -197,13 +219,17 @@ def run(
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
             "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
+            "input_type": detection.input_type,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__, "score_version": SCORE_VERSION,
         },
         truth=json.load(open(truth)) if truth else None,
         pedigree_check={**check.to_dict(), **applied},
-        fit=assess(estimates),
+        # Agreement describes the reading the reported value comes from; with
+        # merged input both transmission readings would otherwise count twice.
+        fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
+        input=detection.to_dict(),
     )
 
 
@@ -223,6 +249,26 @@ def compare(vcfs: dict[str, str], truths: dict[str, str] | None = None, **kwargs
     return Comparison(
         [run(path, label=label, truth=truths.get(label), **kwargs) for label, path in vcfs.items()]
     )
+
+
+# --------------------------------------------------------------------------
+# Joint or merged input.
+# --------------------------------------------------------------------------
+
+#: Records read from the start of the file to decide joint versus merged.
+#: The decision must precede the scan, because merged input changes what
+#: the scan counts; the whole scan's evidence is checked against it after.
+PRESCAN_RECORDS = 20_000
+
+
+def _detect_input(vcf: str, ped: Pedigree, config: RunConfig, requested: str) -> input_kind.InputDetection:
+    """Decide joint or merged from header hints and the first records."""
+    hints = input_kind.header_hints(reader.header_lines(vcf))
+    acc = Accumulator(ped, replace(config, input_type=input_kind.JOINT))
+    with closing(reader.iter_sites(vcf)) as sites:
+        for site in islice(sites, PRESCAN_RECORDS):
+            acc.add(site)
+    return input_kind.resolve(requested, input_kind.evidence(acc.counters), hints)
 
 
 # --------------------------------------------------------------------------

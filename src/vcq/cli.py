@@ -28,6 +28,9 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--max-related-samples", type=int, default=1000,
                    help="cap on samples used for relatedness (when implemented)")
     p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or chr1,chr2)")
+    p.add_argument("--input-type", choices=["auto", "joint", "merged"], default="auto",
+                   help="joint-genotyped or merged from single-sample calls (default: detect); "
+                        "merged input gets bounded estimates")
     p.add_argument("--out", required=True, help="output directory")
 
 
@@ -67,6 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--families", type=int, default=20)
     p.add_argument("--panel", type=int, default=300)
     p.add_argument("--chrom-length", type=int, default=3_000_000)
+    p.add_argument("--merged", choices=["missing", "ref"],
+                   help="also write each callset as if merged from single-sample calls: "
+                        "non-carriers as ./. (missing) or as 0/0 without depth (ref)")
     return parser
 
 
@@ -90,7 +96,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
                      max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
-                     peddy=args.peddy)
+                     peddy=args.peddy, input_type=args.input_type)
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -107,7 +113,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                              threads=args.threads, window=args.window, mode=args.mode,
                              windows=args.windows, seed=args.seed,
                              max_related_samples=args.max_related_samples,
-                             chroms=_chroms(args.chroms), peddy=args.peddy)
+                             chroms=_chroms(args.chroms), peddy=args.peddy, input_type=args.input_type)
         comparison.write(args.out)
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -124,7 +130,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         from vcq.simulate import simulate
 
         manifest = simulate(args.out, n_unrelated=args.unrelated, n_families=args.families,
-                            n_panel=args.panel, chrom_length=args.chrom_length, seed=args.seed)
+                            n_panel=args.panel, chrom_length=args.chrom_length, seed=args.seed,
+                            merged=args.merged)
         for label, info in manifest["modes"].items():
             print(f"{label:11s} true FP/Mb {info['fp_per_mb']:6.2f}  true sensitivity "
                   f"{info['sensitivity']:.3f}  true score {info['score']:.1f}")

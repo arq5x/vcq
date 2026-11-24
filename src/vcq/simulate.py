@@ -9,7 +9,12 @@ benchmarks, and ``vcq simulate`` all call :func:`simulate`. It produces
   false-positive rate and miss rate,
 * an error-free reference panel drawn from the same population, used to
   build an expectations bundle,
-* a pedigree file, positive controls, and a truth file per mode.
+* a pedigree file, positive controls, and a truth file per mode,
+* optionally, each mode again as if merged from single-sample calls
+  (``merged="missing"``: non-carriers ``./.``, as ``bcftools merge``
+  writes them; ``merged="ref"``: non-carriers ``0/0`` with no depth, as
+  ``bcftools merge --missing-to-ref`` does). The calls, and so the truth,
+  are identical; only what a non-carrier looks like changes.
 
 Requires the ``simulate`` extra (msprime and pysam).
 """
@@ -136,11 +141,16 @@ def _true_chrom(name, length, seed, is_x, n_panel, founders_sex, families, kid_s
     return _Chrom(name, length, pos, ref, alt, cohort, panel, is_x)
 
 
-def _write_vcf(path, samples, contigs, rows, with_ad: bool):
-    """Write rows to a bgzipped, tabix-indexed VCF."""
+def _write_vcf(path, samples, contigs, rows, with_ad: bool, merged: str | None = None):
+    """Write rows to a bgzipped, tabix-indexed VCF.
+
+    ``merged`` writes hom-ref genotypes as a merge of single-sample calls
+    would: ``"missing"`` as ``./.`` and ``"ref"`` as ``0/0``, both with no
+    AD or DP, since no single-sample record exists for them.
+    """
     import pysam
 
-    gt_text = np.array(["0/0", "0/1", "1/1"])
+    gt_text = np.array(["./." if merged == "missing" else "0/0", "0/1", "1/1"])
     plain = path[:-3]
     with open(plain, "w") as out:
         out.write("##fileformat=VCFv4.2\n")
@@ -155,8 +165,8 @@ def _write_vcf(path, samples, contigs, rows, with_ad: bool):
             head = f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\t"
             if with_ad:
                 fields = [
-                    f"{t}:{r},{a}:{r + a}"
-                    for t, r, a in zip(gt_text[g], ad_ref.tolist(), ad_alt.tolist())
+                    f"{t}:.:." if merged and gi == 0 else f"{t}:{r},{a}:{r + a}"
+                    for t, gi, r, a in zip(gt_text[g], g.tolist(), ad_ref.tolist(), ad_alt.tolist())
                 ]
                 out.write(head + "GT:AD:DP\t" + "\t".join(fields) + "\n")
             else:
@@ -247,15 +257,20 @@ def simulate(
     seed: int = 1,
     modes: dict[str, dict[str, float]] | None = None,
     anomalies: bool = True,
+    merged: str | None = None,
 ) -> dict:
     """Simulate a cohort, call it in several modes, and write everything.
 
     Files written to ``out_dir``: ``<mode>.vcf.gz`` and ``<mode>.truth.json``
     for each mode, ``panel.vcf.gz`` (error-free reference panel),
-    ``cohort.ped``, and ``controls.tsv``.
+    ``cohort.ped``, and ``controls.tsv``. With ``merged`` (``"missing"`` or
+    ``"ref"``), also ``<mode>.merged.vcf.gz``: the same calls written as a
+    merge of single-sample VCFs, recorded as ``merged_vcf`` in the manifest.
 
     Returns a manifest dict with the file paths and the true rates.
     """
+    if merged not in (None, "missing", "ref"):
+        raise ValueError(f"merged must be None, 'missing', or 'ref', not {merged!r}")
     modes = MODES if modes is None else modes
     os.makedirs(out_dir, exist_ok=True)
     rng = np.random.default_rng(seed)
@@ -331,6 +346,10 @@ def simulate(
                     total[key] = total[key] + tallies[key]
         path = os.path.join(out_dir, f"{label}.vcf.gz")
         _write_vcf(path, names, contigs, rows, with_ad=True)
+        merged_path = None
+        if merged:
+            merged_path = os.path.join(out_dir, f"{label}.merged.vcf.gz")
+            _write_vcf(merged_path, names, contigs, rows, with_ad=True, merged=merged)
         fp_per_mb = float(total["fp"].mean() / autosome_mb)
         sensitivity = float(total["retained"].sum() / total["true"].sum())
         precision = float(total["retained"].sum() / (total["retained"].sum() + total["fp"].sum()))
@@ -346,6 +365,8 @@ def simulate(
         with open(truth_path, "w") as out:
             json.dump(truth, out, indent=2)
         manifest["modes"][label] = {"vcf": path, "truth": truth_path, **truth}
+        if merged_path:
+            manifest["modes"][label]["merged_vcf"] = merged_path
     with open(os.path.join(out_dir, "manifest.json"), "w") as out:
         json.dump(manifest, out, indent=2)
     return manifest

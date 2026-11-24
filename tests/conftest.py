@@ -24,7 +24,7 @@ def tiny(tmp_path_factory):
     manifest = simulate(
         str(out), n_unrelated=30, n_families=8, n_panel=80, n_autosomes=2,
         chrom_length=800_000, n_controls=60, seed=7,
-        modes={"balanced": {"fp_per_mb": 8.0, "fn": 0.05}},
+        modes={"balanced": {"fp_per_mb": 8.0, "fn": 0.05}}, merged="missing",
     )
     bundle = str(out / "bundle.json")
     build_bundle(manifest["panel"], RunConfig(genome=BUILDS["sim"])).save(bundle)

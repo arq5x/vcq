@@ -8,14 +8,29 @@ real variant is inherited half the time. Two site classes are compared:
 * singletons private to one parent: errors are never inherited, so
   ``t_singleton / t_common`` is the precision of singleton calls.
 
-See docs/estimators/transmission.md.
+For merged input (single-sample calls merged), a non-carrier is ``./.``
+and may be a missed call. The estimate is then made twice: reading unknown
+genotypes as hom-ref, and keeping them unknown (which needs a confidently
+hom-ref parent and a called child). The two bound the answer. See
+docs/estimators/transmission.md and docs/decisions/0007-merged-input-bounds.md.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
+from vcq.estimators.base import (
+    MISSING_AS_REF,
+    MISSING_AS_UNKNOWN,
+    Context,
+    Dependence,
+    Estimate,
+    Quantity,
+    Skipped,
+    register,
+)
+
+MIN_COMMON, MIN_RARE = 200, 50
 
 
 @register
@@ -27,17 +42,37 @@ class Transmission:
         c = ctx.counters
         if c.n_trios == 0:
             return Skipped(self.name, "no parent-child trios (supply a pedigree)")
-        if c.common_inf.sum() < 200 or c.rare_inf.sum() < 50:
+        main = (c.common_inf, c.common_tx, c.rare_inf, c.rare_tx)
+        if ctx.input_type != "merged":
+            out = self._from(ctx, *main, missing_as=None)
+            return out if out is not None else Skipped(self.name, "too few informative parental heterozygotes")
+        as_ref = self._from(ctx, *main, missing_as=MISSING_AS_REF)
+        if as_ref is None:
             return Skipped(self.name, "too few informative parental heterozygotes")
+        as_unknown = self._from(ctx, c.common_inf_u, c.common_tx_u, c.rare_inf_u, c.rare_tx_u,
+                                missing_as=MISSING_AS_UNKNOWN)
+        if as_unknown is None:
+            # Without confidently hom-ref parents nothing is informative when
+            # unknown stays unknown, so this side of the bound is open; the
+            # other estimators carry it (see docs/decisions/0007).
+            as_ref[0].details["unknown_view"] = "too few informative trios with unknown genotypes kept unknown"
+            return as_ref
+        return as_ref + as_unknown
+
+    def _from(self, ctx: Context, common_inf, common_tx, rare_inf, rare_tx,
+              missing_as: str | None) -> list[Estimate] | None:
+        """Both estimates from one set of per-trio counts, or ``None`` if too few."""
+        if common_inf.sum() < MIN_COMMON or rare_inf.sum() < MIN_RARE:
+            return None
 
         def rates(idx: np.ndarray) -> tuple[float, float]:
-            t_common = c.common_tx[idx].sum() / max(1, c.common_inf[idx].sum())
-            t_rare = c.rare_tx[idx].sum() / max(1, c.rare_inf[idx].sum())
+            t_common = common_tx[idx].sum() / max(1, common_inf[idx].sum())
+            t_rare = rare_tx[idx].sum() / max(1, rare_inf[idx].sum())
             sensitivity = min(1.0, 2 * t_common)
             error_fraction = 1 - min(1.0, t_rare / t_common) if t_common > 0 else np.nan
             return sensitivity, error_fraction
 
-        trios = np.arange(c.n_trios)
+        trios = np.arange(len(common_inf))
         sens, f = rates(trios)
         rng = np.random.default_rng(0)
         boots = np.array([rates(rng.choice(trios, size=len(trios))) for _ in range(500)])
@@ -45,18 +80,23 @@ class Transmission:
         f_low, f_high = np.nanpercentile(boots[:, 1], [2.5, 97.5])
         scale = ctx.singletons_per_mb
         details = {
-            "t_common": float(c.common_tx.sum() / c.common_inf.sum()),
-            "t_singleton": float(c.rare_tx.sum() / c.rare_inf.sum()),
+            "t_common": float(common_tx.sum() / common_inf.sum()),
+            "t_singleton": float(rare_tx.sum() / rare_inf.sum()),
             "error_fraction": float(f),
-            "per_trio_common": np.round(c.common_tx / np.maximum(1, c.common_inf), 4).tolist(),
-            "per_trio_singleton": np.round(c.rare_tx / np.maximum(1, c.rare_inf), 4).tolist(),
-            "per_trio_n_singleton": c.rare_inf.tolist(),
+            "per_trio_common": np.round(common_tx / np.maximum(1, common_inf), 4).tolist(),
+            "per_trio_singleton": np.round(rare_tx / np.maximum(1, rare_inf), 4).tolist(),
+            "per_trio_n_singleton": rare_inf.tolist(),
         }
         note = ("Model-free, but needs trios. A missed het in the 'hom-ref' parent "
                 "slightly inflates the common transmission rate.")
+        if missing_as == MISSING_AS_REF:
+            note += " Merged input: unknown genotypes read as hom-ref (one end of a range)."
+        elif missing_as == MISSING_AS_UNKNOWN:
+            note += " Merged input: unknown genotypes kept unknown (one end of a range)."
         return [
             Estimate(self.name, Quantity.FP_PER_MB, f * scale, float(f_low) * scale,
-                     float(f_high) * scale, int(c.rare_inf.sum()), self.demography, note, details),
+                     float(f_high) * scale, int(rare_inf.sum()), self.demography, note, details,
+                     missing_as=missing_as),
             Estimate(self.name, Quantity.SENSITIVITY, sens, float(s_low), float(s_high),
-                     int(c.common_inf.sum()), self.demography, note),
+                     int(common_inf.sum()), self.demography, note, missing_as=missing_as),
         ]

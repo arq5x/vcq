@@ -17,7 +17,8 @@ from vcq.scoring import Score
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
-#: ``meta.n_trios_listed``, and ``fit``.
+#: ``meta.n_trios_listed``, ``fit``, ``input``, and ``missing_as`` on
+#: estimates and ``input_type``/``views`` on the score.
 SCHEMA_VERSION = 2
 
 
@@ -53,6 +54,9 @@ class RunResult:
     fit
         How well the estimators agree: heterogeneity per quantity and the
         agreement index (:func:`vcq.scoring.fit.assess`). Added in schema 2.
+    input
+        Joint or merged, and the evidence behind the call
+        (:class:`vcq.scan.input_type.InputDetection` as a dict).
     """
 
     label: str
@@ -67,13 +71,14 @@ class RunResult:
     truth: dict | None = None
     pedigree_check: dict | None = None
     fit: dict = field(default_factory=dict)
+    input: dict = field(default_factory=dict)
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
     @property
     def estimates_table(self) -> list[dict]:
         """Tidy rows: estimator, quantity, value, interval, n, note."""
-        keys = ("estimator", "quantity", "value", "low", "high", "n", "demography", "note")
+        keys = ("estimator", "quantity", "value", "low", "high", "n", "demography", "missing_as", "note")
         return [{k: e.to_dict()[k] for k in keys} for e in self.estimates]
 
     def to_dict(self) -> dict:
@@ -91,6 +96,7 @@ class RunResult:
             "truth": self.truth,
             "pedigree_check": self.pedigree_check,
             "fit": self.fit,
+            "input": self.input,
         }
 
     # --------------------------------------------------------------- output
@@ -126,6 +132,9 @@ class RunResult:
             pct = 100 * self.meta.get("sampled_fraction", 1.0)
             lines.append(f"  {self.meta['mode']} mode: {pct:.0f}% of the genome "
                          f"(seed {self.meta.get('seed', 0)}); rerun full before reporting")
+        if self.input.get("input_type") == "merged":
+            lines.append(f"  merged input ({self.input.get('source', 'auto')}): {self.input.get('reason', '')}")
+            lines.append("  bounded estimators are shown for both readings of an unknown genotype")
         if self.score:
             s = self.score
             lines += [
@@ -141,7 +150,9 @@ class RunResult:
             lines.append(f"  agreement    {agree['index']:5.1f}  (Q {agree['q']:.1f} on {agree['df']} df, "
                          f"p {agree['p']:.3g}{flagged})")
         for e in self.estimates:
-            lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  ({e.low:.3f} to {e.high:.3f})")
+            reading = f"  [unknown as {e.missing_as}]" if e.missing_as else ""
+            lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  "
+                         f"({e.low:.3f} to {e.high:.3f}){reading}")
         for s in self.skipped:
             lines.append(f"    {s.estimator:16s} skipped: {s.reason}")
         check = self.pedigree_check

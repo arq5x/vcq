@@ -141,6 +141,11 @@ class RunConfig:
     check_pedigree
         Validate a supplied pedigree with peddy before the scan. When
         ``False`` the pedigree is trusted as given.
+    input_type
+        ``"joint"`` or ``"merged"`` (see :mod:`vcq.scan.input_type`). In
+        merged input, a genotype with no evidence of being reference
+        (``./.``, or ``0/0`` without read depth) is read as hom-ref for
+        frequency classes and also kept as unknown for bounded counters.
     """
 
     genome: GenomeConfig = GRCH38
@@ -149,4 +154,5 @@ class RunConfig:
     ab_bins: int = 20
     threads: int = 1
     check_pedigree: bool = True
+    input_type: str = "joint"
     extra: dict = field(default_factory=dict)

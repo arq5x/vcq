@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from vcq.config import RunConfig
-from vcq.scan.reader import HET, HOM_ALT, MISSING, Site
+from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
 from vcq.scan.sketch import Pedigree
 
 #: Frequency classes, defined on founders only.
@@ -107,7 +107,13 @@ class Counters:
     Attributes
     ----------
     het, homalt, missing
-        Autosomal genotype counts per sample.
+        Autosomal genotype counts per sample, as written in the file
+        (``missing`` counts ``./.`` even in merged input).
+    homref, homref_nodepth
+        Autosomal ``0/0`` genotypes per sample, and those among them with no
+        read depth (AD missing or zero; counted only when the file has AD).
+        With ``missing`` they tell joint from merged input
+        (:mod:`vcq.scan.input_type`).
     ti, tv
         Transition and transversion counts among each sample's non-reference
         SNV genotypes.
@@ -135,6 +141,11 @@ class Counters:
         Per trio: informative parental hets (one parent het, the other
         hom-ref) and how many the child inherited, for singleton and common
         sites.
+    rare_inf_u, rare_tx_u, common_inf_u, common_tx_u
+        The same four transmission counts with unknown genotypes kept
+        unknown: filled only for merged input, where the main four read
+        unknown genotypes as hom-ref. The two sets bound the transmission
+        estimator (docs/decisions/0007-merged-input-bounds.md).
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
     """
@@ -146,6 +157,8 @@ class Counters:
     het: np.ndarray = field(init=False)
     homalt: np.ndarray = field(init=False)
     missing: np.ndarray = field(init=False)
+    homref: np.ndarray = field(init=False)
+    homref_nodepth: np.ndarray = field(init=False)
     ti: np.ndarray = field(init=False)
     tv: np.ndarray = field(init=False)
     single: np.ndarray = field(init=False)
@@ -160,6 +173,10 @@ class Counters:
     rare_tx: np.ndarray = field(init=False)
     common_inf: np.ndarray = field(init=False)
     common_tx: np.ndarray = field(init=False)
+    rare_inf_u: np.ndarray = field(init=False)
+    rare_tx_u: np.ndarray = field(init=False)
+    common_inf_u: np.ndarray = field(init=False)
+    common_tx_u: np.ndarray = field(init=False)
     chrom_nonref: dict[str, np.ndarray] = field(default_factory=dict)
     carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
@@ -172,11 +189,14 @@ class Counters:
     has_ad: bool = False
 
     _PER_SAMPLE = (
-        "het", "homalt", "missing", "ti", "tv", "single", "single_ti",
-        "single_tv", "x_het", "x_homalt",
+        "het", "homalt", "missing", "homref", "homref_nodepth", "ti", "tv",
+        "single", "single_ti", "single_tv", "x_het", "x_homalt",
     )
     _PER_SAMPLE_AB = ("common_ab", "single_ab", "x_ab")
-    _PER_TRIO = ("rare_inf", "rare_tx", "common_inf", "common_tx")
+    _PER_TRIO = (
+        "rare_inf", "rare_tx", "common_inf", "common_tx",
+        "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
+    )
 
     def __post_init__(self) -> None:
         for name in self._PER_SAMPLE:
@@ -235,6 +255,7 @@ class Accumulator:
         self.child = pedigree.trios[:, 0]
         self.father = pedigree.trios[:, 1]
         self.mother = pedigree.trios[:, 2]
+        self.merged = config.input_type == "merged"
         self.counters = Counters(
             n_samples=len(pedigree.samples),
             n_founders=pedigree.n_founders,
@@ -262,18 +283,33 @@ class Accumulator:
             return
         c.n_sites += 1
         c.class_sites[variant_class(site.ref, site.alt)] += 1
-        g = site.gt
-        het = g == HET
-        nonref = het | (g == HOM_ALT)
+        raw = site.gt
+        het = raw == HET
+        nonref = het | (raw == HOM_ALT)
         has_ad = site.ad_ref is not None
         c.has_ad = c.has_ad or has_ad
+        # A 0/0 with no reads is not evidence of reference: bcftools merge
+        # --missing-to-ref writes ./. as 0/0 with AD missing (read as -1).
+        if has_ad:
+            nodepth = (raw == HOM_REF) & (site.ad_ref + site.ad_alt <= 0)
+        else:
+            nodepth = np.zeros(len(raw), dtype=bool)
+        if self.merged:
+            # Merged input: an unknown genotype is hom-ref or a missed call.
+            # The main counters read it as hom-ref (``g``); the bounded
+            # transmission counters keep it unknown (``g_unknown``).
+            unknown = (raw == MISSING) | nodepth
+            g = np.where(unknown, HOM_REF, raw).astype(np.int8)
+            g_unknown = np.where(unknown, MISSING, raw).astype(np.int8)
+        else:
+            g = g_unknown = raw
 
         if self.controls is not None:
             hits = self.controls.index.get((site.chrom, site.pos, site.ref, site.alt))
             if hits:
                 for number, s in hits:
                     ad = (int(site.ad_ref[s]), int(site.ad_alt[s])) if has_ad else (-1, -1)
-                    c.control_obs[number] = (int(g[s]), *ad)
+                    c.control_obs[number] = (int(raw[s]), *ad)
 
         if site.chrom not in c.chrom_nonref:
             c.chrom_nonref[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
@@ -291,7 +327,9 @@ class Accumulator:
 
         c.het += het
         c.homalt += g == HOM_ALT
-        c.missing += g == MISSING
+        c.missing += raw == MISSING
+        c.homref += raw == HOM_REF
+        c.homref_nodepth += nodepth
 
         # Frequency class from founders only.
         fg = g[self.founder_idx]
@@ -334,14 +372,20 @@ class Accumulator:
             idx, bins = self._ab_bins(site, np.flatnonzero(het))
             np.add.at(c.common_ab, (idx, bins), 1)
 
-        # Transmission: one parent het, the other hom-ref, child called.
         if c.n_trios and cls != RARE:
-            gf, gm, gc = g[self.father], g[self.mother], g[self.child]
-            informative = (((gf == HET) & (gm == 0)) | ((gm == HET) & (gf == 0))) & (gc >= 0)
-            transmitted = informative & (gc > 0)
             if cls == SINGLETON:
-                c.rare_inf += informative
-                c.rare_tx += transmitted
+                self._transmission(g, c.rare_inf, c.rare_tx)
+                if self.merged:
+                    self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u)
             else:
-                c.common_inf += informative
-                c.common_tx += transmitted
+                self._transmission(g, c.common_inf, c.common_tx)
+                if self.merged:
+                    self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
+
+    def _transmission(self, g: np.ndarray, informative_out: np.ndarray, transmitted_out: np.ndarray) -> None:
+        """Add informative parental hets (one parent het, the other hom-ref,
+        child called) and how many the child inherited, per trio."""
+        gf, gm, gc = g[self.father], g[self.mother], g[self.child]
+        informative = (((gf == HET) & (gm == HOM_REF)) | ((gm == HET) & (gf == HOM_REF))) & (gc >= 0)
+        informative_out += informative
+        transmitted_out += informative & (gc > 0)

@@ -25,6 +25,9 @@ from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ControlSet, Counters
 from vcq.scan.sketch import Pedigree
 
+#: Readings of an unknown genotype in merged input (``Estimate.missing_as``).
+MISSING_AS_REF, MISSING_AS_UNKNOWN = "ref", "unknown"
+
 
 class Quantity(str, Enum):
     """What an estimate measures."""
@@ -61,6 +64,12 @@ class Estimate:
         One sentence on the main assumption, shown in the report.
     details
         JSON-serializable extras for plots (curves, histograms, tables).
+    missing_as
+        ``None`` for an estimate that does not depend on how unknown
+        genotypes are read. For merged input, a bounded estimator returns one
+        estimate per reading: ``"ref"`` (unknown read as hom-ref) and
+        ``"unknown"`` (kept unknown). Scoring pools each reading separately
+        and reports the range (docs/decisions/0007-merged-input-bounds.md).
     """
 
     estimator: str
@@ -72,6 +81,7 @@ class Estimate:
     demography: Dependence
     note: str
     details: dict = field(default_factory=dict)
+    missing_as: str | None = None
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -107,6 +117,10 @@ class Context:
         The expectation provider, or ``None`` when no bundle was given.
     controls
         Positive controls, or ``None``.
+    input_type
+        ``"joint"`` or ``"merged"``. Estimators whose answer depends on
+        other samples being confidently reference return bounds for merged
+        input (see :class:`Estimate.missing_as`).
     """
 
     counters: Counters
@@ -116,6 +130,7 @@ class Context:
     x_mb: float
     expectations: ExpectationProvider | None = None
     controls: ControlSet | None = None
+    input_type: str = "joint"
 
     @property
     def singletons_per_mb(self) -> float:

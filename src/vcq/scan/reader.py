@@ -85,6 +85,18 @@ def contig_names(path: str) -> list[str]:
     return names
 
 
+def header_lines(path: str) -> list[str]:
+    """The ``##`` meta-information lines of the header, without the column line.
+
+    Used to spot which tool wrote the file (``##bcftools_mergeCommand``,
+    ``##GATKCommandLine``, GLnexus), one clue to joint versus merged input.
+    """
+    vcf = VCF(path)
+    lines = [line for line in vcf.raw_header.splitlines() if line.startswith("##")]
+    vcf.close()
+    return lines
+
+
 def has_index(path: str) -> bool:
     """True if a tabix or CSI index sits next to ``path``."""
     return os.path.exists(path + ".tbi") or os.path.exists(path + ".csi")

@@ -1,10 +1,13 @@
 """Property tests: invariants that must hold for arbitrary inputs.
 
 The central one: counters are additive, so splitting a stream of sites at
-any point and merging the two halves gives the counters of the whole.
+any point and merging the two halves gives the counters of the whole. It
+must hold for joint and for merged input, which fills extra counters.
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import numpy as np
 from hypothesis import given, settings
@@ -23,6 +26,7 @@ PED = Pedigree(
     sex=np.array([1, 2, 1, 2, 1, 2, 1, 2, 1], dtype=np.int8),
 )
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
+MERGED = replace(CONFIG, input_type="merged")
 
 
 @st.composite
@@ -35,8 +39,8 @@ def sites(draw):
                 draw(st.booleans()), gt, depth - alt, alt)
 
 
-def counters_of(stream) -> Counters:
-    acc = Accumulator(PED, CONFIG)
+def counters_of(stream, config=CONFIG) -> Counters:
+    acc = Accumulator(PED, config)
     for site in stream:
         acc.add(site)
     return acc.counters
@@ -62,6 +66,14 @@ def test_merge_equals_single_pass(stream, cut):
     assert_equal(merged, counters_of(stream))
 
 
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_for_merged_input(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], MERGED).merge(counters_of(stream[cut:], MERGED))
+    assert_equal(merged, counters_of(stream, MERGED))
+
+
 @settings(max_examples=40, deadline=None)
 @given(st.lists(sites(), min_size=1, max_size=30))
 def test_merge_is_order_independent(stream):
@@ -80,3 +92,23 @@ def test_counts_are_consistent(stream):
     assert c.total_carrier_hist().sum() == len(autosomal)
     assert (c.rare_tx <= c.rare_inf).all() and (c.common_tx <= c.common_inf).all()
     assert c.single[~PED.founders].sum() == 0  # singletons are counted in founders only
+    # Every autosomal genotype is exactly one of 0/0, het, hom-alt, ./.
+    assert (c.homref + c.het + c.homalt + c.missing).sum() == N * len(autosomal)
+    assert (c.homref_nodepth <= c.homref).all()
+    assert c.rare_inf_u.sum() == c.common_inf_u.sum() == 0  # bounded counters are merged-only
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_merged_counts_are_consistent(stream):
+    joint, merged = counters_of(stream), counters_of(stream, MERGED)
+    # Reading unknown genotypes differently never changes what was written.
+    for name in ("het", "homalt", "missing", "homref", "homref_nodepth", "x_het", "x_homalt"):
+        assert np.array_equal(getattr(joint, name), getattr(merged, name)), name
+    assert np.array_equal(joint.total_carrier_hist(), merged.total_carrier_hist())
+    # Keeping unknown genotypes unknown can only remove informative trios.
+    for inf, inf_u, tx, tx_u in (("rare_inf", "rare_inf_u", "rare_tx", "rare_tx_u"),
+                                 ("common_inf", "common_inf_u", "common_tx", "common_tx_u")):
+        assert (getattr(merged, inf_u) <= getattr(merged, inf)).all()
+        assert (getattr(merged, tx_u) <= getattr(merged, tx)).all()
+        assert (getattr(merged, tx_u) <= getattr(merged, inf_u)).all()
