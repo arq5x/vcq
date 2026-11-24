@@ -35,7 +35,7 @@ def context(provider, fp_per_mb: float, miss: float) -> Context:
     for w in range(windows):
         mean = provider.carrier_spectrum(N, miss) * MB / windows
         mean[1] += fp_per_mb * N * MB / windows
-        c.carrier_hist[("chr1", w)] = rng.poisson(mean)
+        c.carrier_hist[("chr1", w, "all")] = rng.poisson(mean)
     c.single[:] = 1
     ped = Pedigree.unrelated([f"S{i}" for i in range(N)])
     return Context(c, ped, RunConfig(genome=BUILDS["sim"]), MB, 0.0, provider)

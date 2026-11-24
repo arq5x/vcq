@@ -9,7 +9,8 @@ should look like, derived from gnomAD's per-group `AC`, `AN` and `nhomalt`:
 - `sites_per_mb(n, miss=0)`: variable sites per Mb (the discovery curve).
 - `nonref_per_mb()`: non-reference genotypes per sample per Mb.
 - `genotypes`: `het`, `homalt` (from gnomAD genotype counts), `het_admixed`,
-  `homalt_admixed` (random mating at the mixed allele frequency), `wahlund`.
+  `homalt_admixed` (random mating at the mixed allele frequency), `wahlund`,
+  all under the current weights; `genotypes_by_group()` per group.
 - `novel_per_mb`: variants per sample per Mb that gnomAD does not contain.
 
 It implements `ExpectationProvider`, so estimators need no change.
@@ -22,8 +23,40 @@ is `q = (AC - nhomalt) / (AN / 2)`. The cohort's carrier count at a site is a
 sum of `Binomial(n_g, q_g * (1 - miss))` over groups. Sites are stored by joint
 carrier frequency on a log grid (30 bins per decade), so the bundle is small.
 
+The bundle (version 2) keeps per-group sums of het, hom-alt, allele
+frequency and products of allele frequencies, so every genotype expectation,
+including the random-mating and Wahlund terms, is exact for any weights.
+
 Novelty uses a leave-one-out (Good-Turing) argument: a new person carries as
 many variants absent from the panel as one panel member carries privately.
+
+## Ancestry sets the weights
+
+A bundle stores per-group sums, not a weighted total, so its ancestry mix is
+chosen at run time. On GRCh37/GRCh38 vcq infers each sample's ancestry
+label (docs/decisions/0011) and maps it to a gnomAD group:
+
+| vcq label | gnomAD group |
+| --- | --- |
+| AFR | afr |
+| EAS | eas |
+| SAS | sas |
+| EUR | nfe (the EUR label includes Finnish samples, which gnomAD keeps apart) |
+| AMR, UNKNOWN | not covered |
+
+Each group's weight is its label's share of the covered samples in the
+spectrum set, `w_g = n_g / n` (`ancestry_mix`). Samples that are not
+covered (AMR, UNKNOWN, or a group the bundle lacks) are left out of the fit
+and counted in the run's `spectrum` record. The carrier spectrum the
+expectation is compared with is the `"covered"` stratum of `carrier_hist`:
+carriers among those samples only. Each label is also a stratum of its own.
+
+When ancestry is not inferred (other builds, a single chromosome,
+`--no-peddy`), the bundle keeps the weights it was built with and the whole
+spectrum set is compared.
+
+`GnomadProvider.with_weights` re-weights a bundle by hand;
+`genotypes_by_group()` gives each group's expected het and hom-alt counts.
 
 ## Build a bundle
 
@@ -31,10 +64,12 @@ many variants absent from the panel as one panel member carries privately.
 from vcq.scan.reader import gnomad_sites
 from vcq.expectations.gnomad import build_provider
 
-sites = gnomad_sites("gnomad.sites.chr20.vcf.bgz", ["nfe", "afr"],
+sites = gnomad_sites("gnomad.sites.chr20.vcf.bgz", ["afr", "eas", "nfe", "sas"],
                      regions=["chr20:1-64444167"])
-exp = build_provider(sites, weights={"nfe": 0.8, "afr": 0.2}, callable_mb=59.0)
-exp.save("nfe80_afr20.gnomad.json")
+# Name every group that ancestry may ask for; the weights here are only the
+# fallback for runs without ancestry.
+exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, callable_mb=59.0)
+exp.save("chr20.gnomad.json")
 ```
 
 For the v4 joint release pass `field_format="{stat}_joint_{group}"`.

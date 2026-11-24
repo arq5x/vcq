@@ -23,6 +23,11 @@ from vcq.scan.sketch import Pedigree
 SINGLETON, RARE, COMMON = "singleton", "rare", "common"
 CLASSES = (SINGLETON, RARE, COMMON)
 
+#: Carrier-spectrum strata (``carrier_hist`` keys): every sample in the
+#: spectrum set, and the subset whose ancestry a gnomAD bundle covers. The
+#: other strata are ancestry labels (``"AFR"``, ...), from ``Pedigree.strata``.
+ALL, COVERED = "all", "covered"
+
 #: Variant classes: the first member of the per-stratum axis (roadmap item 3).
 SNV, INS, DEL, MNV = "snv", "ins", "del", "mnv"
 VARIANT_CLASSES = (SNV, INS, DEL, MNV)
@@ -127,10 +132,14 @@ class Counters:
     chrom_nonref
         Contig to per-sample non-reference genotype counts.
     carrier_hist
-        ``(contig, window)`` to a histogram over the number of carriers in
-        the spectrum set (``Pedigree.spectrum_mask``: founders with close
+        ``(contig, window, stratum)`` to a histogram over the number of
+        carriers in that stratum of the spectrum set (founders with close
         relatives pruned, docs/decisions/0012): entry ``c`` counts sites
-        with ``c`` carriers, length ``n_spectrum + 1``.
+        with ``c`` carriers, length ``strata[stratum] + 1``. Stratum
+        :data:`ALL` is the whole spectrum set; the others are ancestry
+        labels and :data:`COVERED` (``Pedigree.strata``).
+    strata
+        Stratum name to its number of samples; always holds :data:`ALL`.
     window_counts
         ``(contig, window)`` to ``[sites, non-reference genotypes]`` summed
         over all samples; the genotype count is what exposes dropout.
@@ -157,6 +166,7 @@ class Counters:
     n_trios: int
     ab_bins: int
     n_spectrum: int | None = None
+    strata: dict[str, int] | None = None
     het: np.ndarray = field(init=False)
     homalt: np.ndarray = field(init=False)
     missing: np.ndarray = field(init=False)
@@ -204,6 +214,7 @@ class Counters:
     def __post_init__(self) -> None:
         if self.n_spectrum is None:
             self.n_spectrum = self.n_founders
+        self.strata = {ALL: self.n_spectrum, **(self.strata or {})}
         for name in self._PER_SAMPLE:
             setattr(self, name, np.zeros(self.n_samples, dtype=np.int64))
         for name in self._PER_SAMPLE_AB:
@@ -262,7 +273,7 @@ class Counters:
         if not parts:
             raise ValueError("weighted_sum needs at least one part")
         first = parts[0]
-        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins, first.n_spectrum)
+        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins, first.n_spectrum, first.strata)
         w = np.asarray(weights, dtype=np.int64)
         used = [(int(k), p) for k, p in zip(w, parts) if k > 0]
         for name in cls._PER_SAMPLE + cls._PER_SAMPLE_AB + cls._PER_TRIO:
@@ -304,7 +315,7 @@ class Counters:
         """
         samples = np.asarray(samples, dtype=np.int64)
         trios = np.asarray(trios, dtype=np.int64)
-        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins, self.n_spectrum)
+        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins, self.n_spectrum, self.strata)
         for name in self._PER_SAMPLE + self._PER_SAMPLE_AB:
             setattr(out, name, getattr(self, name)[samples])
         for name in self._PER_TRIO:
@@ -319,10 +330,14 @@ class Counters:
         return out
 
     # ----------------------------------------------------------- convenience
-    def total_carrier_hist(self) -> np.ndarray:
-        """Carrier histogram summed over all windows, length ``n_spectrum + 1``."""
-        total = np.zeros(self.n_spectrum + 1, dtype=np.int64)
-        for hist in self.carrier_hist.values():
+    def carrier_windows(self, stratum: str = ALL) -> dict[tuple[str, int], np.ndarray]:
+        """One stratum's carrier histograms, keyed by ``(contig, window)``."""
+        return {(chrom, w): h for (chrom, w, s), h in self.carrier_hist.items() if s == stratum}
+
+    def total_carrier_hist(self, stratum: str = ALL) -> np.ndarray:
+        """One stratum's carrier histogram summed over windows, length ``strata[stratum] + 1``."""
+        total = np.zeros(self.strata.get(stratum, 0) + 1, dtype=np.int64)
+        for hist in self.carrier_windows(stratum).values():
             total += hist
         return total
 
@@ -338,7 +353,10 @@ class Accumulator:
         self.config = config
         self.controls = controls
         self.founder_idx = np.flatnonzero(pedigree.founders)
-        self.spectrum_idx = np.flatnonzero(pedigree.spectrum_mask)
+        spectrum = pedigree.spectrum_mask
+        self.strata = [(ALL, np.flatnonzero(spectrum))] + [
+            (name, np.flatnonzero(mask & spectrum)) for name, mask in (pedigree.strata or {}).items()
+        ]
         self.child = pedigree.trios[:, 0]
         self.father = pedigree.trios[:, 1]
         self.mother = pedigree.trios[:, 2]
@@ -349,6 +367,7 @@ class Accumulator:
             n_trios=len(pedigree.trios),
             ab_bins=config.ab_bins,
             n_spectrum=pedigree.n_spectrum,
+            strata={name: len(idx) for name, idx in self.strata},
         )
 
     def _ab_bins(self, site: Site, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -425,10 +444,11 @@ class Accumulator:
         carriers = int((fg > 0).sum())
         called = int((fg >= 0).sum())
         key = (site.chrom, (site.pos - 1) // self.config.window)
-        hist = c.carrier_hist.get(key)
-        if hist is None:
-            hist = c.carrier_hist[key] = np.zeros(c.n_spectrum + 1, dtype=np.int64)
-        hist[int((g[self.spectrum_idx] > 0).sum())] += 1
+        for name, idx in self.strata:
+            hist = c.carrier_hist.get((*key, name))
+            if hist is None:
+                hist = c.carrier_hist[(*key, name)] = np.zeros(len(idx) + 1, dtype=np.int64)
+            hist[int((g[idx] > 0).sum())] += 1
         window = c.window_counts.get(key)
         if window is None:
             window = c.window_counts[key] = np.zeros(2, dtype=np.int64)

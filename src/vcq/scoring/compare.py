@@ -84,6 +84,11 @@ class BootstrapInput:
     control_obs
         The full scan's control observations (control number to genotype
         and depths), shared by every replicate.
+    context
+        Further :class:`~vcq.estimators.base.Context` fields from the full
+        run (``spectrum_stratum``, ``pairs``, ``n_pruned``), passed to every
+        replicate unchanged; they describe sites and pairs, not the sample
+        draw.
     """
 
     blocks: dict[tuple[str, int], Counters]
@@ -95,6 +100,7 @@ class BootstrapInput:
     expectations: ExpectationProvider | None = None
     controls: ControlSet | None = None
     control_obs: dict = field(default_factory=dict)
+    context: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -252,6 +258,7 @@ def replicate(
         controls,
         input_type=inp.config.input_type,
         point_only=True,
+        **inp.context,
     )
     values: dict[tuple[str, str], float] = {}
     for estimator in all_estimators():

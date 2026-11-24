@@ -40,6 +40,10 @@ class Pedigree:
         Boolean mask of the samples the carrier spectrum is counted over
         (:func:`spectrum_set`), or ``None`` for the founders. Only
         ``Counters.carrier_hist`` uses it (docs/decisions/0012).
+    strata
+        Extra carrier-spectrum strata: name (an ancestry label, or
+        ``"covered"``) to a boolean sample mask, intersected with the
+        spectrum set when counting. ``None`` for the whole set only.
     """
 
     samples: tuple[str, ...]
@@ -47,6 +51,7 @@ class Pedigree:
     trios: np.ndarray
     sex: np.ndarray
     spectrum: np.ndarray | None = None
+    strata: dict[str, np.ndarray] | None = None
 
     @property
     def n_founders(self) -> int:

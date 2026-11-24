@@ -25,8 +25,13 @@ PED = Pedigree(
     trios=np.array([[6, 0, 1], [7, 2, 3], [8, 2, 3]]),
     sex=np.array([1, 2, 1, 2, 1, 2, 1, 2, 1], dtype=np.int8),
 )
-#: The same cohort with founder 5 pruned from the carrier spectrum (decision 0012).
+#: The same cohort with founder 5 pruned from the carrier spectrum (decision 0012),
+#: and the spectrum split by ancestry label (children's labels are ignored).
 PRUNED = replace(PED, spectrum=np.array([True] * 5 + [False] * 4))
+LABELS = np.array(["AFR", "AFR", "EUR", "EUR", "EUR", "AMR", "EUR", "EUR", "EUR"])
+STRATIFIED = replace(
+    PRUNED, strata={"AFR": LABELS == "AFR", "EUR": LABELS == "EUR", "AMR": LABELS == "AMR", "covered": LABELS != "AMR"}
+)
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
 
@@ -58,7 +63,7 @@ def assert_equal(a: Counters, b: Counters) -> None:
     assert a.class_ti == b.class_ti and a.class_tv == b.class_tv
     assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
-    assert a.n_spectrum == b.n_spectrum
+    assert a.n_spectrum == b.n_spectrum and a.strata == b.strata
 
 
 @settings(max_examples=60, deadline=None)
@@ -98,6 +103,28 @@ def test_carrier_hist_counts_the_spectrum_set_only(stream):
     for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO:
         assert np.array_equal(getattr(full, name), getattr(pruned, name)), name
     assert full.class_ti == pruned.class_ti and full.class_tv == pruned.class_tv
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_ancestry_strata(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], ped=STRATIFIED).merge(counters_of(stream[cut:], ped=STRATIFIED))
+    assert_equal(merged, counters_of(stream, ped=STRATIFIED))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_each_stratum_counts_its_own_spectrum_samples(stream):
+    c = counters_of(stream, ped=STRATIFIED)
+    autosomal = [s for s in stream if s.chrom != "chrX"]
+    # The pruned founder (5, the only AMR) is in no stratum; children never are.
+    assert c.strata == {"all": 5, "AFR": 2, "EUR": 3, "AMR": 0, "covered": 5}
+    for name, members in (("all", [0, 1, 2, 3, 4]), ("AFR", [0, 1]), ("EUR", [2, 3, 4]), ("covered", [0, 1, 2, 3, 4])):
+        hist = c.total_carrier_hist(name)
+        assert len(hist) == len(members) + 1 and hist.sum() == len(autosomal), name
+        assert (np.arange(len(hist)) * hist).sum() == sum(int((s.gt[members] > 0).sum()) for s in autosomal), name
+    assert np.array_equal(c.total_carrier_hist(), counters_of(stream, ped=PRUNED).total_carrier_hist())
 
 
 @settings(max_examples=40, deadline=None)

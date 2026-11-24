@@ -181,6 +181,9 @@ def _run(
     ped, spectrum = _spectrum(ped, check, ancestry)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = load_provider(bundle) if bundle else None
+    # Ancestry labels split the carrier spectrum and weight a gnomAD bundle.
+    ped, provider, stratum, mix = _strata(ped, ancestry, provider)
+    spectrum = {**spectrum, **mix}
     detection = _detect_input(vcf, ped, config, input_type)
     config = replace(config, input_type=detection.input_type)
 
@@ -229,8 +232,10 @@ def _run(
     for message in check_build(result.contigs, config.genome):
         warnings.warn(f"vcq: {message}", stacklevel=2)
     ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
+    context = {"spectrum_stratum": stratum, "pairs": tuple(check.pairs), "n_pruned": len(spectrum["pruned"])}
+    labels = tuple(ancestry.label) if ancestry.status == "ok" else None
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
-                  input_type=detection.input_type)
+                  input_type=detection.input_type, ancestry=labels, **context)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []
@@ -252,6 +257,7 @@ def _run(
             blocks=result.blocks, block_mb=block_mb(spans, config.genome, block_size),
             block_size=block_size, pedigree=ped, config=config, estimates=estimates,
             expectations=provider, controls=control_set, control_obs=dict(counters.control_obs),
+            context=context,
         )
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
@@ -576,6 +582,55 @@ def _spectrum(ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult)
     ped = replace(ped, spectrum=mask)
     return ped, {**record, "status": "pruned", "reason": "", "n_samples": ped.n_spectrum, "pruned": pruned,
                  "missing_from": "ancestry sites" if ancestry.missing is not None else "none (ties by sample order)"}
+
+
+def _strata(
+    ped: Pedigree, ancestry: anc.AncestryResult, provider
+) -> tuple[Pedigree, object, str, dict]:
+    """Carrier-spectrum strata from ancestry labels, and a gnomAD bundle's weights.
+
+    Each ancestry label present in the spectrum set becomes a stratum of
+    ``carrier_hist``. With a gnomAD bundle, labels map to gnomAD groups
+    (:data:`vcq.expectations.gnomad.LABEL_TO_GROUP`); the bundle is
+    re-weighted by the covered labels' counts, and the ``"covered"`` stratum
+    (those samples only) is what the expectations describe. AMR, UNKNOWN,
+    and labels whose group the bundle lacks are left out and counted.
+    Without ancestry the bundle keeps the weights it was built with.
+
+    Returns
+    -------
+    pedigree, provider, stratum, record
+        The pedigree with ``strata`` set, the (re-weighted) provider, the
+        stratum the provider describes, and the record for the report.
+    """
+    from vcq.expectations.gnomad import GnomadProvider, ancestry_mix
+    from vcq.scan.counters import ALL, COVERED
+
+    gnomad = isinstance(provider, GnomadProvider)
+    record: dict = {"stratum": ALL}
+    if gnomad:
+        record.update(weights=dict(provider.meta["weights"]), weights_source="bundle")
+    if ancestry.status != "ok":
+        if gnomad:
+            record["weights_reason"] = f"ancestry not inferred: {ancestry.reason}"
+        return ped, provider, ALL, record
+    labels = np.array(ancestry.label)
+    members = ped.spectrum_mask
+    strata = {lab: labels == lab for lab in sorted(set(labels[members]))}
+    record["strata"] = {lab: int((mask & members).sum()) for lab, mask in strata.items()}
+    if not gnomad:
+        return replace(ped, strata=strata), provider, ALL, record
+    mix = ancestry_mix(labels[members], provider.groups)
+    covered = np.isin(labels, list(mix["covered"]))
+    strata[COVERED] = covered
+    record.update(stratum=COVERED, covered=mix["covered"], not_covered=mix["not_covered"],
+                  label_to_group=mix["label_to_group"])
+    if mix["weights"]:
+        provider = provider.with_weights(mix["weights"])
+        record.update(weights=dict(provider.meta["weights"]), weights_source="ancestry labels")
+    else:
+        record["weights_reason"] = "no sample in the spectrum set has an ancestry the bundle covers"
+    return replace(ped, strata=strata), provider, COVERED, record
 
 
 def _sample_table(

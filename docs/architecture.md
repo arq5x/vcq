@@ -37,7 +37,12 @@ report/           JSON -> one self-contained HTML file
    outlier flags (docs/decisions/0011). `sketch.spectrum_set` then prunes
    duplicates and first- and second-degree relatives from the founders to
    give the spectrum set, the only samples `carrier_hist` counts
-   (docs/decisions/0012).
+   (docs/decisions/0012). `carrier_hist` is keyed by `(contig, window,
+   stratum)`: `"all"` is the spectrum set, each ancestry label is a
+   stratum, and with a gnomAD bundle `"covered"` holds the samples whose
+   label maps to one of its groups. The bundle is re-weighted by those
+   labels' counts, and `Context.spectrum_stratum` tells estimators which
+   stratum the expectation describes.
 4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or

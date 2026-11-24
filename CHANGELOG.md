@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Ancestry sets a gnomAD bundle's weights: labels map to gnomAD groups
+  (AFR afr, EAS eas, SAS sas, EUR nfe; `expectations.gnomad.LABEL_TO_GROUP`),
+  each weighted by its share of the spectrum set; AMR, UNKNOWN and groups
+  the bundle lacks are left out and counted (`spectrum.covered`,
+  `spectrum.not_covered`). gnomAD bundles are now version 2: per-group
+  sums, so `GnomadProvider.with_weights` gives exact expectations for any
+  mix, and zero-weight groups stay in the bundle. `carrier_hist` is keyed
+  by `(contig, window, stratum)`: `"all"`, one stratum per ancestry label,
+  and `"covered"` with a gnomAD bundle (`Counters.strata`,
+  `Counters.carrier_windows`, `Context.spectrum_stratum`).
 - The carrier spectrum (`Counters.carrier_hist`, and so `rarefaction`) is
   counted over a spectrum set: founders with duplicates and first- and
   second-degree relatives pruned (`scan.sketch.spectrum_set`; most pairs

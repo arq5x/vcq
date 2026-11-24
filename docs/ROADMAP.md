@@ -35,10 +35,14 @@ tested, and documented in this repository.
    and region context from BED files. Counters gain a stratum axis; estimators
    return one estimate per stratum. This is the largest structural change
    left, so do it before adding more estimators.
-4. **Human bundle.** Build from public high-coverage panels per ancestry
-   (ancestry is already inferred by projection and used for outlier flags;
-   docs/decisions/0011); add common-variant recall, frequency
-   concordance, mutation spectrum, and constraint estimators.
+4. **Human bundle.** A gnomAD bundle can now be weighted by the cohort's
+   inferred ancestry labels and the carrier spectrum is stratified by label
+   (docs/expectations/gnomad.md). Still to do: build and ship real bundles
+   (`vcq bundle build-gnomad`; no real gnomAD file has been read), supervised
+   ancestry proportions so AMR and admixed samples enter the fit
+   (docs/design/popgen-expectations.md, "Ancestry: proportions next"), and
+   common-variant recall, frequency concordance, mutation spectrum and
+   constraint estimators.
 5. **A sensitivity estimator that needs no extra input,** so a VCF-only run
    can produce a score.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD

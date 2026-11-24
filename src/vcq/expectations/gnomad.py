@@ -21,6 +21,10 @@ carriers among ``n_g`` people from each group are binomial with that group's
 carrier frequency, and the cohort's carrier count is their sum. Sites are
 therefore stored by their joint carrier frequency across groups.
 
+A bundle keeps per-group sums, not a weighted total, so the ancestry mix can
+be set after it is built: :meth:`GnomadProvider.with_weights` re-weights it,
+and :func:`ancestry_mix` turns vcq's ancestry labels into those weights.
+
 :class:`GnomadProvider` implements :class:`vcq.expectations.base.ExpectationProvider`,
 so every estimator that accepts a bundle (for example ``rarefaction``) works
 with it unchanged. See docs/expectations/gnomad.md.
@@ -30,13 +34,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.signal import fftconvolve
 from scipy.stats import binom
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -56,6 +60,14 @@ TOTAL = "total"
 
 #: One site: group name to ``(AC, AN, nhomalt)``.
 SiteCounts = Mapping[str, tuple[int, int, int]]
+
+#: vcq ancestry label to gnomAD group (docs/design/popgen-expectations.md).
+#: The EUR label includes Finnish samples, which gnomAD keeps apart (fin).
+LABEL_TO_GROUP = {"AFR": "afr", "EAS": "eas", "SAS": "sas", "EUR": "nfe"}
+
+#: Labels no single gnomAD group describes: AMR is admixed, UNKNOWN is a
+#: low-confidence call. Their samples are left out of the fit and counted.
+NOT_COVERED = ("AMR", "UNKNOWN")
 
 
 def frequency_bins(q: np.ndarray) -> tuple[int, ...]:
@@ -79,10 +91,12 @@ def allocate(n: int, weights: np.ndarray) -> np.ndarray:
 
 @dataclass
 class GnomadProvider:
-    """Expectations for a cohort with a fixed ancestry mix.
+    """Expectations for a cohort drawn from gnomAD groups in a given mix.
 
     Attributes
     ----------
+    groups
+        gnomAD group names, shape ``(groups,)``.
     cells_per_mb
         Sites per Mb in each occupied cell of the joint frequency grid,
         shape ``(cells,)``.
@@ -92,32 +106,32 @@ class GnomadProvider:
         person from the group carries the alternate allele:
         ``(AC - nhomalt) / (AN / 2)``.
     weights
-        Fraction of the cohort drawn from each group, shape ``(groups,)``.
-    genotypes
-        Per sample per Mb: ``het`` and ``homalt`` from gnomAD genotype counts
-        (a cohort of people who each belong to one group), ``het_admixed``
-        and ``homalt_admixed`` under random mating at the mixed allele
-        frequency (a cohort of people who each carry the mix), and
-        ``wahlund``, the heterozygote deficit expected from pooling groups.
-    novel_per_mb
-        Expected variants per sample per Mb that are absent from gnomAD, or
-        ``None`` when all-of-gnomAD counts were not supplied.
+        Fraction of the cohort drawn from each group, shape ``(groups,)``;
+        a group may have weight zero.
+    sums
+        Per-group sums over sites, divided by the callable length, from
+        which every genotype expectation is derived for any weights:
+        ``het``, ``homalt``, ``p`` (allele frequency), shape ``(groups,)``;
+        ``pp`` (products of allele frequencies), shape ``(groups, groups)``;
+        ``private`` (panel singletons carried in each group, not per Mb) and
+        ``people`` (mean genotyped people), shape ``(groups,)``.
     meta
         Provenance: weights, panel sizes, callable length, bundle version.
+        ``has_total`` says whether all-of-gnomAD counts were supplied.
     """
 
+    groups: tuple[str, ...]
     cells_per_mb: np.ndarray
     q: np.ndarray
     weights: np.ndarray
-    genotypes: dict[str, float]
-    novel_per_mb: float | None
+    sums: dict[str, np.ndarray]
     meta: dict
 
     # -------------------------------------------------- ExpectationProvider
     @property
     def max_n(self) -> int:
-        people = np.array([self.meta["panel_people"][g] for g in self.meta["weights"]])
-        return int((MAX_N_FRACTION * people / self.weights).min())
+        used = self.weights > 0
+        return int((MAX_N_FRACTION * self.sums["people"][used] / self.weights[used]).min())
 
     def carrier_spectrum(self, n: int, miss: float = 0.0) -> np.ndarray:
         """Expected sites per Mb by number of carriers among ``n`` people.
@@ -142,6 +156,8 @@ class GnomadProvider:
             rows = slice(start, start + CHUNK)
             pmf = np.ones((len(self.cells_per_mb[rows]), 1))
             for g, n_g in enumerate(parts):
+                if n_g == 0:
+                    continue
                 k = np.arange(n_g + 1)[None, :]
                 group = binom.pmf(k, n_g, self.q[rows, g, None] * (1.0 - miss))
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
@@ -160,14 +176,81 @@ class GnomadProvider:
     def nonref_per_mb(self) -> float:
         return float(self.cells_per_mb @ (self.q @ self.weights))
 
+    # ------------------------------------------------------------- genotypes
+    @property
+    def genotypes(self) -> dict[str, float]:
+        """Per sample per Mb under the current weights.
+
+        ``het`` and ``homalt`` from gnomAD genotype counts (a cohort of
+        people who each belong to one group), ``het_admixed`` and
+        ``homalt_admixed`` under random mating at the mixed allele frequency
+        (a cohort of people who each carry the mix), and ``wahlund``, the
+        heterozygote deficit expected from pooling groups.
+        """
+        w, s = self.weights, self.sums
+        het_admixed = 2.0 * float(w @ s["p"]) - 2.0 * float(w @ s["pp"] @ w)
+        het_within = 2.0 * float(w @ (s["p"] - np.diag(s["pp"])))
+        return {
+            "het": float(w @ s["het"]),
+            "homalt": float(w @ s["homalt"]),
+            "het_admixed": het_admixed,
+            "homalt_admixed": float(w @ s["pp"] @ w),
+            "wahlund": het_admixed - het_within,
+        }
+
+    def genotypes_by_group(self) -> dict[str, dict[str, float]]:
+        """Expected ``het`` and ``homalt`` per sample per Mb for one person of each group."""
+        return {
+            g: {"het": float(self.sums["het"][i]), "homalt": float(self.sums["homalt"][i])}
+            for i, g in enumerate(self.groups)
+        }
+
+    @property
+    def novel_per_mb(self) -> float | None:
+        """Expected variants per sample per Mb absent from gnomAD, or ``None`` without totals.
+
+        Leave-one-out (Good-Turing): the variants a new person carries that
+        the panel lacks are as numerous as the variants private to one panel
+        member of the same group.
+        """
+        if not self.meta.get("has_total"):
+            return None
+        s = self.sums
+        return float(self.weights @ (s["private"] / s["people"])) / self.meta["callable_mb"]
+
+    # --------------------------------------------------------------- weights
+    def with_weights(self, weights: Mapping[str, float]) -> "GnomadProvider":
+        """The same bundle for another ancestry mix.
+
+        Parameters
+        ----------
+        weights
+            Group name to fraction of the cohort; normalized to sum to one.
+            Groups left out get weight zero.
+
+        Raises
+        ------
+        ValueError
+            If a weight names a group the bundle lacks, or none is positive.
+        """
+        unknown = sorted(set(weights) - set(self.groups))
+        if unknown:
+            raise ValueError(f"the bundle has no group {unknown}; it has {list(self.groups)}")
+        w = np.array([float(weights.get(g, 0.0)) for g in self.groups])
+        if not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
+            raise ValueError("weights must name at least one group with a positive weight")
+        w = w / w.sum()
+        meta = {**self.meta, "weights": dict(zip(self.groups, w.tolist()))}
+        return replace(self, weights=w, meta=meta)
+
     # ----------------------------------------------------------------- files
     def save(self, path: str) -> None:
         with open(path, "w") as out:
             json.dump(
                 {
                     "meta": self.meta,
-                    "genotypes": self.genotypes,
-                    "novel_per_mb": self.novel_per_mb,
+                    "groups": list(self.groups),
+                    "sums": {k: v.tolist() for k, v in self.sums.items()},
                     "cells_per_mb": self.cells_per_mb.tolist(),
                     "q": self.q.tolist(),
                 },
@@ -181,14 +264,52 @@ class GnomadProvider:
         meta = data["meta"]
         if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") != BUNDLE_VERSION:
             raise ValueError(f"{path}: not a gnomAD bundle of version {BUNDLE_VERSION}")
+        groups = tuple(data["groups"])
         return cls(
+            groups,
             np.array(data["cells_per_mb"]),
-            np.array(data["q"]),
-            np.array(list(meta["weights"].values())),
-            data["genotypes"],
-            data["novel_per_mb"],
+            np.array(data["q"]).reshape(-1, len(groups)),
+            np.array([meta["weights"][g] for g in groups]),
+            {k: np.array(v) for k, v in data["sums"].items()},
             meta,
         )
+
+
+def ancestry_mix(labels: Iterable[str], groups: Iterable[str] | None = None) -> dict:
+    """Cohort weights from ancestry labels, through :data:`LABEL_TO_GROUP`.
+
+    Each covered label is one stratum, weighted by its share of the samples
+    that are covered: ``w_g = n_g / n``. Labels in :data:`NOT_COVERED`, and
+    labels whose group the bundle lacks, are left out and counted.
+
+    Parameters
+    ----------
+    labels
+        One ancestry label per sample that enters the spectrum.
+    groups
+        Groups the bundle holds; ``None`` accepts every mapped group.
+
+    Returns
+    -------
+    dict
+        ``weights`` (group to fraction, empty when nothing is covered),
+        ``covered`` and ``not_covered`` (label to sample count), and
+        ``label_to_group`` for the covered labels.
+    """
+    have = set(LABEL_TO_GROUP.values()) if groups is None else set(groups)
+    covered: dict[str, int] = {}
+    not_covered: dict[str, int] = {}
+    for label in labels:
+        group = LABEL_TO_GROUP.get(label)
+        target = covered if group is not None and group in have else not_covered
+        target[label] = target.get(label, 0) + 1
+    n = sum(covered.values())
+    return {
+        "weights": {LABEL_TO_GROUP[k]: v / n for k, v in sorted(covered.items())} if n else {},
+        "covered": dict(sorted(covered.items())),
+        "not_covered": dict(sorted(not_covered.items())),
+        "label_to_group": {k: LABEL_TO_GROUP[k] for k in sorted(covered)},
+    }
 
 
 def build_provider(
@@ -198,7 +319,7 @@ def build_provider(
     min_people: int = 100,
     source: str = "",
 ) -> GnomadProvider:
-    """Accumulate gnomAD site counts into a provider for one ancestry mix.
+    """Accumulate gnomAD site counts into a provider.
 
     Parameters
     ----------
@@ -207,27 +328,32 @@ def build_provider(
         ``(AC, AN, nhomalt)``. Include the key ``"total"`` with all-of-gnomAD
         counts to enable the novelty expectation.
     weights
-        Ancestry mix of the cohort: group name to fraction of samples.
-        Normalized to sum to one.
+        Group name to fraction of samples; normalized to sum to one. Every
+        group named is kept in the bundle, including those with weight zero,
+        so that :meth:`GnomadProvider.with_weights` can use them later. A
+        bundle meant for ancestry-derived weights names all four of
+        ``afr``, ``eas``, ``nfe`` and ``sas``.
     callable_mb
         Megabases over which ``sites`` were collected (the same callable
         regions the cohort VCF will be scanned on).
     min_people
-        Sites where any weighted group has fewer than this many genotyped
+        Sites where any named group has fewer than this many genotyped
         people are skipped and counted in ``meta["n_skipped"]``.
     source
         Free-text provenance stored in the bundle.
     """
-    groups = [g for g, w in weights.items() if w > 0]
+    groups = list(weights)
     w = np.array([weights[g] for g in groups], dtype=float)
-    if not groups or not np.isfinite(w).all() or (w < 0).any():
+    if not groups or not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
         raise ValueError("weights must name at least one group with a positive weight")
     w = w / w.sum()
+    k = len(groups)
 
     cells: dict[tuple[int, ...], list] = {}  # bins -> [sites, summed q per group]
-    sums = dict.fromkeys(("het", "homalt", "het_admixed", "homalt_admixed", "het_within"), 0.0)
-    people_sum = np.zeros(len(groups))
-    private = np.zeros(len(groups))
+    het, homalt, p_sum = np.zeros(k), np.zeros(k), np.zeros(k)
+    pp = np.zeros((k, k))
+    people_sum = np.zeros(k)
+    private = np.zeros(k)
     n_used = n_skipped = 0
     saw_total = False
 
@@ -250,26 +376,27 @@ def build_provider(
         if not (q > 0).any():
             continue
         p = ac / (2.0 * people)
-        p_mix = float(w @ p)
-        cell = cells.setdefault(frequency_bins(q), [0, np.zeros(len(groups))])
+        cell = cells.setdefault(frequency_bins(q), [0, np.zeros(k)])
         cell[0] += 1
         cell[1] += q
-        sums["het"] += float(w @ ((ac - 2.0 * hom) / people))
-        sums["homalt"] += float(w @ (hom / people))
-        sums["het_admixed"] += 2.0 * p_mix * (1.0 - p_mix)
-        sums["homalt_admixed"] += p_mix * p_mix
-        sums["het_within"] += float(w @ (2.0 * p * (1.0 - p)))
+        het += (ac - 2.0 * hom) / people
+        homalt += hom / people
+        p_sum += p
+        pp += np.outer(p, p)
 
     if n_used == 0:
         raise ValueError("no usable sites: check group names, AN and min_people")
     mean_people = people_sum / n_used
-    genotypes = {k: v / callable_mb for k, v in sums.items() if k != "het_within"}
-    genotypes["wahlund"] = (sums["het_admixed"] - sums["het_within"]) / callable_mb
-    # Leave-one-out (Good-Turing): the variants a new person carries that the
-    # panel lacks are as numerous as the variants private to one panel member.
-    novel = float(w @ (private / mean_people)) / callable_mb if saw_total else None
+    sums = {
+        "het": het / callable_mb,
+        "homalt": homalt / callable_mb,
+        "p": p_sum / callable_mb,
+        "pp": pp / callable_mb,
+        "private": private,
+        "people": mean_people,
+    }
     count = np.array([c[0] for c in cells.values()], dtype=float)
-    q_mean = np.array([c[1] for c in cells.values()]) / count[:, None]
+    q_mean = np.array([c[1] for c in cells.values()]).reshape(-1, k) / count[:, None]
     meta = {
         "bundle_kind": BUNDLE_KIND,
         "bundle_version": BUNDLE_VERSION,
@@ -278,8 +405,9 @@ def build_provider(
         "panel_people": dict(zip(groups, mean_people.tolist())),
         "min_panel_people": float(mean_people.min()),
         "callable_mb": callable_mb,
+        "has_total": saw_total,
         "n_sites": n_used,
         "n_skipped": n_skipped,
         "n_cells": len(cells),
     }
-    return GnomadProvider(count / callable_mb, q_mean, w, genotypes, novel, meta)
+    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta)

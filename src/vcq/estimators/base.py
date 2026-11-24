@@ -22,7 +22,7 @@ import numpy as np
 
 from vcq.config import RunConfig
 from vcq.expectations.base import ExpectationProvider
-from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.counters import ALL, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
 
 #: Readings of an unknown genotype in merged input (``Estimate.missing_as``).
@@ -126,6 +126,20 @@ class Context:
         Estimators may then skip their own interval computation (internal
         bootstraps, jackknives) and return ``low == high == value``.
         Estimators that ignore it are still correct, only slower.
+    spectrum_stratum
+        The ``carrier_hist`` stratum that ``expectations`` describes:
+        ``"all"`` (the spectrum set), or ``"covered"`` when a gnomAD bundle
+        was weighted by the cohort's ancestry labels, which leaves out AMR
+        and UNKNOWN samples. Read it through :meth:`carrier_windows`.
+    ancestry
+        Ancestry label per sample (VCF order), or ``None`` when ancestry
+        was not inferred.
+    pairs
+        Judged relative pairs from the relatedness check (rows of
+        :func:`vcq.scan.sketch.judge_pairs`), including the pairs pruned
+        from the spectrum set.
+    n_pruned
+        Founders pruned from the spectrum set as close relatives.
     """
 
     counters: Counters
@@ -137,6 +151,19 @@ class Context:
     controls: ControlSet | None = None
     input_type: str = "joint"
     point_only: bool = False
+    spectrum_stratum: str = ALL
+    ancestry: tuple[str, ...] | None = None
+    pairs: tuple[dict, ...] = ()
+    n_pruned: int = 0
+
+    @property
+    def n_spectrum(self) -> int:
+        """People counted in :attr:`spectrum_stratum` of the carrier spectrum."""
+        return int(self.counters.strata.get(self.spectrum_stratum, 0))
+
+    def carrier_windows(self, stratum: str | None = None) -> dict[tuple[str, int], np.ndarray]:
+        """Per-window carrier histograms of a stratum (default :attr:`spectrum_stratum`)."""
+        return self.counters.carrier_windows(self.spectrum_stratum if stratum is None else stratum)
 
     @property
     def singletons_per_mb(self) -> float:

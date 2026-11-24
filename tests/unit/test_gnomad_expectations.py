@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.stats import hypergeom
 
-from vcq.expectations.gnomad import GnomadProvider, allocate, build_provider, frequency_bins
+from vcq.expectations.gnomad import GnomadProvider, allocate, ancestry_mix, build_provider, frequency_bins
 
 
 def panel_sites(rng, people, n_sites, groups=("a",)):
@@ -142,3 +142,53 @@ def test_reader_parses_gnomad_style_info(tmp_path):
     path.write_text(header + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n" + "\n".join(rows) + "\n")
     sites = list(gnomad_sites(str(path), ["nfe"]))
     assert sites == [{"nfe": (3, 2000, 1), "total": (5, 4000, 1)}]
+
+
+# ---------------------------------------------- ancestry-derived weights
+
+
+@pytest.fixture(scope="module")
+def two_groups():
+    rng = np.random.default_rng(4)
+    a = panel_sites(rng, 5000, 3000, groups=("afr",))
+    b = panel_sites(rng, 5000, 3000, groups=("nfe",))
+    sites = []
+    for x, y in zip(a, b):
+        tot = (x["total"][0] + y["total"][0], x["total"][1] + y["total"][1], x["total"][2] + y["total"][2])
+        sites.append({"afr": x["afr"], "nfe": y["nfe"], "total": tot})
+    return sites
+
+
+@pytest.mark.parametrize("w", [{"afr": 1.0, "nfe": 0.0}, {"afr": 0.3, "nfe": 0.7}, {"afr": 0.0, "nfe": 1.0}])
+def test_reweighting_equals_building_with_those_weights(two_groups, w):
+    """A bundle keeps per-group sums, so weights set after the build give the same expectations."""
+    built = build_provider(two_groups, w, callable_mb=2.0)
+    later = build_provider(two_groups, {"afr": 0.5, "nfe": 0.5}, callable_mb=2.0).with_weights(w)
+    for key, value in built.genotypes.items():
+        assert later.genotypes[key] == pytest.approx(value, abs=1e-9), key
+    assert later.novel_per_mb == pytest.approx(built.novel_per_mb)
+    assert np.allclose(later.carrier_spectrum(20), built.carrier_spectrum(20))
+    assert later.max_n == built.max_n
+    assert later.meta["weights"] == pytest.approx(w)
+
+
+def test_zero_weight_groups_stay_in_the_bundle(two_groups, tmp_path):
+    exp = build_provider(two_groups, {"afr": 0.0, "nfe": 1.0}, callable_mb=2.0)
+    assert exp.groups == ("afr", "nfe")
+    path = str(tmp_path / "b.json")
+    exp.save(path)
+    back = GnomadProvider.load(path).with_weights({"afr": 1.0})
+    assert back.genotypes_by_group()["afr"]["het"] == pytest.approx(back.genotypes["het"])
+    with pytest.raises(ValueError):
+        back.with_weights({"sas": 1.0})
+
+
+def test_ancestry_mix_maps_labels_and_counts_the_rest():
+    labels = ["EUR"] * 6 + ["AFR"] * 2 + ["AMR"] * 3 + ["UNKNOWN", "SAS"]
+    mix = ancestry_mix(labels, groups=("afr", "nfe", "eas"))
+    assert mix["weights"] == pytest.approx({"afr": 0.25, "nfe": 0.75})
+    assert mix["covered"] == {"AFR": 2, "EUR": 6}
+    # SAS is mapped but this bundle lacks sas, so it is not covered either.
+    assert mix["not_covered"] == {"AMR": 3, "SAS": 1, "UNKNOWN": 1}
+    assert ancestry_mix(["AMR", "UNKNOWN"])["weights"] == {}
+    assert ancestry_mix(["SAS"])["weights"] == {"sas": 1.0}

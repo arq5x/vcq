@@ -74,6 +74,40 @@ def test_a_false_trio_is_excluded_and_true_trios_kept(runs, reference_cohort):
     assert result.meta["n_trios"] == result.meta["n_trios_listed"] - 1
 
 
+def test_spectrum_prunes_relatives_and_weights_a_gnomad_bundle_by_ancestry(reference_cohort, tmp_path):
+    """No pedigree: relatives leave the spectrum; labels set the bundle's weights (decisions 0012, design)."""
+    import numpy as np
+
+    from vcq.expectations.gnomad import build_provider
+
+    rng = np.random.default_rng(0)
+    sites = []
+    for _ in range(500):
+        p = 10 ** rng.uniform(-3, -0.5, size=4)
+        sites.append({g: (int(4000 * f), 8000, int(4000 * f * f)) for g, f in zip(("afr", "eas", "nfe", "sas"), p)})
+    bundle = str(tmp_path / "gnomad.json")
+    build_provider(sites, {"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, callable_mb=1.0).save(bundle)
+
+    result = vcq.run(reference_cohort["vcf"], build="b37", bundle=bundle, label="gnomad")
+    spectrum, expected = result.spectrum, reference_cohort["expected"]
+    pruned = {p["sample"] for p in spectrum["pruned"]}
+    # At least one of each close pair is gone, and no one outside those pairs.
+    close = expected["duplicates"] + expected["parent_child"] + expected["siblings"]
+    for a, b in close:
+        assert {a, b} & pruned, (a, b)
+    assert pruned <= {s for pair in close for s in pair}
+    assert spectrum["status"] == "pruned" and spectrum["n_samples"] == result.meta["n_spectrum"]
+    assert spectrum["n_samples"] == spectrum["n_founders"] - len(pruned)
+    # Weights are the covered labels' shares of the spectrum set; AMR and UNKNOWN are counted out.
+    covered = spectrum["covered"]
+    assert set(covered) <= {"AFR", "EAS", "EUR", "SAS"} and spectrum["weights_source"] == "ancestry labels"
+    total = sum(covered.values())
+    for label, group in spectrum["label_to_group"].items():
+        assert spectrum["weights"][group] == pytest.approx(covered[label] / total)
+    assert sum(spectrum["not_covered"].values()) + total == spectrum["n_samples"]
+    assert spectrum["stratum"] == "covered" and spectrum["strata"]["EUR"] >= 20
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_every_report_tab_renders(runs):
     reports = [path for _, path in runs.values()]

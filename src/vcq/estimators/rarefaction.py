@@ -62,7 +62,7 @@ class Rarefaction:
             return Skipped(self.name, "no expectations bundle was supplied")
         # The carrier histogram counts the spectrum set: founders with close
         # relatives pruned (docs/decisions/0012).
-        people = ctx.counters.n_spectrum
+        people = ctx.n_spectrum
         n_max = min(people, exp.max_n)
         if n_max < 10:
             return Skipped(self.name, "fewer than 10 unrelated samples")
@@ -70,10 +70,11 @@ class Rarefaction:
         thinned = np.stack([exp.sites_per_mb(n, miss) for miss in MISS_GRID])
 
         # Jackknife blocks: windows grouped into at most N_BLOCKS sets.
-        keys = sorted(ctx.counters.carrier_hist)
+        windows = ctx.carrier_windows()
+        keys = sorted(windows)
         blocks = np.array_split(np.arange(len(keys)), min(N_BLOCKS, len(keys)))
         curves = np.stack([
-            observed_sites(sum(ctx.counters.carrier_hist[keys[i]] for i in block), n)
+            observed_sites(sum(windows[keys[i]] for i in block), n)
             for block in blocks
         ])
         total = curves.sum(axis=0)
@@ -90,7 +91,7 @@ class Rarefaction:
         else:
             se_e, se_m = e, 0.1  # too few windows for a real interval: be wide
 
-        hist = ctx.counters.total_carrier_hist()
+        hist = ctx.counters.total_carrier_hist(ctx.spectrum_stratum)
         c = np.arange(people + 1)
         private_obs = [
             float((hist * hypergeom.pmf(1, people, c, m)).sum() / m / ctx.autosome_mb) for m in n
