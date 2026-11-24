@@ -9,5 +9,5 @@ dist/
 data/
 out/
 example/
-report/
+/report/
 shots/

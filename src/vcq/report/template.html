@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vcq report</title>
+<style>
+  :root { --ink:#0b0b0b; --muted:#5f5e5a; --line:#e1e0d9; --bg:#fcfcfb; --card:#ffffff;
+          --accent:#2a78d6; --warn:#eb6834; --good:#0f8a4f; --tint:#f1efe8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:18px; padding:14px 28px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
+  header .meta { color:var(--muted); font-size:13px; }
+  main { max-width:1180px; margin:0 auto; padding:20px 28px 60px; }
+  nav { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:20px; flex-wrap:wrap; }
+  nav button, .pick button { font:inherit; background:none; border:none; padding:9px 14px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
+  nav button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+  .pick { display:flex; gap:6px; margin-left:auto; align-items:center; }
+  .pick button { border:1px solid var(--line); border-radius:8px; padding:5px 12px; }
+  .pick button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  h2 { font-size:17px; margin:26px 0 4px; font-weight:600; }
+  p.lead { color:var(--muted); margin:0 0 10px; max-width:860px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; }
+  .card { background:var(--tint); border-radius:10px; padding:14px 16px; }
+  .card .k { font-size:13px; color:var(--muted); }
+  .card .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .card .s { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .card.hero .v { font-size:44px; }
+  .grade { display:inline-block; padding:1px 9px; border-radius:6px; background:var(--ink); color:#fff; font-size:13px; font-weight:600; vertical-align:middle; margin-left:8px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; }
+  .plot { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px; min-height:360px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; background:var(--card); }
+  th, td { text-align:left; padding:6px 9px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th { cursor:pointer; color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--card); }
+  tr.sel td { background:#e6f1fb; }
+  .scroll { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
+  .verdict { background:var(--card); border-left:3px solid var(--accent); padding:8px 14px; margin:10px 0; }
+  .truth { color:var(--good); }
+  .tag { font-size:12px; padding:1px 7px; border-radius:5px; background:var(--tint); color:var(--muted); }
+  .tag.bad { background:#fbe9e2; color:#993c1d; }
+  select { font:inherit; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+  .controls { display:flex; gap:14px; align-items:center; margin:8px 0; color:var(--muted); font-size:13px; flex-wrap:wrap; }
+  section { display:none; } section.on { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="92" height="46" viewBox="200 76 350 176" role="img" aria-label="vcq" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16">
+    <path d="M228 92L268 180L308 92" stroke="#0b0b0b"/><path d="M413.7 107.7A44 44 0 1 0 413.7 164.3" stroke="#0b0b0b"/>
+    <circle cx="490" cy="136" r="44" stroke="#0b0b0b"/><line x1="534" y1="92" x2="534" y2="236" stroke="#0b0b0b"/>
+    <path d="M468 138L484 154L512 118" stroke="#2a78d6" stroke-width="12"/>
+  </svg>
+  <div><div style="font-weight:600">Variant call quality report</div><div class="meta" id="meta"></div></div>
+  <div class="pick" id="pick"></div>
+</header>
+<main>
+  <nav id="nav"></nav>
+
+  <section id="overview">
+    <div class="cards" id="cards"></div>
+    <div id="verdicts"></div>
+    <h2>Do the estimators agree?</h2>
+    <p class="lead">Each row is an independent estimator with its 95% interval. The shaded band is the pooled estimate. Overlapping intervals mean a trustworthy answer; a lone outlier points to a violated assumption.</p>
+    <div class="grid2"><div class="plot" id="agree_fp"></div><div class="plot" id="agree_sens"></div></div>
+    <h2>Estimators</h2>
+    <div class="scroll"><table id="est_table"></table></div>
+    <div id="skipped"></div>
+  </section>
+
+  <section id="samples">
+    <h2>Which samples are outliers?</h2>
+    <p class="lead">Click a point or a table row to select a sample. The selection is highlighted in every view, including the chromosome heatmap.</p>
+    <div class="controls">x <select id="sx"></select> y <select id="sy"></select> colour <select id="sc"><option>sex</option><option>founder</option><option>outlier</option></select><span id="selname"></span></div>
+    <div class="plot" id="sample_scatter" style="min-height:420px"></div>
+    <h2>Per-sample metrics</h2>
+    <div class="scroll"><table id="sample_table"></table></div>
+  </section>
+
+  <section id="frequency">
+    <h2>Does discovery grow like a real population?</h2>
+    <p class="lead">Real variants are shared, so new samples mostly rediscover known sites. Independent errors add a constant number of new sites per sample: an excess slope on the left plot and a floor on the right.</p>
+    <div class="grid2"><div class="plot" id="rare_curve"></div><div class="plot" id="rare_private"></div></div>
+    <div class="grid2" style="margin-top:14px"><div class="plot" id="sfs"></div><div class="plot" id="titv"></div></div>
+    <h2>Are singleton heterozygotes shaped like real ones?</h2>
+    <p class="lead">Allele fraction of singleton hets (bars) against this cohort's hets at common sites (real) and the error shape. Mass under the error curve is the false-positive fraction.</p>
+    <div class="plot" id="ab"></div>
+  </section>
+
+  <section id="genome">
+    <h2>Are variants distributed across chromosomes as expected?</h2>
+    <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome. A cold column is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
+    <div class="plot" id="chrom_heat" style="min-height:460px"></div>
+    <h2>Where is the genome incomplete?</h2>
+    <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
+    <div class="plot" id="windows"></div>
+  </section>
+
+  <section id="relatedness">
+    <h2>Do parental variants reach the children?</h2>
+    <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
+    <div class="plot" id="trio" style="min-height:420px"></div>
+  </section>
+
+  <section id="controls">
+    <h2>Were the positive controls detected?</h2>
+    <p class="lead">Each control is a variant known to be present in a specific sample. Misses are labelled by how they were missed.</p>
+    <div class="plot" id="ctrl_bar" style="min-height:260px"></div>
+    <div class="scroll" style="margin-top:14px"><table id="ctrl_table"></table></div>
+  </section>
+
+  <section id="compare">
+    <h2>Which callset is better?</h2>
+    <p class="lead">Overall score with interval for each callset. Green diamonds mark the true value when the data is simulated.</p>
+    <div class="plot" id="cmp_score"></div>
+    <div class="grid2" style="margin-top:14px"><div class="plot" id="cmp_fp"></div><div class="plot" id="cmp_sens"></div></div>
+    <h2>Summary</h2>
+    <div class="scroll"><table id="cmp_table"></table></div>
+  </section>
+</main>
+
+<script>/*__PLOTLY__*/</script>
+<script>
+const DATA = /*__DATA__*/null;
+const INK = '#0b0b0b', ACCENT = '#2a78d6', WARN = '#eb6834', GOOD = '#0f8a4f', GREY = '#b4b2a9';
+const PALETTE = [ACCENT, WARN, '#1baf7a', '#eda100', '#6250d6'];
+const CFG = {displaylogo: false, responsive: true, displayModeBar: 'hover', modeBarButtonsToRemove: ['lasso2d', 'select2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']};
+let cur = 0, selected = null, tab = 'overview';
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 2) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
+const R = () => DATA[cur];
+const est = (r, name, q) => r.estimates.find(e => e.estimator === name && (!q || e.quantity === q));
+const base = (title, extra = {}) => Object.assign({title: {text: title, font: {size: 14}, x: 0.02, xanchor: 'left'}, margin: {l: 62, r: 18, t: 42, b: 48},
+  font: {family: 'inherit', size: 12, color: INK}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+  xaxis: {gridcolor: '#eeede8', zeroline: false}, yaxis: {gridcolor: '#eeede8', zeroline: false}, showlegend: true,
+  legend: {orientation: 'h', y: -0.32}}, extra);
+const draw = (id, traces, layout) => Plotly.react(id, traces, layout, CFG);
+const empty = (id, msg) => { Plotly.purge(id); $(id).innerHTML = `<p class="lead" style="padding:20px">${msg}</p>`; };
+
+function table(id, rows, cols, onRow) {
+  const el = $(id); if (!rows.length) { el.innerHTML = ''; return; }
+  cols = cols || Object.keys(rows[0]);
+  let sortKey = null, asc = true;
+  const render = () => {
+    const data = sortKey ? [...rows].sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * (asc ? 1 : -1)) : rows;
+    el.innerHTML = '<thead><tr>' + cols.map(c => `<th data-k="${c}">${c.replace(/_/g, ' ')}</th>`).join('') + '</tr></thead><tbody>' +
+      data.map(r => `<tr data-s="${r.sample ?? ''}" class="${r.sample && r.sample === selected ? 'sel' : ''}">` +
+        cols.map(c => `<td>${typeof r[c] === 'number' && !Number.isInteger(r[c]) ? fmt(r[c], 3) : (r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</tbody>';
+    el.querySelectorAll('th').forEach(th => th.onclick = () => { asc = sortKey === th.dataset.k ? !asc : true; sortKey = th.dataset.k; render(); });
+    if (onRow) el.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => onRow(tr.dataset.s));
+  };
+  render();
+}
+
+function agreement(id, r, quantity, title, unit, logx) {
+  const es = r.estimates.filter(e => e.quantity === quantity);
+  if (!es.length) return empty(id, 'No estimator of this quantity could run.');
+  const pooled = r.pooled[quantity], names = es.map(e => e.estimator);
+  const traces = [{type: 'scatter', mode: 'markers', name: 'estimate', x: es.map(e => e.value), y: names,
+    error_x: {type: 'data', symmetric: false, array: es.map(e => e.high - e.value), arrayminus: es.map(e => e.value - e.low), color: INK, thickness: 1.5},
+    marker: {size: 10, color: es.map(e => e.demography === 'none' ? ACCENT : WARN)},
+    text: es.map(e => `${e.estimator}: ${fmt(e.value, 3)} (${fmt(e.low, 3)} to ${fmt(e.high, 3)})<br>model dependence: ${e.demography}<br>n = ${e.n}`), hoverinfo: 'text'}];
+  const shapes = [];
+  if (pooled) shapes.push({type: 'rect', xref: 'x', yref: 'paper', x0: pooled.low, x1: pooled.high, y0: 0, y1: 1, fillcolor: ACCENT, opacity: 0.12, line: {width: 0}},
+    {type: 'line', xref: 'x', yref: 'paper', x0: pooled.value, x1: pooled.value, y0: 0, y1: 1, line: {color: ACCENT, width: 1.5}});
+  if (r.truth) { const t = r.truth[quantity];
+    shapes.push({type: 'line', xref: 'x', yref: 'paper', x0: t, x1: t, y0: 0, y1: 1, line: {color: GOOD, width: 2, dash: 'dash'}});
+    traces.push({type: 'scatter', mode: 'lines', name: 'simulated truth', x: [null], y: [null], line: {color: GOOD, dash: 'dash'}}); }
+  draw(id, traces, base(title, {shapes, xaxis: {title: {text: unit}, type: logx ? 'log' : 'linear', gridcolor: '#eeede8'},
+    yaxis: {automargin: true, autorange: 'reversed'}, margin: {l: 120, r: 18, t: 42, b: 60}}));
+}
+
+function overview() {
+  const r = R(), s = r.score, m = r.meta, t = r.truth;
+  const truthLine = (k, d = 3, mult = 1) => t ? `<div class="s truth">simulated truth ${fmt(t[k] * mult, d)}</div>` : '';
+  $('cards').innerHTML = s ? `
+    <div class="card hero"><div class="k">Overall score <span class="grade">grade ${s.grade}</span></div><div class="v">${fmt(s.value, 1)}</div><div class="s">${fmt(s.low, 1)} to ${fmt(s.high, 1)}</div>${truthLine('score', 1)}</div>
+    <div class="card"><div class="k">Estimated precision</div><div class="v">${fmt(s.precision[0], 4)}</div><div class="s">${fmt(s.precision[1], 4)} to ${fmt(s.precision[2], 4)}</div>${truthLine('precision', 4)}</div>
+    <div class="card"><div class="k">Estimated sensitivity</div><div class="v">${fmt(s.sensitivity[0], 3)}</div><div class="s">${fmt(s.sensitivity[1], 3)} to ${fmt(s.sensitivity[2], 3)}</div>${truthLine('sensitivity', 3)}</div>
+    <div class="card"><div class="k">False positives per sample per Mb</div><div class="v">${fmt(r.pooled.fp_per_mb.value, 2)}</div><div class="s">${fmt(r.pooled.fp_per_mb.low, 2)} to ${fmt(r.pooled.fp_per_mb.high, 2)} of ${fmt(m.calls_per_mb, 0)} calls</div>${truthLine('fp_per_mb', 2)}</div>`
+    : '<div class="card"><div class="k">Overall score</div><div class="v">–</div><div class="s">Not enough estimators could run. See the skipped list below.</div></div>';
+  const v = [];
+  if (s) {
+    v.push(`About ${fmt(100 * (1 - s.precision[0]), 2)}% of non-reference calls are estimated to be false, and about ${fmt(100 * (1 - s.sensitivity[0]), 1)}% of real non-reference genotypes are estimated to be missed.`);
+    v.push(`Evidence grade ${s.grade}: ${s.grade_reason}.`);
+    const fp = r.estimates.filter(e => e.quantity === 'fp_per_mb'), lo = Math.min(...fp.map(e => e.value)), hi = Math.max(...fp.map(e => e.value));
+    if (fp.length > 1) v.push(hi / Math.max(lo, 1e-9) > 2 ? `The false-positive estimators disagree by more than a factor of two (${fmt(lo)} to ${fmt(hi)} per Mb), so treat precision with caution and read the notes below.` : `The ${fp.length} false-positive estimators agree within a factor of two (${fmt(lo)} to ${fmt(hi)} per Mb).`);
+  }
+  const drop = r.windows.filter(w => w.flag === 'dropout').length, out = r.samples.filter(x => x.outlier).length;
+  if (drop) v.push(`${drop} genomic window${drop > 1 ? 's' : ''} look like dropout (see the Genome tab).`);
+  if (out) v.push(`${out} sample${out > 1 ? 's are' : ' is'} flagged as outlier${out > 1 ? 's' : ''} (see the Samples tab).`);
+  if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
+  $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
+  agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
+  agreement('agree_sens', r, 'sensitivity', 'Sensitivity', 'fraction of real non-reference genotypes detected', false);
+  table('est_table', r.estimates.map(e => ({estimator: e.estimator, quantity: e.quantity, value: e.value, low: e.low, high: e.high, n: e.n, model_dependence: e.demography, note: e.note})));
+  $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2>' + r.skipped.map(k => `<div class="verdict" style="border-color:${GREY}"><b>${k.estimator}</b>: ${k.reason}</div>`).join('') : '';
+}
+
+const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt'];
+function samples() {
+  const r = R(), xs = $('sx').value, ys = $('sy').value, cby = $('sc').value;
+  const groups = {}; r.samples.forEach(s => { const g = cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });
+  const kind = r.samples.length > 5000 ? 'scattergl' : 'scatter';
+  const traces = Object.entries(groups).map(([g, rows], i) => ({type: kind, mode: 'markers', name: g, x: rows.map(s => s[xs]), y: rows.map(s => s[ys]),
+    text: rows.map(s => s.sample + (s.outlier ? ' (outlier: ' + s.outlier + ')' : '')), customdata: rows.map(s => s.sample), hovertemplate: '%{text}<br>%{x}, %{y}<extra></extra>',
+    marker: {size: 8, color: PALETTE[i % PALETTE.length], opacity: 0.8}}));
+  const sel = r.samples.find(s => s.sample === selected);
+  if (sel) traces.push({type: kind, mode: 'markers', name: 'selected', x: [sel[xs]], y: [sel[ys]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+  draw('sample_scatter', traces, base('', {xaxis: {title: {text: xs.replace(/_/g, ' ')}, gridcolor: '#eeede8'}, yaxis: {title: {text: ys.replace(/_/g, ' ')}, gridcolor: '#eeede8'}, margin: {l: 70, r: 18, t: 16, b: 70}}));
+  $('sample_scatter').removeAllListeners && $('sample_scatter').removeAllListeners('plotly_click');
+  $('sample_scatter').on('plotly_click', ev => select(ev.points[0].customdata));
+  $('selname').innerHTML = selected ? `selected: <b>${selected}</b>` : '';
+  table('sample_table', r.samples, null, select);
+}
+function select(name) { if (!name) return; selected = selected === name ? null : name; render(); }
+
+function frequency() {
+  const r = R(), rf = est(r, 'rarefaction', 'fp_per_mb');
+  if (rf) { const d = rf.details;
+    draw('rare_curve', [
+      {x: d.n, y: d.expected, name: 'expected (reference panel)', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
+      {x: d.n, y: d.fitted, name: 'fitted (expected + errors, thinned by misses)', mode: 'lines', line: {color: GREY, width: 2}},
+      {x: d.n, y: d.observed, name: 'observed', mode: 'markers', marker: {color: WARN, size: 8}}],
+      base('Distinct variant sites per Mb', {xaxis: {title: {text: 'unrelated samples subsampled (n)'}, type: 'log', gridcolor: '#eeede8'}, yaxis: {title: {text: 'sites per Mb'}, gridcolor: '#eeede8'}}));
+    draw('rare_private', [
+      {x: d.n, y: d.private_expected, name: 'expected', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
+      {x: d.n, y: d.private_observed, name: 'observed', mode: 'lines+markers', line: {color: WARN, width: 2}, marker: {size: 7, symbol: 'square'}}],
+      base('Private variants per sample per Mb', {xaxis: {title: {text: 'unrelated samples subsampled (n)'}, type: 'log', gridcolor: '#eeede8'}, yaxis: {title: {text: 'private sites per sample per Mb'}, type: 'log', gridcolor: '#eeede8'}}));
+    if (d.sfs) draw('sfs', [{type: 'bar', x: d.sfs.map(b => b.bin), y: d.sfs.map(b => b.observed / b.expected), marker: {color: d.sfs.map(b => Math.abs(Math.log(b.observed / b.expected)) > 0.2 ? WARN : ACCENT)},
+        text: d.sfs.map(b => fmt(b.observed / b.expected, 2)), textposition: 'outside', hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
+      base('Site frequency spectrum: observed over expected', {showlegend: false, shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
+        xaxis: {title: {text: 'number of carriers among unrelated samples'}, type: 'category'}, yaxis: {title: {text: 'observed / expected'}, gridcolor: '#eeede8'}}));
+    else empty('sfs', 'The cohort has more unrelated samples than the reference panel, so the spectrum cannot be projected.');
+  } else { ['rare_curve', 'rare_private', 'sfs'].forEach(id => empty(id, 'Needs an expectations bundle (run with --bundle).')); }
+  const tv = est(r, 'titv');
+  if (tv) draw('titv', [{type: 'bar', x: ['singletons', 'common variants', 'random errors'], y: [tv.details.titv_singleton, tv.details.titv_common, 0.5], marker: {color: [WARN, ACCENT, GREY]},
+      text: [tv.details.titv_singleton, tv.details.titv_common, 0.5].map(x => fmt(x, 2)), textposition: 'outside'}],
+    base('Transition / transversion ratio by class', {showlegend: false, yaxis: {title: {text: 'Ti/Tv'}, gridcolor: '#eeede8'}}));
+  else empty('titv', 'Too few SNVs for the Ti/Tv estimator.');
+  const ab = est(r, 'allele_fraction');
+  if (ab) { const d = ab.details, n = d.real.length, x = d.real.map((_, i) => (i + 0.5) / n);
+    draw('ab', [{type: 'bar', x, y: d.test, name: 'singleton hets', marker: {color: '#d3d1c7'}},
+      {x, y: d.real, name: 'real shape (hets at common sites)', mode: 'lines', line: {color: ACCENT, width: 2.5}},
+      {x, y: d.error, name: d.error_shape_learned ? 'error shape (learned from male X hets)' : 'error shape (assumed)', mode: 'lines', line: {color: WARN, width: 2.5, dash: 'dash'}}],
+      base(`Allele fraction: ${fmt(100 * d.error_fraction, 1)}% of singleton hets fit the error shape`, {xaxis: {title: {text: 'alternate allele fraction'}, range: [0, 1]}, yaxis: {title: {text: 'share of hets'}, gridcolor: '#eeede8'}}));
+  } else empty('ab', 'Needs AD in the VCF.');
+}
+
+function genome() {
+  const r = R(), c = r.chromosomes;
+  const order = c.samples.map((_, i) => i);
+  draw('chrom_heat', [{type: 'heatmap', z: order.map(i => c.ratio.map(row => row[i])), x: c.names, y: order.map(i => c.samples[i]), zmin: 0.4, zmax: 1.6, zmid: 1,
+    colorscale: [[0, '#185fa5'], [0.5, '#f1efe8'], [1, '#a32d2d']], colorbar: {title: {text: 'obs / exp'}, thickness: 12},
+    hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
+    base(`Observed over expected (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 42, b: 40},
+      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed'},
+      shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
+  $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
+  $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
+  const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
+  draw('windows', [{type: 'bar', x: lab, y: w.map(x => x.ratio), marker: {color: w.map(x => x.flag === 'dropout' ? WARN : x.flag === 'excess' ? '#a32d2d' : ACCENT)},
+    hovertemplate: '%{x} Mb: %{y:.2f} of the median window<extra></extra>'}],
+    base('Genotype density per window, relative to the median window', {showlegend: false, xaxis: {title: {text: 'window (chromosome:start in Mb)'}, type: 'category', tickangle: -45, nticks: 40},
+      yaxis: {title: {text: 'window / median window'}, gridcolor: '#eeede8'}, margin: {l: 62, r: 18, t: 42, b: 90},
+      shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
+}
+
+function relatedness() {
+  const r = R(), t = est(r, 'transmission', 'fp_per_mb');
+  if (!t) return empty('trio', 'No trios: supply a pedigree with --ped to enable transmission estimates.');
+  const d = t.details, n = d.per_trio_common.length;
+  draw('trio', [{type: 'scatter', mode: 'markers', x: d.per_trio_common, y: d.per_trio_singleton, name: 'trio',
+      text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: ACCENT, opacity: 0.8}},
+    {type: 'scatter', mode: 'markers', x: [d.t_common], y: [d.t_singleton], name: 'all trios pooled', marker: {size: 16, color: WARN, symbol: 'diamond'}}],
+    base(`Transmission in ${n} trios: ${fmt(100 * d.error_fraction, 1)}% of parental singletons estimated false`, {
+      xaxis: {title: {text: 'transmission rate of common parental hets'}, range: [0.3, 0.6], gridcolor: '#eeede8'}, yaxis: {title: {text: 'transmission rate of singleton parental hets'}, range: [0, 0.65], gridcolor: '#eeede8'},
+      shapes: [{type: 'line', x0: 0.3, x1: 0.6, y0: 0.3, y1: 0.6, line: {color: INK, width: 1, dash: 'dot'}}, {type: 'line', x0: 0.5, x1: 0.5, y0: 0, y1: 0.65, line: {color: GREY, width: 1}}]}));
+}
+
+function controls() {
+  const r = R(), c = est(r, 'controls');
+  if (!c) { empty('ctrl_bar', 'No positive controls: supply them with --controls to measure recall directly.'); $('ctrl_table').innerHTML = ''; return; }
+  const counts = c.details.status_counts, keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  draw('ctrl_bar', [{type: 'bar', orientation: 'h', y: keys, x: keys.map(k => counts[k]), marker: {color: keys.map(k => k.startsWith('detected') ? ACCENT : WARN)}, text: keys.map(k => counts[k]), textposition: 'outside'}],
+    base(`Recall ${fmt(100 * c.value, 1)}% (${fmt(100 * c.low, 1)} to ${fmt(100 * c.high, 1)}) of ${c.n} controls`, {showlegend: false, yaxis: {automargin: true, autorange: 'reversed'}, xaxis: {title: {text: 'controls'}, gridcolor: '#eeede8'}, margin: {l: 170, r: 30, t: 42, b: 48}}));
+  table('ctrl_table', [...c.details.table].sort((a, b) => (a.status.startsWith('detected') ? 1 : 0) - (b.status.startsWith('detected') ? 1 : 0)), null, select);
+}
+
+function compare() {
+  const labels = DATA.map(r => r.label), ok = DATA.filter(r => r.score);
+  draw('cmp_score', [{type: 'scatter', mode: 'markers', name: 'estimated score', x: ok.map(r => r.label), y: ok.map(r => r.score.value), marker: {size: 14, color: ACCENT},
+      error_y: {type: 'data', symmetric: false, array: ok.map(r => r.score.high - r.score.value), arrayminus: ok.map(r => r.score.value - r.score.low), color: INK, thickness: 1.5}},
+    ...(DATA.some(r => r.truth) ? [{type: 'scatter', mode: 'markers', name: 'simulated truth', x: DATA.filter(r => r.truth).map(r => r.label), y: DATA.filter(r => r.truth).map(r => r.truth.score), marker: {size: 12, color: GOOD, symbol: 'diamond-open', line: {width: 2}}}] : [])],
+    base('Overall score by callset', {xaxis: {type: 'category'}, yaxis: {title: {text: 'score (0 to 100)'}, gridcolor: '#eeede8'}}));
+  const panel = (id, q, title, log) => {
+    const names = [...new Set(DATA.flatMap(r => r.estimates.filter(e => e.quantity === q).map(e => e.estimator)))];
+    const traces = names.map((n, i) => { const pts = DATA.map(r => est(r, n, q));
+      return {type: 'scatter', mode: 'lines+markers', name: n, x: labels, y: pts.map(e => e ? e.value : null), marker: {size: 9, color: PALETTE[i % PALETTE.length], symbol: i}, line: {color: PALETTE[i % PALETTE.length], width: 1},
+        error_y: {type: 'data', symmetric: false, array: pts.map(e => e ? e.high - e.value : 0), arrayminus: pts.map(e => e ? e.value - e.low : 0), thickness: 1}}; });
+    if (DATA.some(r => r.truth)) traces.push({type: 'scatter', mode: 'markers', name: 'simulated truth', x: DATA.filter(r => r.truth).map(r => r.label), y: DATA.filter(r => r.truth).map(r => r.truth[q]), marker: {size: 13, color: GOOD, symbol: 'diamond-open', line: {width: 2}}});
+    draw(id, traces, base(title, {xaxis: {type: 'category'}, yaxis: {type: log ? 'log' : 'linear', gridcolor: '#eeede8'}}));
+  };
+  panel('cmp_fp', 'fp_per_mb', 'False positives per sample per Mb, by estimator', true);
+  panel('cmp_sens', 'sensitivity', 'Sensitivity, by estimator', false);
+  table('cmp_table', DATA.map(r => ({callset: r.label, score: r.score ? r.score.value : null, low: r.score ? r.score.low : null, high: r.score ? r.score.high : null, grade: r.score ? r.score.grade : '',
+    precision: r.score ? r.score.precision[0] : null, sensitivity: r.score ? r.score.sensitivity[0] : null, fp_per_mb: r.pooled.fp_per_mb ? r.pooled.fp_per_mb.value : null,
+    ...(r.truth ? {true_score: r.truth.score, true_precision: r.truth.precision, true_sensitivity: r.truth.sensitivity} : {}), sites: r.meta.n_sites})));
+}
+
+const TABS = {overview, samples, frequency, genome, relatedness, controls, compare};
+function render() {
+  const m = R().meta;
+  $('meta').textContent = `${R().label} · ${m.n_samples} samples (${m.n_founders} unrelated, ${m.n_trios} trios) · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}, score version ${m.score_version}`;
+  TABS[tab]();
+}
+function init() {
+  const names = Object.keys(TABS).filter(t => t !== 'compare' || DATA.length > 1);
+  $('nav').innerHTML = names.map(t => `<button data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('');
+  const show = t => { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === t)); render(); };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.t));
+  if (DATA.length > 1) { $('pick').innerHTML = '<span class="meta">callset</span>' + DATA.map((r, i) => `<button data-i="${i}">${r.label}</button>`).join('');
+    const mark = () => document.querySelectorAll('#pick button').forEach(b => b.classList.toggle('on', +b.dataset.i === cur));
+    document.querySelectorAll('#pick button').forEach(b => b.onclick = () => { cur = +b.dataset.i; mark(); render(); }); mark(); }
+  ['sx', 'sy'].forEach((id, k) => { $(id).innerHTML = METRICS.map(mm => `<option>${mm}</option>`).join(''); $(id).value = METRICS[k === 0 ? 0 : 3]; $(id).onchange = render; });
+  $('sc').onchange = render;
+  // Deep links: report.html#genome or report.html#genome:unfiltered
+  const [wantTab, wantSet] = decodeURIComponent(location.hash.slice(1)).split(':');
+  const idx = DATA.findIndex(r => r.label === wantSet);
+  if (idx >= 0) { cur = idx; document.querySelectorAll('#pick button').forEach(b => b.classList.toggle('on', +b.dataset.i === cur)); }
+  show(names.includes(wantTab) ? wantTab : (DATA.length > 1 ? 'compare' : 'overview'));
+}
+init();
+</script>
+</body>
+</html>
