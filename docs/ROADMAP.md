@@ -69,8 +69,10 @@ tested, and documented in this repository.
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
    modes scan a seeded subset of genomic windows and lower the evidence grade
    (see docs/superpowers/specs/2026-11-23-compute-modes-design.md). Sketch
-   mode's ancestry and relatedness panels await items 2 and 4. Still to do:
-   profile the per-site loop in `Accumulator.add`; move hot paths to numba
+   mode's ancestry and relatedness panels await items 2 and 4. Profiled on a
+   2,924-sample exome BCF: reading was about three quarters of scan time,
+   and AD was decoded twice (fixed). Still to do: per-window scan jobs
+   instead of per-contig, one reused worker pool; move hot paths to numba
    with a pure-Python twin; consider a compiled reader; make the
    per-chromosome QC table divide by scanned (not whole-contig) length in
    sampled modes.

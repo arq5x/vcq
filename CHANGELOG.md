@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Faster reading: `reader.iter_sites` decodes FORMAT AD once per record
+  (`gt_ref_depths` and `gt_alt_depths` each decoded it again) and gives
+  htslib two decompression threads (`reader.DECODE_THREADS`). Counters are
+  unchanged. On a 2,924-sample exome BCF (chr1-22 and X, 441,881 sites)
+  the scan took 75 s instead of 134 s in one process and 18 s instead of
+  25 s with `--threads 8` (Apple M1 Max; a one-off measurement, not a
+  benchmark in `benchmarks/`).
 - **Score version 0.4:** `spectrum` is reported but not pooled
   (docs/decisions/0013). New `Estimate.pooled` (default true; in the JSON
   estimates); `scoring.score` and the comparison bootstrap skip unpooled

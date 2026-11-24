@@ -216,12 +216,17 @@ autosomes and an X). The timing is the whole of `vcq.run`.
 
 | Samples | Sites | Threads | Seconds | Sites/s | Genotypes/s |
 | --- | --- | --- | --- | --- | --- |
-| 100 | 21,841 | 1 | 1.9 | 11,328 | 1,132,752 |
-| 100 | 21,841 | 2 | 3.0 | 7,305 | 730,480 |
-| 200 | 29,618 | 1 | 3.2 | 9,208 | 1,841,577 |
-| 200 | 29,618 | 2 | 3.8 | 7,694 | 1,538,743 |
-| 400 | 42,302 | 1 | 6.3 | 6,669 | 2,667,613 |
-| 400 | 42,302 | 2 | 6.5 | 6,501 | 2,600,598 |
+| 100 | 21,841 | 1 | 2.2 | 9,853 | 985,289 |
+| 100 | 21,841 | 2 | 2.9 | 7,410 | 740,990 |
+| 200 | 29,618 | 1 | 3.4 | 8,786 | 1,757,139 |
+| 200 | 29,618 | 2 | 4.2 | 7,130 | 1,425,904 |
+| 400 | 42,302 | 1 | 6.2 | 6,778 | 2,711,230 |
+| 400 | 42,302 | 2 | 6.9 | 6,128 | 2,451,062 |
+
+Regenerated on 2026-11-24 after the reader began decoding AD once per
+record and using two htslib decompression threads. At these sizes the
+table is unchanged within run-to-run noise (the 100-sample row took 1.9 to
+2.5 s across runs): with 100 to 400 samples AD is cheap to decode.
 
 Where the time goes, for the 400-sample file with one thread: 2.2 s in the
 merged-input pre-scan (`api._detect_input`, which reads the first 20,000

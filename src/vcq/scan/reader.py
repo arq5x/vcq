@@ -24,6 +24,11 @@ HOM_REF, HET, HOM_ALT, MISSING = 0, 1, 2, -1
 #: An empty region is an expected answer, not a problem, so it is silenced.
 _EMPTY_REGION = "no intervals found"
 
+#: htslib decompression threads per open file. On a 2,924-sample BCF two
+#: threads cut read time by about a fifth and four did no better; each scan
+#: worker process opens its own file, so this multiplies with ``--threads``.
+DECODE_THREADS = 2
+
 
 def _query(vcf: VCF, region: str):
     """Records in ``region``; cyvcf2 warns while iterating, so filter there."""
@@ -131,7 +136,7 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
         With a ``start-end`` span, only records whose POS lies inside it are
         yielded, so a record spanning two adjacent windows is counted once.
     """
-    vcf = VCF(path, gts012=True)
+    vcf = VCF(path, gts012=True, threads=DECODE_THREADS)
     has_ad = vcf.contains("AD")
     records = _query(vcf, region) if region else vcf
     # The index query returns every record that overlaps the span, including
@@ -145,6 +150,7 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
             continue
         gt = v.gt_types.astype(np.int8)  # 0, 1, 2, 3 (3 = unknown)
         gt[gt == 3] = MISSING
+        ad_ref, ad_alt = _depths(v) if has_ad else (None, None)
         yield Site(
             chrom=v.CHROM,
             pos=v.POS,
@@ -153,10 +159,26 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
             is_snv=v.is_snp,
             is_transition=bool(v.is_transition),
             gt=gt,
-            ad_ref=v.gt_ref_depths if has_ad else None,
-            ad_alt=v.gt_alt_depths if has_ad else None,
+            ad_ref=ad_ref,
+            ad_alt=ad_alt,
         )
     vcf.close()
+
+
+def _depths(v) -> tuple[np.ndarray, np.ndarray]:
+    """Reference and alternate AD per sample, ``-1`` where missing.
+
+    Decodes AD once; ``gt_ref_depths`` and ``gt_alt_depths`` each decode it
+    again, which was the largest single cost of reading a many-sample BCF.
+    htslib's missing and end-of-vector values are below ``-1``, so clamping
+    gives the values those properties return. A record without AD, or with
+    an unexpected shape, falls back to them.
+    """
+    ad = v.format("AD")
+    if ad is None or ad.ndim != 2 or ad.shape[1] < 2:
+        return v.gt_ref_depths, v.gt_alt_depths
+    ad = np.maximum(ad[:, :2], -1)
+    return ad[:, 0], ad[:, 1]
 
 
 def has_format(path: str, field: str) -> bool:
