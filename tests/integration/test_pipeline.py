@@ -12,6 +12,7 @@ import pytest
 import vcq
 from vcq.cli import main
 from vcq.config import BUILDS, RunConfig
+from vcq.results import SCHEMA_VERSION
 from vcq.scan import reader, scan
 from vcq.scan.sketch import Pedigree, infer_sex
 
@@ -77,11 +78,21 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == 1
+    assert saved["schema_version"] == SCHEMA_VERSION == 2
     assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta"} <= set(saved)
     html = (tmp_path / "vcq.html").read_text()
     assert "Plotly" in html and '"label": "balanced"' in html
     assert "http://" not in html.split("<script>")[0]  # no remote assets in the page shell
+
+
+def test_pedigree_check_skips_on_simulated_build(result, tmp_path):
+    # peddy's site lists are human-only, so the simulated build skips the
+    # check and trusts the pedigree as given.
+    check = result.pedigree_check
+    assert check["status"] == "skipped" and "'sim'" in check["reason"]
+    assert check["excluded_trios"] == [] and result.meta["n_trios"] == result.meta["n_trios_listed"] > 0
+    result.to_json(str(tmp_path / "r.json"))
+    assert json.load(open(tmp_path / "r.json"))["pedigree_check"]["status"] == "skipped"
 
 
 def test_report_rebuilds_from_saved_json(result, tmp_path):

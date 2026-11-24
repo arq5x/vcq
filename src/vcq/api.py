@@ -30,7 +30,7 @@ from vcq.results import Comparison, RunResult
 from vcq.scan import reader, scan
 from vcq.scan.counters import ControlSet, Counters
 from vcq.scan.plan import plan_windows, scanned_mb
-from vcq.scan.sketch import MALE, Pedigree, infer_sex
+from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check
 from vcq.scoring import SCORE_VERSION, score
 
 
@@ -59,7 +59,10 @@ def run(
     build
         Genome build name; one of :data:`vcq.config.BUILDS`.
     pedigree
-        Optional PED file. Enables the transmission estimator.
+        Optional PED file. Enables the transmission estimator. On human
+        builds, and when peddy is installed, the pedigree is checked against
+        the genotypes and contradicted trios are excluded
+        (``RunResult.pedigree_check``).
     controls
         Optional TSV of positive-control variants. Enables direct recall.
     bundle
@@ -108,6 +111,11 @@ def run(
         chroms = _check_chroms(chroms, reader.contig_names(vcf), config.genome)
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
+    # Validate the pedigree before the scan, so trios the genotypes contradict
+    # never reach the transmission counters.
+    check = peddy_check(vcf, pedigree, config.genome) if pedigree else PedigreeCheck.skipped("no pedigree supplied")
+    n_trios_listed = int(len(ped.trios))
+    ped, applied = apply_check(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = EmpiricalProvider.load(bundle) if bundle else None
 
@@ -171,7 +179,8 @@ def run(
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
-            "n_trios": int(len(ped.trios)), "n_sites": counters.n_sites,
+            "n_trios": int(len(ped.trios)), "n_trios_listed": n_trios_listed,
+            "n_sites": counters.n_sites,
             "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
             "autosome_mb": autosome_mb,
             "x_mb": x_mb,
@@ -183,6 +192,7 @@ def run(
             "vcq_version": __version__, "score_version": SCORE_VERSION,
         },
         truth=json.load(open(truth)) if truth else None,
+        pedigree_check={**check.to_dict(), **applied},
     )
 
 

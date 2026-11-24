@@ -15,7 +15,10 @@ from dataclasses import dataclass, field
 from vcq.estimators.base import Estimate, Skipped
 from vcq.scoring import Score
 
-SCHEMA_VERSION = 1
+#: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
+#: field is added, removed, or changes meaning. 2: ``pedigree_check`` and
+#: ``meta.n_trios_listed``.
+SCHEMA_VERSION = 2
 
 
 @dataclass
@@ -42,6 +45,11 @@ class RunResult:
         Inputs, sizes, timings, and versions, for reproducibility.
     truth
         Known true rates, only for simulated data.
+    pedigree_check
+        peddy's validation of the pedigree (``PedigreeCheck.to_dict()``)
+        plus the trios excluded and sexes reset because of it; ``status`` is
+        ``"skipped"`` with a ``reason`` when the check could not run.
+        ``None`` only for results built outside :func:`vcq.run`.
     """
 
     label: str
@@ -54,6 +62,7 @@ class RunResult:
     windows: list[dict]
     meta: dict
     truth: dict | None = None
+    pedigree_check: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -76,6 +85,7 @@ class RunResult:
             "windows": self.windows,
             "meta": self.meta,
             "truth": self.truth,
+            "pedigree_check": self.pedigree_check,
         }
 
     # --------------------------------------------------------------- output
@@ -124,6 +134,14 @@ class RunResult:
             lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  ({e.low:.3f} to {e.high:.3f})")
         for s in self.skipped:
             lines.append(f"    {s.estimator:16s} skipped: {s.reason}")
+        check = self.pedigree_check
+        if check and self.meta.get("pedigree"):
+            if check["status"] == "ok":
+                lines.append(f"  pedigree     {check['n_contradicted_pairs']} pairs contradict it, "
+                             f"{len(check['excluded_trios'])} trios excluded, "
+                             f"{check['n_sex_errors']} sex mismatches (peddy)")
+            else:
+                lines.append(f"  pedigree     not checked: {check['reason']}")
         return "\n".join(lines)
 
 
