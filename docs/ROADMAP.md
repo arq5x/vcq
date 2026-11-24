@@ -9,7 +9,7 @@ tested, and documented in this repository.
 | --- | --- |
 | 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`, `vcq.compare`), result dataclasses, JSON schema v1, CI workflow |
 | 1. Scan and counters | Single reader, additive counters, per-contig parallel scan, pedigree parsing, sex inference |
-| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls` |
+| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) |
 | 3. Minimal report | Self-contained HTML with seven tabs, linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
@@ -84,6 +84,12 @@ tested, and documented in this repository.
   parent inflates the common transmission rate.
 - `rarefaction` intervals are wide and depend on the panel matching the
   cohort.
+- `spectrum` intervals are narrow and cover only genome sampling, so it
+  weighs heavily in the pooled score; with concentrated dropout it reads
+  sensitivity 0.05 to 0.07 high (docs/validation.md). Whether it should
+  enter the score is an open decision in
+  docs/design/popgen-expectations.md; for now it is pooled like
+  `rarefaction`.
 - No sensitivity estimator runs on a bare VCF, so no score is produced
   without a pedigree, controls, or a bundle.
 - Without a pedigree every sample is a founder. peddy's relatives are

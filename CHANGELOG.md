@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New estimator `spectrum`: fits a miss rate and singleton false positives
+  to the carrier spectrum against the bundle's expectation
+  (`stats.sfs_fit.fit_errors`), with a window block bootstrap; reports
+  shape (KL bits per site) and scale (observed over expected sites), and
+  with a gnomAD bundle the same fit per ancestry label. Works with either
+  bundle kind: `EmpiricalProvider.carrier_spectrum` and the
+  `ExpectationProvider` protocol now take `miss`. It enters the pooled
+  score; on the validation simulation the score moves 1.0 to 1.4 points
+  above the truth (was 0.2 to 0.7), because `spectrum` overestimates
+  sensitivity under concentrated dropout (docs/validation.md).
 - Ancestry sets a gnomAD bundle's weights: labels map to gnomAD groups
   (AFR afr, EAS eas, SAS sas, EUR nfe; `expectations.gnomad.LABEL_TO_GROUP`),
   each weighted by its share of the spectrum set; AMR, UNKNOWN and groups

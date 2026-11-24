@@ -15,7 +15,7 @@ import json
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import hypergeom
+from scipy.stats import binom, hypergeom
 
 from vcq.config import RunConfig
 from vcq.scan.reader import sample_names
@@ -93,8 +93,14 @@ class EmpiricalProvider:
             out.append(float((self.hist_per_mb * (1 - lost)).sum()))
         return np.array(out)
 
-    def carrier_spectrum(self, n: int) -> np.ndarray:
-        return self._pmf(n) @ self.hist_per_mb
+    def carrier_spectrum(self, n: int, miss: float = 0.0) -> np.ndarray:
+        spectrum = self._pmf(n) @ self.hist_per_mb
+        if miss <= 0:
+            return spectrum
+        # Missing genotypes after subsampling people equals subsampling after
+        # missing them, and thinning the small (n + 1)-long spectrum is cheaper.
+        k = np.arange(n + 1)
+        return binom.pmf(k[:, None], k[None, :], 1.0 - miss) @ spectrum
 
     def nonref_per_mb(self) -> float:
         return self.nonref

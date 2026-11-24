@@ -30,6 +30,7 @@ hemizygous = "vcq.estimators.hemizygous:HemizygousHets"
 allele_fraction = "vcq.estimators.allele_fraction:AlleleFractionMixture"
 titv = "vcq.estimators.titv:TiTvMixture"
 rarefaction = "vcq.estimators.rarefaction:Rarefaction"
+spectrum = "vcq.estimators.spectrum:SpectrumFit"
 transmission = "vcq.estimators.transmission:Transmission"
 controls = "vcq.estimators.controls:PositiveControls"
 

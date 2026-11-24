@@ -1,0 +1,186 @@
+"""Spectrum: does the carrier spectrum have the shape and total a real population's has?
+
+The observed carrier spectrum (sites with 1, 2, 3, ... carriers among the
+spectrum set) is compared with the expectation for the same number of
+people. The model is
+
+    E_k(miss, e) = L * Phi_k(miss) + e * n * L * [k == 1]
+
+each true genotype is missed with probability ``miss``, and each person adds
+``e`` false-positive sites per Mb seen in that person alone. Both are fitted
+by Poisson composite likelihood (:func:`vcq.stats.sfs_fit.fit_errors`); the
+interval is a block bootstrap over genomic windows. Shape (Kullback-Leibler
+divergence) and scale (observed over expected sites) are reported as
+diagnostics, pooled and per ancestry label. See docs/estimators/spectrum.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
+from vcq.expectations.empirical import subsample_pmf
+from vcq.scan.counters import ALL, COVERED
+from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
+
+MISS_GRID = np.linspace(0.0, 0.5, 101)
+#: Fewest people in the spectrum for a fit.
+MIN_PEOPLE = 10
+#: Bootstrap: windows are grouped into at most this many blocks.
+N_BLOCKS = 50
+REPLICATES = 200
+
+
+def project(hist: np.ndarray, m: int) -> np.ndarray:
+    """A carrier histogram over ``N`` people projected to a random ``m`` of them (hypergeometric)."""
+    n = len(hist) - 1
+    return hist if m == n else subsample_pmf(n, m) @ hist
+
+
+def fit(observed: np.ndarray, grid: np.ndarray, n: int, mb: float) -> tuple[float, float]:
+    """``(e, miss)`` from an observed spectrum, with the expectation precomputed on :data:`MISS_GRID`.
+
+    Parameters
+    ----------
+    observed
+        Carrier spectrum (site counts), length ``n + 1``.
+    grid
+        Expected spectra per Mb, shape ``(len(MISS_GRID), n + 1)``.
+    """
+    lookup = {float(m): row for m, row in zip(MISS_GRID, grid)}
+    return fit_errors(observed, lambda m: lookup[m], n, mb, miss_grid=MISS_GRID)
+
+
+def diagnostics(observed: np.ndarray, expected_per_mb: np.ndarray, n: int, mb: float) -> dict:
+    """Binned observed and expected sites per Mb, shape KL and scale ratio."""
+    bins = default_bins(n)
+    obs = bin_spectrum(observed, bins)
+    exp = bin_spectrum(expected_per_mb, bins)
+    shape, scale = shape_fit(obs, exp), scale_fit(obs, exp, mb)
+    return {
+        "bins": [f"{a}" if a == b else f"{a}-{b}" for a, b in bins],
+        "observed_per_mb": np.round(obs / mb, 3).tolist(),
+        "expected_per_mb": np.round(exp, 3).tolist(),
+        "ratio": np.round(shape.ratio, 4).tolist(),
+        "shape_kl_bits": float(shape.kl_bits),
+        "scale_ratio": float(scale.ratio),
+    }
+
+
+@register
+class SpectrumFit:
+    name = "spectrum"
+    demography = Dependence.HIGH
+
+    def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
+        exp = ctx.expectations
+        if exp is None:
+            return Skipped(self.name, "no expectations bundle was supplied")
+        if ctx.autosome_mb <= 0:
+            return Skipped(self.name, "no autosomal length to scale the spectrum")
+        people = ctx.n_spectrum
+        n = min(people, exp.max_n)
+        if n < MIN_PEOPLE:
+            return Skipped(self.name, f"fewer than {MIN_PEOPLE} unrelated samples the expectation covers")
+        mb = ctx.autosome_mb
+        windows = ctx.carrier_windows()
+        keys = sorted(windows)
+        if not keys:
+            return Skipped(self.name, "no autosomal sites")
+        # Larger cohorts are projected down to what the bundle supports; a
+        # singleton false positive survives a draw of n with chance n / people,
+        # so e keeps its meaning.
+        blocks = np.array_split(np.arange(len(keys)), min(N_BLOCKS, len(keys)))
+        parts = np.stack([project(sum(windows[keys[i]] for i in b), n) for b in blocks])
+        observed = parts.sum(axis=0)
+        grid = np.stack([exp.carrier_spectrum(n, float(m)) for m in MISS_GRID])
+        e, miss = fit(observed, grid, n, mb)
+
+        if ctx.point_only or len(blocks) < 5:
+            e_low = e_high = e
+            m_low = m_high = miss
+            if not ctx.point_only:  # too few windows for an interval: be wide
+                e_low, e_high, m_low, m_high = 0.0, 2 * e + 1.0, max(0.0, miss - 0.1), min(0.5, miss + 0.1)
+        else:
+            rng = np.random.default_rng(0)
+            draws = np.array(
+                [
+                    fit(parts[rng.integers(0, len(parts), len(parts))].sum(axis=0), grid, n, mb)
+                    for _ in range(REPLICATES)
+                ]
+            )
+            (e_low, m_low), (e_high, m_high) = np.quantile(draws, [0.025, 0.975], axis=0)
+
+        fitted = bin_spectrum(grid[int(np.argmin(np.abs(MISS_GRID - miss)))], default_bins(n))
+        fitted[0] += e * n  # the singleton bin carries the false positives
+        details = {
+            "n": n,
+            "people": people,
+            "stratum": ctx.spectrum_stratum,
+            **diagnostics(observed, grid[0], n, mb),
+            "fitted_per_mb": np.round(fitted, 3).tolist(),
+            "by_label": [] if ctx.point_only else self._by_label(ctx, mb),
+        }
+        note = (
+            "Depends on the expectation matching the cohort's ancestry and demography; "
+            "errors that recur at a site across samples are not counted. "
+            "Fitted miss rates below about 2% are indistinguishable from zero."
+        )
+        sites = int(observed[1:].sum())
+        return [
+            Estimate(
+                self.name, Quantity.FP_PER_MB, e, float(e_low), float(e_high), sites, self.demography, note, details
+            ),
+            Estimate(
+                self.name,
+                Quantity.SENSITIVITY,
+                1 - miss,
+                float(1 - m_high),
+                float(1 - m_low),
+                sites,
+                self.demography,
+                note,
+            ),
+        ]
+
+    def _by_label(self, ctx: Context, mb: float) -> list[dict]:
+        """Shape, scale and error fit per ancestry label, against that label's gnomAD group alone.
+
+        A misfit confined to one label points to a panel mismatch; a misfit in
+        every label points to the call set. Needs a gnomAD bundle (one group
+        per label); an empirical panel has no groups.
+        """
+        from vcq.expectations.gnomad import LABEL_TO_GROUP, GnomadProvider
+
+        exp = ctx.expectations
+        if not isinstance(exp, GnomadProvider):
+            return []
+        rows = []
+        for label, size in sorted(ctx.counters.strata.items()):
+            if label in (ALL, COVERED):
+                continue
+            group = LABEL_TO_GROUP.get(label)
+            if group not in exp.groups:
+                rows.append({"label": label, "people": size, "status": "not covered"})
+                continue
+            one = exp.with_weights({group: 1.0})
+            n = min(size, one.max_n)
+            if n < MIN_PEOPLE:
+                rows.append({"label": label, "people": size, "status": f"fewer than {MIN_PEOPLE} people"})
+                continue
+            observed = project(ctx.counters.total_carrier_hist(label), n)
+            grid = np.stack([one.carrier_spectrum(n, float(m)) for m in MISS_GRID])
+            e, miss = fit(observed, grid, n, mb)
+            rows.append(
+                {
+                    "label": label,
+                    "group": group,
+                    "people": size,
+                    "n": n,
+                    "status": "ok",
+                    "fp_per_mb": float(e),
+                    "sensitivity": float(1 - miss),
+                    **diagnostics(observed, grid[0], n, mb),
+                }
+            )
+        return rows

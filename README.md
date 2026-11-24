@@ -86,7 +86,9 @@ samples, to measure recall directly:
 
     vcq run cohort.vcf.gz --controls controls.tsv --out report/
 
-**Add an expectations bundle** to unlock the rarefaction estimator:
+**Add an expectations bundle** (an empirical panel or a gnomAD projection,
+[docs/expectations/gnomad.md](docs/expectations/gnomad.md)) to unlock the
+rarefaction and spectrum estimators:
 
     vcq run cohort.vcf.gz --bundle bundle.json --out report/
 
@@ -111,6 +113,7 @@ evidence.
 | `titv`            | Do singletons have a real transition fraction?    | False positives | Nothing extra |
 | `transmission`    | Do parental variants reach the children?          | Both            | Pedigree      |
 | `rarefaction`     | Does discovery grow like a real population?       | Both            | Bundle        |
+| `spectrum`        | Is the carrier spectrum the right shape and size? | Both            | Bundle        |
 | `controls`        | Are your positive controls found?                 | Missed variants | Controls file |
 
 See [docs/estimators/](docs/estimators/) for the math and when each one

@@ -20,6 +20,8 @@ from vcq.simulate import simulate
 
 pytestmark = pytest.mark.slow
 
+FP_ESTIMATORS = ["hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "transmission"]
+
 MODES = {
     "clean": {"fp_per_mb": 0.0, "fn": 0.0},
     "balanced": {"fp_per_mb": 8.0, "fn": 0.05},
@@ -47,7 +49,7 @@ def by_name(result, quantity):
 
 
 @pytest.mark.parametrize("label", ["balanced", "noisy"])
-@pytest.mark.parametrize("estimator", ["hemizygous", "allele_fraction", "titv", "rarefaction", "transmission"])
+@pytest.mark.parametrize("estimator", FP_ESTIMATORS)
 def test_false_positive_recovery(runs, label, estimator):
     """Recovery: each estimator lands within a factor of 1.5 of the truth."""
     result = runs[label]
@@ -56,7 +58,7 @@ def test_false_positive_recovery(runs, label, estimator):
     assert truth / 1.5 < estimate.value < truth * 1.5, (estimate.value, truth)
 
 
-@pytest.mark.parametrize("estimator", ["hemizygous", "allele_fraction", "titv", "rarefaction", "transmission"])
+@pytest.mark.parametrize("estimator", FP_ESTIMATORS)
 def test_null_no_errors_means_near_zero(runs, estimator):
     """Null: on error-free calls, false positives are estimated near zero."""
     estimate = by_name(runs["clean"], "fp_per_mb")[estimator]
@@ -64,7 +66,7 @@ def test_null_no_errors_means_near_zero(runs, estimator):
 
 
 @pytest.mark.parametrize("label", ["clean", "balanced", "lossy"])
-@pytest.mark.parametrize("estimator", ["controls", "transmission", "rarefaction"])
+@pytest.mark.parametrize("estimator", ["controls", "transmission", "rarefaction", "spectrum"])
 def test_sensitivity_recovery(runs, label, estimator):
     """Recovery: sensitivity within 0.07 of the truth."""
     result = runs[label]

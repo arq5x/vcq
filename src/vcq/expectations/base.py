@@ -36,10 +36,12 @@ class ExpectationProvider(Protocol):
         """
         ...
 
-    def carrier_spectrum(self, n: int) -> np.ndarray:
+    def carrier_spectrum(self, n: int, miss: float = 0.0) -> np.ndarray:
         """Expected sites per Mb by number of carriers among ``n`` people.
 
-        Entry ``c`` is the density of sites with exactly ``c`` carriers.
+        Entry ``c`` is the density of sites with exactly ``c`` called
+        carriers when each true non-reference genotype is missed with
+        probability ``miss``.
         """
         ...
 
