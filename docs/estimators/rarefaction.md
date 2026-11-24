@@ -14,8 +14,8 @@ number of new sites per person.
 ## Formula
 
 The carrier histogram is counted over the spectrum set: the founders, with
-duplicates and first- and second-degree relatives pruned when peddy's
-relatedness ran (docs/decisions/0012). `N` is the size of that set.
+duplicates and first- and second-degree relatives pruned when the
+relatedness check ran (docs/decisions/0012). `N` is the size of that set.
 
 For a site carried by `c` of `N` unrelated people, the chance it is variable
 among a random `n` of them is `1 - C(N - c, n) / C(N, n)`. Summing over the
@@ -37,7 +37,7 @@ interval is a block jackknife over genomic windows.
 - A panel from a different ancestry or with different demography shifts the
   expected curve and biases both parameters. This is the estimator most
   dependent on a model.
-- Relatedness that peddy cannot resolve (third degree and beyond, or any
+- Relatedness the check cannot resolve (third degree and beyond, or any
   relative when relatedness is skipped) lowers the observed curve. On the
   simulated example without a pedigree, leaving 40 children in read the
   balanced callset at 6.0 FP/Mb instead of 7.3 (truth 7.9).

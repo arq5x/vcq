@@ -2,6 +2,8 @@
 
 Date: 2026-11-24. Status: accepted. Extends 0003 and 0007; narrowed by 0012
 for the carrier spectrum (close relatives are pruned from `carrier_hist`).
+Relatedness now comes from vcq's own KING-robust check, not peddy's
+`ped_check` (0014); the rest of this record stands.
 
 ## Decision
 

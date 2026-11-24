@@ -11,7 +11,7 @@ second-degree pairs.
 A rare allele carried by person `i` is carried by a relative `j` with
 probability `r`, the coefficient of relationship: 1 for duplicates, 0.5 for
 first-degree pairs, 0.25 for second-degree pairs. vcq uses the nominal `r`
-of the named relationship, because relatedness measured at peddy's ~24,000
+of the named relationship, because relatedness measured at the ~24,000 reference
 sites is too noisy. False positives are not shared, and missed genotypes
 in `j` are missed independently of `i`'s call.
 
@@ -57,7 +57,9 @@ relationship and by pair.
 - A misnamed relationship biases it directly: a pair called siblings that
   is really parent-child has the same `r`, but a second-degree pair that is
   really first-degree doubles the apparent sensitivity. Relationships are
-  only as good as peddy's relatedness and vcq's IBS0 rule.
+  only as good as vcq's relatedness and IBS0 rule. Samples that look
+  contaminated are left out of relationship calls (decision 0014);
+  lighter contamination can still inflate a pair's relatedness.
 - Dropout shared by both relatives (a region missing in everyone) is
   invisible, as for `transmission`.
 - The background correction treats `j` as exchangeable with the samples

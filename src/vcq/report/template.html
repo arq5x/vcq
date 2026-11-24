@@ -97,7 +97,7 @@
 
   <section id="ancestry">
     <h2>What is each sample's genetic ancestry?</h2>
-    <p class="lead">Each sample is projected onto the 1000 Genomes reference panel at peddy's sites and labelled with the nearest super-population; labels below a probability of 0.65 are UNKNOWN. Heterozygosity differs by ancestry, so outlier flags compare each sample with its own group. Click a point to select a sample.</p>
+    <p class="lead">Each sample is projected onto the 1000 Genomes reference panel at its ~24,000 sites and labelled with the nearest super-population; labels below a probability of 0.65 are UNKNOWN. Heterozygosity differs by ancestry, so outlier flags compare each sample with its own group. Click a point to select a sample.</p>
     <div id="anc_note"></div>
     <div class="grid2"><div class="plot" id="anc_pc12" style="min-height:420px"></div><div class="plot" id="anc_pc34" style="min-height:420px"></div></div>
     <h2>Samples by ancestry</h2>
@@ -106,7 +106,7 @@
 
   <section id="relatedness">
     <h2>Who is related to whom?</h2>
-    <p class="lead">Relatedness between every pair of samples from peddy, at its genome-wide sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Parent and child share an allele at every site, so their share of opposite homozygotes (IBS0) is near zero; siblings have some. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
+    <p class="lead">Relatedness between every pair of samples (KING-robust, twice the kinship coefficient) at the ~24,000 genome-wide reference sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Parent and child share an allele at every site, so their share of opposite homozygotes (IBS0) is near zero; siblings have some. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
     <div id="rel_note"></div>
     <div class="plot" id="rel_scatter" style="min-height:420px"></div>
     <h2>Pairs</h2>
@@ -369,8 +369,8 @@ function relatedness() {
   if (pairs.length) $('rel_scatter').on('plotly_click', ev => select(ev.points[0].customdata));
   table('rel_table', pairs.map(p => ({sample: p.sample_a, sample_b: p.sample_b, relationship: p.relationship, relatedness: p.rel,
     ...(hasPed ? {pedigree_expects: p.pedigree_relatedness} : {}), ibs0: p.ibs0, sites: p.n, problem: p.reason})), null, select);
-  const trios = c.excluded_trios || [];
-  $('rel_trios').innerHTML = hasPed ? `<h2>Trios excluded from transmission</h2>` + (trios.length ? '<div class="scroll"><table id="rel_trio_table"></table></div>' : '<p class="lead">None: every listed trio is consistent with the genotypes.</p>') : '';
+  const trios = c.excluded_trios || [], xh = c.excess_het || [];
+  $('rel_trios').innerHTML = (xh.length ? `<div class="verdict">${xh.length} sample${xh.length === 1 ? '' : 's'} with excess heterozygosity (possible contamination; het share ${xh.map(s => `${s.sample} ${fmt(s.het_ratio, 2)}×`).join(', ')} of the ${xh.length === 1 ? 'group' : 'groups'}' median) ${xh.length === 1 ? 'was' : 'were'} not judged: such a sample reads as related to everyone.</div>` : '') + (hasPed ? `<h2>Trios excluded from transmission</h2>` + (trios.length ? '<div class="scroll"><table id="rel_trio_table"></table></div>' : '<p class="lead">None: every listed trio is consistent with the genotypes.</p>') : '');
   if (trios.length) table('rel_trio_table', trios.map(t => ({sample: t.child, father: t.father, mother: t.mother, reason: t.reason})), null, select);
 }
 

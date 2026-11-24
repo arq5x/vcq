@@ -139,7 +139,8 @@ class RunConfig:
     threads
         Worker processes for the scan (one contig per worker).
     check_pedigree
-        Validate a supplied pedigree with peddy before the scan. When
+        Check relatedness (KING-robust, at the reference sites) and
+        ancestry before the scan, validating a supplied pedigree. When
         ``False`` the pedigree is trusted as given.
     input_type
         ``"joint"`` or ``"merged"`` (see :mod:`vcq.scan.input_type`). In

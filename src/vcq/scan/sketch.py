@@ -1,22 +1,18 @@
 """Who is in the cohort: pedigree structure and sex.
 
 With a PED file, founders and trios come from the pedigree. Without one,
-every sample is treated as unrelated. On real human data a supplied pedigree
-is validated with peddy (:func:`peddy_check`), and relationships the
-genotypes contradict are dropped (:func:`apply_check`) before the scan, so
-pedigree-based estimators never see them (docs/decisions/0003-peddy.md).
+every sample is treated as unrelated. On real human data relatedness is
+checked from the genotypes (:func:`relatedness_check`, KING-robust), and
+relationships the genotypes contradict are dropped (:func:`apply_check`)
+before the scan, so pedigree-based estimators never see them
+(docs/decisions/0014-own-relatedness.md).
 """
 
 from __future__ import annotations
 
-import os
-import tempfile
-import warnings
 from dataclasses import dataclass, replace
 
 import numpy as np
-
-from vcq.config import GenomeConfig
 
 MALE, FEMALE, UNKNOWN_SEX = 1, 2, 0
 
@@ -139,24 +135,41 @@ def infer_sex(x_het: np.ndarray, x_homalt: np.ndarray, known: np.ndarray) -> np.
 
 
 # --------------------------------------------------------------------------
-# Pedigree validation with peddy (docs/decisions/0003-peddy.md, 0007).
+# Relatedness and pedigree validation (docs/decisions/0014-own-relatedness.md).
 # --------------------------------------------------------------------------
 
-#: Builds whose coordinates match the site lists peddy ships. Anything else
-#: (the simulated build, non-human species) skips the check.
-PEDDY_SITES = {"GRCh38": "GRCH38.sites", "GRCh37": "GRCH37.sites", "b37": "GRCH37.sites"}
-
 #: Largest gap between observed and pedigree-expected relatedness that is
-#: still consistent. 0.17 is peddy's own threshold for flagging a pair; it is
-#: about half the step between first- and second-degree relatives (0.5, 0.25).
+#: still consistent. 0.17 is about half the step between first- and
+#: second-degree relatives (0.5, 0.25), the threshold peddy also used.
 REL_TOLERANCE = 0.17
 
-#: Fewest shared informative sites for peddy's relatedness on a pair to be
-#: judged. peddy samples ~24,000 sites genome-wide. A single chromosome
+#: Fewest sites called in both samples for a pair to be judged. The
+#: reference site lists hold ~24,000 sites genome-wide. A single chromosome
 #: gives a few hundred linked sites: on 1000 Genomes chr22 (577 sites) the
 #: relatedness of unrelated pairs spread from about -0.5 to +0.4, so a pair
 #: is judged only with genome-wide data (the same bar as ancestry).
-MIN_PEDDY_SITES = 5000
+MIN_RELATEDNESS_SITES = 5000
+
+#: Genotypes with FORMAT/DP below this are not used for relatedness (peddy's
+#: default): a low-depth het read as a homozygote creates false IBS0.
+MIN_RELATEDNESS_DEPTH = 5
+
+#: A contaminated sample is het at many sites where it is truly
+#: homozygous, so it has almost no opposite homozygotes with anyone and
+#: KING-robust reads it as related to everyone. Its pairs are not judged
+#: when both of these hold (docs/decisions/0014); each alone has an
+#: innocent cause.
+#:
+#: * Het share at the reference sites above EXCESS_HET_RATIO times its
+#:   ancestry group's median. Admixture alone also does this: two admixed
+#:   1000 Genomes AFR samples read 1.16 and 1.28.
+#: * Median relatedness to the other members of its group above
+#:   EXCESS_MEDIAN_REL. A cohort that is mostly one large family also does
+#:   this. Unrelated samples sit near or below zero: at most 0.055 on one
+#:   2,924-sample exome cohort, whose six contaminated samples (het 1.43 to
+#:   1.68 times the median) read 0.23 to 0.29.
+EXCESS_HET_RATIO = 1.10
+EXCESS_MEDIAN_REL = REL_TOLERANCE / 2
 
 #: Relatedness above which two samples are the same person.
 DUPLICATE_REL = 0.85
@@ -166,15 +179,16 @@ FIRST_DEGREE_REL = 0.35
 #: pair to be parent-child. A parent and child share an allele at every
 #: site, so IBS0 is zero apart from genotyping error; full siblings share no
 #: allele identical by descent at a quarter of sites, so their IBS0 rate is
-#: about a quarter of an unrelated pair's (~0.6-0.8% at peddy's sites). peddy's
-#: own ``predicted_parents`` called a simulated sibling pair with 0.6% IBS0
-#: parent-child, so vcq classifies pairs itself with half that rate.
+#: about a quarter of an unrelated pair's (~0.6-0.8% at the reference sites).
+#: Half the sibling rate separates them.
 PARENT_IBS0 = 0.003
 
-_SEX_CODES = {"male": MALE, "1": MALE, "female": FEMALE, "2": FEMALE}
+#: Het share of non-PAR X genotypes below which a sample is called male
+#: (as :func:`infer_sex`), and the fewest X genotypes to call either sex.
+MALE_X_HET = 0.25
+MIN_X_GENOTYPES = 20
+
 _SEX_NAMES = {MALE: "male", FEMALE: "female", UNKNOWN_SEX: "unknown"}
-
-
 @dataclass(frozen=True)
 class PedigreeCheck:
     """Outcome of validating the pedigree against the genotypes.
@@ -182,7 +196,7 @@ class PedigreeCheck:
     Attributes
     ----------
     status
-        ``"ok"`` when peddy ran, ``"skipped"`` otherwise (see ``reason``).
+        ``"ok"`` when relatedness was checked, ``"skipped"`` otherwise (see ``reason``).
     reason
         Why the check was skipped; empty when it ran.
     pairs
@@ -190,9 +204,16 @@ class PedigreeCheck:
         pedigree relates, or that contradict it, are kept, so the record
         stays small for large cohorts.
     sex
-        Judged sex-check rows (see :func:`judge_sex`), one per sample.
+        Sex-check rows (see :func:`sex_check`), one per sample; filled in
+        after the scan, which counts the X genotypes.
     n_pairs
-        Pairs peddy reported, before trimming to ``pairs``.
+        Pairs compared, before trimming to ``pairs``.
+    excess_het
+        Samples whose pairs were not judged because of excess
+        heterozygosity and relatedness to most of their group, the signature
+        of contamination (:data:`EXCESS_HET_RATIO`): ``sample``,
+        ``het_ratio`` (het share over the group median), ``median_rel``
+        (median relatedness to the rest of the group) and ``group``.
     notes
         Non-fatal problems, for example a sex check that found no X sites.
     """
@@ -202,6 +223,7 @@ class PedigreeCheck:
     pairs: tuple[dict, ...] = ()
     sex: tuple[dict, ...] = ()
     n_pairs: int = 0
+    excess_het: tuple[dict, ...] = ()
     notes: tuple[str, ...] = ()
 
     @classmethod
@@ -215,7 +237,7 @@ class PedigreeCheck:
 
     @property
     def sex_errors(self) -> set[str]:
-        """Samples whose pedigree sex disagrees with the sex peddy infers."""
+        """Samples whose pedigree sex disagrees with the sex their X genotypes give."""
         return {r["sample"] for r in self.sex if r["contradicts"]}
 
     def to_dict(self) -> dict:
@@ -227,17 +249,9 @@ class PedigreeCheck:
             "n_sex_errors": len(self.sex_errors),
             "pairs": list(self.pairs),
             "sex": list(self.sex),
+            "excess_het": list(self.excess_het),
             "notes": list(self.notes),
         }
-
-
-def _records(frame) -> list[dict]:
-    """Rows of a pandas DataFrame (what peddy returns) or a list of dicts."""
-    if frame is None:
-        return []
-    if hasattr(frame, "to_dict"):
-        return frame.to_dict("records")
-    return list(frame)
 
 
 def relationship(rel: float, ibs0: int, n: int) -> str:
@@ -258,8 +272,8 @@ def relationship(rel: float, ibs0: int, n: int) -> str:
 def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
     """Decide which sample pairs contradict the pedigree.
 
-    A pair contradicts the pedigree when peddy saw at least
-    :data:`MIN_PEDDY_SITES` sites for it and any of these holds:
+    A pair contradicts the pedigree when it was compared at at least
+    :data:`MIN_RELATEDNESS_SITES` sites and any of these holds:
 
     * ``parent_error``: the pedigree calls them parent and child but IBS0 is
       too high, or IBS0 says parent and child and the pedigree does not;
@@ -270,11 +284,12 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
     Parameters
     ----------
     rows
-        peddy ``ped_check`` rows: ``sample_a``, ``sample_b``, ``rel``,
-        ``ibs0``, ``ibs2``, ``n``, ``pedigree_relatedness``,
-        ``pedigree_parents``, ``predicted_parents``, ``parent_error``,
-        ``sample_duplication_error``, and optionally ``rel_difference``
-        (pedigree minus observed relatedness).
+        Pair rows (:func:`relatedness_check` builds them): ``sample_a``,
+        ``sample_b``, ``rel``, ``ibs0``, ``ibs2``, ``n``,
+        ``pedigree_relatedness``, ``pedigree_parents``, and optionally
+        ``sample_duplication_error`` and ``rel_difference`` (pedigree minus
+        observed relatedness), and ``excess_het`` (``True`` when either
+        sample has excess heterozygosity; the pair is then not judged).
 
     pedigree_supplied
         ``False`` when vcq built an all-unrelated PED because none was given;
@@ -295,7 +310,8 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
         diff = float(row.get("rel_difference", expected - rel))
         n = int(row.get("n", 0))
         pedigree_parents = bool(row.get("pedigree_parents", False))
-        informative = n >= MIN_PEDDY_SITES
+        excess_het = bool(row.get("excess_het", False))
+        informative = n >= MIN_RELATEDNESS_SITES and not excess_het
         ibs0 = int(row.get("ibs0", 0))
         kind = relationship(rel, ibs0, n)
         duplicate = kind == "duplicate" or bool(row.get("sample_duplication_error", False))
@@ -332,42 +348,48 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
                 "relationship": kind if informative else "not judged",
                 "informative": informative,
                 "contradicts": bool(reasons),
-                "reason": "; ".join(reasons),
+                "reason": "; ".join(reasons) or ("not judged: excess heterozygosity" if excess_het else ""),
             }
         )
     return out
 
 
-def judge_sex(rows: list[dict]) -> list[dict]:
-    """Decide which samples' pedigree sex contradicts the genotypes.
+def sex_check(samples, ped_sex: np.ndarray, x_het: np.ndarray, x_homalt: np.ndarray) -> list[dict]:
+    """Compare each sample's pedigree sex with the sex its X genotypes give.
 
-    A contradiction needs both a known pedigree sex and a confident peddy
-    prediction. peddy flags every sample of unknown pedigree sex as an error,
-    which is not a contradiction.
+    Males are hemizygous on non-PAR X, so almost all their X genotypes are
+    homozygous. A sample is called male when hets are below
+    :data:`MALE_X_HET` of its X genotypes, female otherwise, and unknown
+    with fewer than :data:`MIN_X_GENOTYPES`. A contradiction needs both a
+    known pedigree sex and a called sex.
 
     Parameters
     ----------
-    rows
-        peddy ``sex_check`` rows: ``sample_id``, ``ped_sex``,
-        ``predicted_sex``, ``het_ratio`` (X het / hom, unitless).
+    samples
+        Sample names, shape ``(n,)``.
+    ped_sex
+        Pedigree sex codes (``MALE``, ``FEMALE``, ``UNKNOWN_SEX``), shape ``(n,)``.
+    x_het, x_homalt
+        Het and hom-alt genotypes on non-PAR X per sample, shape ``(n,)``
+        (``Counters.x_het``, ``Counters.x_homalt``).
 
     Returns
     -------
     list of dict
-        ``sample``, ``ped_sex``, ``predicted_sex``, ``het_ratio``, and
-        ``contradicts``.
+        ``sample``, ``ped_sex``, ``predicted_sex``, ``het_ratio`` (X het
+        over hom-alt genotypes, as peddy reported it; ``None`` without
+        hom-alt calls), and ``contradicts``.
     """
+    called = infer_sex(np.asarray(x_het), np.asarray(x_homalt), np.zeros(len(samples), dtype=np.int8))
     out = []
-    for row in rows:
-        ped = _SEX_CODES.get(str(row.get("ped_sex", "")).lower(), UNKNOWN_SEX)
-        predicted = _SEX_CODES.get(str(row.get("predicted_sex", "")).lower(), UNKNOWN_SEX)
-        ratio = float(row.get("het_ratio", float("nan")))
+    for name, ped, predicted, het, hom in zip(samples, np.asarray(ped_sex).tolist(), called.tolist(),
+                                              np.asarray(x_het).tolist(), np.asarray(x_homalt).tolist()):
         out.append(
             {
-                "sample": str(row["sample_id"]),
-                "ped_sex": _SEX_NAMES[ped],
+                "sample": str(name),
+                "ped_sex": _SEX_NAMES.get(ped, "unknown"),
                 "predicted_sex": _SEX_NAMES[predicted],
-                "het_ratio": round(ratio, 4) if np.isfinite(ratio) else None,
+                "het_ratio": round(het / hom, 4) if hom else None,
                 "contradicts": ped != UNKNOWN_SEX and predicted != UNKNOWN_SEX and ped != predicted,
             }
         )
@@ -378,111 +400,169 @@ def _keep_pair(pair: dict) -> bool:
     return pair["contradicts"] or pair["pedigree_parents"] or pair["pedigree_relatedness"] > 0
 
 
-def _quietly(func, *args, **kwargs):
-    """Call peddy with cyvcf2's empty-region warning silenced, in its workers too.
-
-    peddy queries every site on its list, so each contig the VCF declares but
-    does not contain prints one warning per site. Its worker processes start
-    fresh, so the filter goes through ``PYTHONWARNINGS`` as well.
-    """
-    key, rule = "PYTHONWARNINGS", "ignore:no intervals found"
-    before = os.environ.get(key)
-    os.environ[key] = f"{before},{rule}" if before else rule
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="no intervals found")
-            return func(*args, **kwargs)
-    finally:
-        if before is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = before
-
-
-def peddy_check(
-    vcf_path: str,
-    ped_path: str | None,
-    genome: GenomeConfig,
-    samples: list[str] | None = None,
-    has_depth: bool = True,
-) -> PedigreeCheck:
-    """Check relatedness (and a supplied pedigree) against the genotypes with peddy.
-
-    Runs peddy's relatedness check (``Ped.ped_check``) and sex check on the
-    VCF and judges each pair and sample with :func:`judge_pairs` and
-    :func:`judge_sex`. peddy reads the VCF itself through cyvcf2; vcq code
-    does not (docs/decisions/0007-peddy-reads-the-vcf.md).
-
-    Without a PED (``ped_path`` is ``None``) every sample is treated as
-    unrelated, so any related pair or duplicate peddy finds is reported as an
-    unexpected relationship (docs/decisions/0011). Nothing is excluded for
-    it: no trios are listed, and founders stay founders.
-
-    Never raises. Returns a skipped check when peddy is not installed, when
-    the build has no peddy site list (the simulated build, non-human data),
-    when too few of peddy's sites are in the VCF, or when peddy fails.
+def het_ratio(genotypes: np.ndarray, group: np.ndarray | None = None) -> np.ndarray:
+    """Each sample's het share over the median het share of its group.
 
     Parameters
     ----------
-    vcf_path, ped_path
-        The VCF and the six-column PED file, or ``None`` for no pedigree.
-    genome
-        The build; selects peddy's site list and the X PAR for the sex check.
-    samples
-        Sample names, needed only when ``ped_path`` is ``None``.
-    has_depth
-        Whether the VCF has FORMAT/DP. peddy drops genotypes below a depth
-        of 5; without DP every depth reads as missing, so the filter is off.
+    genotypes
+        Alt-allele counts at the reference sites, shape ``(n, n_sites)``;
+        any value outside 0-2 is missing.
+    group
+        Comparison group per sample, shape ``(n,)``
+        (:func:`vcq.scan.ancestry.groups`). Group 0 is compared with the
+        whole cohort, every other group with its own members, because
+        heterozygosity at the reference sites differs by ancestry. ``None``
+        puts everyone in group 0.
+
+    Returns
+    -------
+    numpy.ndarray
+        Float ratio per sample, shape ``(n,)``; ``nan`` for a sample with
+        no called site or a group whose median is zero.
     """
-    if genome.name not in PEDDY_SITES:
-        return PedigreeCheck.skipped(f"peddy's site lists cover human GRCh37/GRCh38 only, not build {genome.name!r}")
-    try:
-        import peddy
-    except ImportError:
-        return PedigreeCheck.skipped("peddy is not installed (pip install peddy)")
+    g = np.asarray(genotypes)
+    called = ((g >= 0) & (g <= 2)).sum(axis=1)
+    share = np.divide((g == 1).sum(axis=1), called, out=np.full(len(g), np.nan), where=called > 0)
+    group = np.zeros(len(g), dtype=np.int64) if group is None else np.asarray(group)
+    median = np.full(len(g), np.nanmedian(share) if np.isfinite(share).any() else np.nan)
+    for k in np.unique(group):
+        if k != 0:
+            members = group == k
+            median[members] = np.nanmedian(share[members])
+    return np.divide(share, median, out=np.full(len(g), np.nan), where=median > 0)
 
-    sites = os.path.join(os.path.dirname(peddy.__file__), PEDDY_SITES[genome.name])
-    supplied = ped_path is not None
-    min_depth = 5 if has_depth else 0
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            if not supplied:
-                ped_path = os.path.join(tmp, "unrelated.ped")
-                with open(ped_path, "w") as fh:
-                    fh.writelines(f"{s}\t{s}\t0\t0\t0\t-9\n" for s in samples or [])
-            ped = peddy.Ped(ped_path)
-            rows = _records(_quietly(ped.ped_check, vcf_path, sites=sites, min_depth=min_depth))
-        pairs = judge_pairs(rows, pedigree_supplied=supplied)
-    except Exception as err:  # peddy has many failure modes on real input; none may stop a run
-        return PedigreeCheck.skipped(f"peddy relatedness failed: {type(err).__name__}: {err}")
-    if not any(p["informative"] for p in pairs):
+
+def median_relatedness(rel: np.ndarray, group: np.ndarray | None = None) -> np.ndarray:
+    """Each sample's median relatedness to the other members of its group.
+
+    Parameters
+    ----------
+    rel
+        Pairwise relatedness, shape ``(n, n)``; ``nan`` where undefined.
+    group
+        Comparison group per sample, shape ``(n,)``, as in :func:`het_ratio`;
+        group 0 is compared with every other sample.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``(n,)``; ``nan`` for a sample with no defined pair.
+    """
+    n = len(rel)
+    group = np.zeros(n, dtype=np.int64) if group is None else np.asarray(group)
+    r = np.array(rel, dtype=float)
+    np.fill_diagonal(r, np.nan)
+    out = np.full(n, np.nan)
+    for i in range(n):
+        row = r[i] if group[i] == 0 else r[i, group == group[i]]
+        if np.isfinite(row).any():
+            out[i] = np.nanmedian(row)
+    return out
+
+
+def relatedness_check(
+    samples,
+    genotypes: np.ndarray,
+    ped_path: str | None = None,
+    group: np.ndarray | None = None,
+    group_names: list[str] | None = None,
+) -> PedigreeCheck:
+    """Relatedness of every pair, judged against the pedigree (or against none).
+
+    KING-robust relatedness and IBS counts (:mod:`vcq.scan.kinship`) at the
+    reference sites, judged with :func:`judge_pairs`. Without a PED
+    (``ped_path`` is ``None``) every sample is taken as unrelated, so any
+    related pair or duplicate is reported as an unexpected relationship
+    (docs/decisions/0011); nothing is excluded for it.
+
+    Only pairs that can matter are judged: those the pedigree relates and
+    those with relatedness above :data:`REL_TOLERANCE`. Every other pair is
+    consistent with the pedigree by construction and is counted in
+    ``n_pairs`` only. The sex check runs after the scan (:func:`sex_check`).
+
+    Pairs with a sample that looks contaminated (excess heterozygosity and
+    elevated relatedness to most of its group; :data:`EXCESS_HET_RATIO`) are
+    not judged: they neither contradict the pedigree nor count as relatives
+    (docs/decisions/0014). Those samples are listed in ``excess_het``.
+
+    Parameters
+    ----------
+    samples
+        Sample names in VCF order, shape ``(n,)``.
+    genotypes
+        Alt-allele counts at the reference sites, shape ``(n, n_sites)``;
+        3 (or any value outside 0-2) is missing.
+    ped_path
+        Six-column PED file, or ``None``.
+    group, group_names
+        Ancestry comparison group per sample, shape ``(n,)``, and the group
+        names (:func:`vcq.scan.ancestry.groups`). ``None`` compares every
+        sample with the whole cohort.
+
+    Returns
+    -------
+    PedigreeCheck
+        Skipped when no pair was compared at :data:`MIN_RELATEDNESS_SITES`
+        sites.
+    """
+    from vcq.scan.kinship import pair_counts, pedigree_relations
+
+    n = len(samples)
+    if n < 2:
+        return PedigreeCheck.skipped("fewer than two samples")
+    counts = pair_counts(genotypes)
+    upper = np.triu(np.ones((n, n), dtype=bool), k=1)
+    if not (counts.n[upper] >= MIN_RELATEDNESS_SITES).any():
         return PedigreeCheck.skipped(
-            f"too few of peddy's sites in the VCF to judge relatedness (need {MIN_PEDDY_SITES} per pair)"
+            f"too few reference sites in the VCF to judge relatedness (need {MIN_RELATEDNESS_SITES} per pair)"
         )
-
-    notes: list[str] = []
-    # peddy retries with a "chr" prefix only for unprefixed names, so pass X bare.
-    x = genome.x_chrom.removeprefix("chr")
-    pars = tuple(f"{x}:{start}-{end}" for start, end in genome.par)
-    try:
-        sex = judge_sex(_records(_quietly(ped.sex_check, vcf_path, pars=pars))) if supplied else []
-    except Exception as err:
-        sex = []
-        notes.append(f"peddy sex check failed: {type(err).__name__}: {err}")
-    if supplied and not sex and not notes:
-        notes.append("peddy sex check found no X-chromosome sites")
+    expected, parent_pairs = pedigree_relations(ped_path, samples) if ped_path else ({}, set())
+    rel = counts.relatedness
+    ratio = het_ratio(genotypes, group)
+    typical = median_relatedness(rel, group)
+    flagged = (np.nan_to_num(ratio, nan=0.0) > EXCESS_HET_RATIO) & (
+        np.nan_to_num(typical, nan=0.0) > EXCESS_MEDIAN_REL
+    )
+    names = group_names or ["cohort"]
+    group_of = np.zeros(n, dtype=np.int64) if group is None else np.asarray(group)
+    candidates = upper & (np.nan_to_num(rel, nan=0.0) > REL_TOLERANCE)
+    for i, j in set(expected) | parent_pairs:
+        candidates[i, j] = True
+    rows = [
+        {
+            "sample_a": samples[i],
+            "sample_b": samples[j],
+            "rel": float(np.nan_to_num(rel[i, j])),
+            "ibs0": int(counts.ibs0[i, j]),
+            "ibs2": int(counts.ibs2[i, j]),
+            "n": int(counts.n[i, j]),
+            "pedigree_relatedness": expected.get((i, j), 0.0),
+            "pedigree_parents": (i, j) in parent_pairs,
+            "excess_het": bool(flagged[i] or flagged[j]),
+        }
+        for i, j in zip(*np.nonzero(candidates))
+    ]
+    pairs = judge_pairs(rows, pedigree_supplied=ped_path is not None)
     return PedigreeCheck(
         status="ok",
         pairs=tuple(p for p in pairs if _keep_pair(p)),
-        sex=tuple(sex),
-        n_pairs=len(pairs),
-        notes=tuple(notes),
+        n_pairs=n * (n - 1) // 2,
+        excess_het=tuple(
+            {
+                "sample": str(samples[i]),
+                "het_ratio": round(float(ratio[i]), 3),
+                "median_rel": round(float(typical[i]), 3),
+                "group": names[group_of[i]],
+            }
+            for i in np.flatnonzero(flagged)
+        ),
     )
 
 
 #: Relationships that keep a pair out of the carrier spectrum together
 #: (docs/decisions/0012). Third-degree and more distant relatives are not
-#: resolved at peddy's sites.
+#: resolved at the ~24,000 reference sites.
 CLOSE_RELATIONSHIPS = ("duplicate", "parent-child", "siblings", "second-degree")
 
 
@@ -645,7 +725,7 @@ def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:
     A trio is excluded when the child's relationship to either parent
     contradicts the pedigree, because transmission assumes the listed
     parents are the biological ones. A sample whose pedigree sex contradicts
-    peddy has its sex reset to unknown, so vcq re-infers it from X
+    its X genotypes has its sex reset to unknown, so vcq re-infers it from X
     heterozygosity instead of trusting the PED. The founder mask is left as
     is: a wrongly listed child stays a non-founder, which only removes it
     from the frequency classes.
@@ -673,9 +753,20 @@ def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:
             )
         else:
             keep.append((child, father, mother))
-    errors = check.sex_errors
-    reset = [s for s in names if s in errors]
-    sex = ped.sex.copy()
-    sex[[s in errors for s in names]] = UNKNOWN_SEX
-    cleaned = replace(ped, trios=np.array(keep, dtype=np.int64).reshape(-1, 3), sex=sex)
+    cleaned, reset = reset_contradicted_sex(replace(ped, trios=np.array(keep, dtype=np.int64).reshape(-1, 3)), check)
     return cleaned, {"excluded_trios": excluded, "sex_reset": reset}
+
+
+def reset_contradicted_sex(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, list[str]]:
+    """Reset to unknown the sex of samples whose pedigree sex the X genotypes contradict.
+
+    The sex check needs the scan's X counts, so the run calls this after the
+    scan (``check.sex`` is empty before it). Returns the pedigree and the
+    names reset.
+    """
+    errors = check.sex_errors
+    if not errors:
+        return ped, []
+    sex = ped.sex.copy()
+    sex[[s in errors for s in ped.samples]] = UNKNOWN_SEX
+    return replace(ped, sex=sex), [s for s in ped.samples if s in errors]

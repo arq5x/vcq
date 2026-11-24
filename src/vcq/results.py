@@ -23,7 +23,9 @@ from vcq.scoring import Score
 #: bundle its ancestry weights and strata), ``meta.n_spectrum``, and per-sample
 #: expectation fields (``expectation_group``, ``het_per_mb``,
 #: ``expected_het_per_mb``, ``het_residual_z`` and the hom-alt equivalents).
-SCHEMA_VERSION = 3
+#: 4: ``pedigree_check.excess_het``, the samples whose pairs were not judged
+#: for relatedness (docs/decisions/0014).
+SCHEMA_VERSION = 4
 
 
 @dataclass
@@ -51,7 +53,7 @@ class RunResult:
     truth
         Known true rates, only for simulated data.
     pedigree_check
-        peddy's validation of the pedigree (``PedigreeCheck.to_dict()``)
+        Relatedness and the validation of the pedigree (``PedigreeCheck.to_dict()``)
         plus the trios excluded and sexes reset because of it; ``status`` is
         ``"skipped"`` with a ``reason`` when the check could not run.
         ``None`` only for results built outside :func:`vcq.run`.
@@ -173,7 +175,7 @@ class RunResult:
             if check["status"] == "ok":
                 lines.append(f"  pedigree     {check['n_contradicted_pairs']} pairs contradict it, "
                              f"{len(check['excluded_trios'])} trios excluded, "
-                             f"{check['n_sex_errors']} sex mismatches (peddy)")
+                             f"{check['n_sex_errors']} sex mismatches")
             else:
                 lines.append(f"  pedigree     not checked: {check['reason']}")
         elif check:
@@ -182,9 +184,13 @@ class RunResult:
                 kin = check["n_contradicted_pairs"] - dups
                 lines.append(f"  relatedness  {kin} unexpected related pair{'' if kin == 1 else 's'}"
                              + (f", {dups} duplicate sample pair{'' if dups == 1 else 's'}" if dups else "")
-                             + " (peddy)")
+                             + " (KING)")
             else:
                 lines.append(f"  relatedness  not checked: {check['reason']}")
+        if check and check.get("excess_het"):
+            k = len(check["excess_het"])
+            lines.append(f"               {k} sample{'' if k == 1 else 's'} with excess heterozygosity "
+                         "(possible contamination) not judged for relatedness")
         anc = self.ancestry
         if anc:
             if anc.get("status") == "ok":

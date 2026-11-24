@@ -394,7 +394,7 @@ def simulate_reference_cohort(out_dir: str, n_per_population: int = 24, seed: in
 
     Founders are drawn from peddy's 1000 Genomes reference panel at its
     ~24,000 GRCh37 sites, ``n_per_population`` from each super-population,
-    so the ancestry projection and peddy's relatedness check run for real.
+    so the ancestry projection and the relatedness check run for real.
     Because those people are in the ancestry model's training panel, the
     cohort checks wiring and display, not ancestry accuracy.
 

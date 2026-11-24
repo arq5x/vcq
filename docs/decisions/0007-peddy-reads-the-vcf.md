@@ -1,6 +1,6 @@
 # 0007: peddy reads the VCF itself
 
-Date: 2026-11-23. Status: accepted. Bends 0001 (single reader).
+Date: 2026-11-23. Status: superseded by 0014; rule 1 (single reader) holds again.
 
 ## Decision
 

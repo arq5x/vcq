@@ -9,7 +9,7 @@ tested, and documented in this repository.
 | --- | --- |
 | 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`, `vcq.compare`), result dataclasses, JSON schema v1, CI workflow |
 | 1. Scan and counters | Single reader, additive counters, per-contig parallel scan, pedigree parsing, sex inference |
-| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by peddy or listed in the pedigree) |
+| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by the relatedness check or listed in the pedigree) |
 | 3. Minimal report | Self-contained HTML with eleven tabs (including Ancestry, Relatedness, Spectrum, Sharing), linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
@@ -20,14 +20,19 @@ tested, and documented in this repository.
 1. **Run on real data.** One pedigree callset (CEPH 1463) in each DeepVariant
    mode. Fix what breaks: multi-allelic handling (split or model them),
    indels as their own stratum, sites without AD, contigs to exclude.
-2. **peddy integration.** Implemented: `scan/sketch.py:peddy_check` runs
-   peddy's relatedness and sex checks on GRCh37/GRCh38, trios whose
+2. **Relatedness and pedigree check.** Implemented:
+   `scan/sketch.py:relatedness_check` computes KING-robust relatedness at
+   the reference sites on GRCh37/GRCh38 (vcq's own, no longer peddy's;
+   docs/decisions/0014), the sex check uses the scan's X counts, trios whose
    child-parent relatedness contradicts the pedigree are excluded before the
    scan, and the checks are recorded in `RunResult.pedigree_check` (JSON
-   schema 2). See docs/decisions/0007-peddy-reads-the-vcf.md. Relatedness
+   schema 2). Relatedness
    now also runs without a pedigree, and ancestry is projected on every
-   human run (docs/decisions/0011). Still to do:
-   run on real data (tested only with peddy's output mocked), show the check
+   human run (docs/decisions/0011), and
+   samples that look contaminated are no longer judged (on one real
+   2,924-sample cohort six of them had made 16,075 false "relative" pairs;
+   0014). Still to do: validate against peddy or PLINK 2 on a cohort with
+   known relationships; show the check
    in the report. Close relatives among founders now leave the carrier
    spectrum (and so the spectrum fit and `rarefaction`) but stay in the
    frequency classes (docs/decisions/0012).
@@ -45,7 +50,7 @@ tested, and documented in this repository.
    constraint estimators.
 5. **A sensitivity estimator that needs no extra input,** so a VCF-only run
    can produce a score. `sharing` now gives one whenever the cohort holds
-   close relatives that peddy finds, with no pedigree; a cohort of
+   close relatives that the relatedness check finds, with no pedigree; a cohort of
    unrelated people still needs a bundle, controls, or trios.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD
    discordance, private variants versus IBD coverage).
@@ -96,7 +101,7 @@ tested, and documented in this repository.
   (decision 0013). A per-window miss rate could let it back in.
 - No sensitivity estimator runs on a bare VCF, so no score is produced
   without a pedigree, controls, or a bundle.
-- Without a pedigree every sample is a founder. peddy's relatives are
+- Without a pedigree every sample is a founder. Detected relatives are
   pruned from the carrier spectrum only; they stay in the singleton classes
   that `titv`, `allele_fraction` and `transmission` use. Third-degree and
   more distant relatives are not detected.

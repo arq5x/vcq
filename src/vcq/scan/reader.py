@@ -209,10 +209,10 @@ def has_format(path: str, field: str) -> bool:
         vcf.close()
 
 
-def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
+def genotypes_at(path: str, sites: list[str], min_depth: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """Genotypes of every sample at a list of biallelic sites.
 
-    Built for reference-panel projection (ancestry): peddy's site lists are
+    Built for relatedness and reference-panel projection (ancestry): peddy's site lists are
     ~24,000 ``chrom:pos:ref:alt`` strings with unprefixed contig names, so a
     site matches a record on ``chrom`` or ``chr`` + ``chrom`` with the same
     position and alleles.
@@ -224,6 +224,9 @@ def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
         the file is read once and filtered.
     sites
         ``"chrom:pos:ref:alt"`` strings.
+    min_depth
+        Genotypes with FORMAT/DP below this are read as missing (as peddy
+        reads them). A missing DP, or a file without DP, keeps the genotype.
 
     Returns
     -------
@@ -234,6 +237,7 @@ def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
         them: 0 hom-ref, 1 het, 2 hom-alt, 3 missing.
     """
     vcf = VCF(path, gts012=True)
+    use_depth = min_depth > 0 and has_format(path, "DP")
     try:
         declared = set(vcf.seqnames)
     except (AttributeError, ValueError):
@@ -250,7 +254,11 @@ def genotypes_at(path: str, sites: list[str]) -> tuple[np.ndarray, np.ndarray]:
         if len(v.ALT) == 1:
             i = wanted.get((v.CHROM, v.POS, v.REF, v.ALT[0]))
             if i is not None and i not in columns:
-                columns[i] = v.gt_types.astype(np.int8)
+                gt = v.gt_types.astype(np.int8)
+                if use_depth:
+                    depth = v.gt_depths
+                    gt[(depth >= 0) & (depth < min_depth)] = 3
+                columns[i] = gt
 
     try:
         if has_index(path):

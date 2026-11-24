@@ -16,3 +16,8 @@ dist/
 /*.vcf.gz
 /*.vcf.gz.tbi
 /*.vcf.gz.csi
+
+# local run inputs and outputs
+/*.bcf
+/*.bcf.csi
+/*.html/

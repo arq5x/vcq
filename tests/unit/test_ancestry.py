@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
-import types
 
 import numpy as np
 import pysam
@@ -12,10 +10,9 @@ import pytest
 
 import vcq
 from vcq import api
-from vcq.config import BUILDS
 from vcq.scan import ancestry as anc
 from vcq.scan import reader
-from vcq.scan.sketch import Pedigree, apply_check, peddy_check
+from vcq.scan.sketch import PedigreeCheck
 
 
 @pytest.fixture(scope="module")
@@ -99,7 +96,8 @@ def test_run_reports_ancestry_groups_in_samples_and_chromosomes(tiny, monkeypatc
         pcs=np.zeros((len(names), 4)),
         n_sites=20000,
     )
-    monkeypatch.setattr(api, "_ancestry", lambda *a, **k: fake)
+    skipped = PedigreeCheck.skipped("not under test")
+    monkeypatch.setattr(api, "_relatedness_and_ancestry", lambda *a, **k: (skipped, fake))
     r = vcq.run(path, build="sim", window=200_000)
     assert r.ancestry["status"] == "ok" and r.ancestry["counts"] == {
         "AFR": labels.count("AFR"),
@@ -133,51 +131,8 @@ def _pair(a, b, rel, duplicate=False):
         "n": 20000,
         "pedigree_relatedness": 0.0,
         "pedigree_parents": False,
-        "predicted_parents": False,
-        "parent_error": False,
         "sample_duplication_error": duplicate,
     }
-
-
-class _Frame:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def to_dict(self, orient):
-        return self.rows
-
-
-def test_relatedness_without_a_pedigree_reports_but_excludes_nothing(monkeypatch):
-    calls = {}
-
-    class Ped:
-        def __init__(self, path):
-            with open(path) as fh:
-                calls["ped"] = fh.read().splitlines()
-
-        def ped_check(self, vcf, sites, min_depth=5):
-            calls["min_depth"] = min_depth
-            return _Frame([_pair("a", "b", 0.51), _pair("a", "c", 0.98, duplicate=True), _pair("b", "c", 0.01)])
-
-        def sex_check(self, vcf, pars):
-            raise AssertionError("no pedigree, so no sex check")
-
-    module = types.ModuleType("peddy")
-    module.__file__ = "/site-packages/peddy/__init__.py"
-    module.Ped = Ped
-    monkeypatch.setitem(sys.modules, "peddy", module)
-
-    check = peddy_check("x.vcf.gz", None, BUILDS["GRCh38"], samples=["a", "b", "c"], has_depth=False)
-    assert calls["ped"] == ["a\ta\t0\t0\t0\t-9", "b\tb\t0\t0\t0\t-9", "c\tc\t0\t0\t0\t-9"]
-    assert calls["min_depth"] == 0  # no FORMAT/DP: every depth reads as missing
-    assert check.status == "ok" and len(check.contradicted_pairs) == 2
-    reasons = sorted(check.contradicted_pairs.values())
-    assert reasons[0].startswith("duplicate samples") and "unexpected parent-child (relatedness 0.51)" in reasons[1]
-
-    ped = Pedigree.unrelated(["a", "b", "c"])
-    cleaned, record = apply_check(ped, check)
-    assert record == {"excluded_trios": [], "sex_reset": []}
-    assert cleaned.founders.all()
 
 
 def test_genotypes_at_matches_sites_with_or_without_chr_prefix(tmp_path):
@@ -221,10 +176,10 @@ def test_pedigree_relatives_who_are_unrelated_are_still_contradictions():
 
 
 def test_a_single_chromosome_is_too_few_sites_to_judge_relatedness():
-    from vcq.scan.sketch import MIN_PEDDY_SITES, judge_pairs
+    from vcq.scan.sketch import MIN_RELATEDNESS_SITES, judge_pairs
 
     [row] = judge_pairs([{**_pair("a", "b", 0.45), "n": 577}], pedigree_supplied=False)
-    assert MIN_PEDDY_SITES > 577 and not row["informative"] and not row["contradicts"]
+    assert MIN_RELATEDNESS_SITES > 577 and not row["informative"] and not row["contradicts"]
 
 
 def test_siblings_are_not_called_parent_child():

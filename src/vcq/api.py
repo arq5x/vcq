@@ -36,13 +36,16 @@ from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.plan import block_mb, plan_windows, scanned_mb
 from vcq.scan.sketch import (
     MALE,
+    MIN_RELATEDNESS_DEPTH,
     Pedigree,
     PedigreeCheck,
     apply_check,
     families,
     infer_sex,
-    peddy_check,
+    relatedness_check,
     relative_pairs,
+    reset_contradicted_sex,
+    sex_check,
     spectrum_set,
 )
 from vcq.scoring import SCORE_VERSION, score
@@ -81,8 +84,8 @@ def run(
         Genome build name; one of :data:`vcq.config.BUILDS`.
     pedigree
         Optional PED file. Enables the transmission estimator. On human
-        builds, and when peddy is installed, the pedigree is checked against
-        the genotypes and contradicted trios are excluded
+        builds, with the 1000 Genomes reference panel installed, the pedigree
+        is checked against the genotypes and contradicted trios are excluded
         (``RunResult.pedigree_check``).
     controls
         Optional TSV of positive-control variants. Enables direct recall.
@@ -116,8 +119,9 @@ def run(
         the window plan, every per-Mb denominator, and the tables then cover
         only these contigs. ``None`` uses every contig the VCF declares.
     peddy
-        Check a supplied pedigree with peddy (the default). ``False`` skips
-        the check and records it as skipped, "disabled by user".
+        Check relatedness and ancestry (the default; the name predates
+        vcq's own relatedness check, docs/decisions/0014). ``False`` skips
+        both and records them as skipped, "disabled by user".
     input_type
         ``"auto"`` (detect), ``"joint"``, or ``"merged"`` (single-sample
         calls merged, for example with ``bcftools merge``). Merged input
@@ -176,17 +180,14 @@ def _run(
     # never reach the transmission counters.
     # Relatedness runs with or without a pedigree: without one, any related
     # pair is reported as unexpected (docs/decisions/0011).
+    # Relatedness and ancestry share one read of the reference sites.
     if not config.check_pedigree:
         check = PedigreeCheck.skipped("disabled by user")
+        ancestry = anc.AncestryResult.skipped("disabled by user")
     else:
-        check = peddy_check(vcf, pedigree, config.genome, samples=samples,
-                            has_depth=reader.has_format(vcf, "DP"))
+        check, ancestry = _relatedness_and_ancestry(vcf, samples, pedigree, config.genome, chroms)
     n_trios_listed = int(len(ped.trios))
     ped, applied = apply_check(ped, check)
-    if config.check_pedigree:
-        ancestry = _ancestry(vcf, samples, config.genome, chroms)
-    else:
-        ancestry = anc.AncestryResult.skipped("disabled by user")
     # Close relatives leave the carrier spectrum before the scan fills it.
     ped, spectrum = _spectrum(ped, check, ancestry)
     ped, relatives = _relatives(ped, check)
@@ -242,6 +243,10 @@ def _run(
 
     for message in check_build(result.contigs, config.genome):
         warnings.warn(f"vcq: {message}", stacklevel=2)
+    if check.status == "ok" and pedigree:
+        # The sex check needs the scan's X counts, so it runs after the scan.
+        check = _with_sex_check(check, ped, counters)
+        ped, applied["sex_reset"] = reset_contradicted_sex(ped, check)
     ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
     context = {"spectrum_stratum": stratum, "pairs": tuple(check.pairs), "n_pruned": len(spectrum["pruned"]),
                "relatives": relatives}
@@ -556,29 +561,49 @@ def _grouped_z(values: np.ndarray, group: np.ndarray) -> np.ndarray:
     return z
 
 
-def _ancestry(vcf: str, samples: list[str], genome: GenomeConfig, chroms: list[str] | None) -> anc.AncestryResult:
-    """Project the samples onto the 1000 Genomes panel; skipped with a reason when it cannot."""
+def _relatedness_and_ancestry(
+    vcf: str, samples: list[str], ped_path: str | None, genome: GenomeConfig, chroms: list[str] | None
+) -> tuple[PedigreeCheck, anc.AncestryResult]:
+    """Relatedness and ancestry from one read of the reference sites; each skipped with a reason when it cannot run.
+
+    Genotypes below a depth of :data:`MIN_RELATEDNESS_DEPTH` are read as
+    missing for both (docs/decisions/0014-own-relatedness.md).
+    """
     reference = anc.load_reference(genome.name)
     if reference is None:
         if genome.name not in anc.SITE_LISTS:
-            return anc.AncestryResult.skipped(
-                f"the ancestry reference covers human GRCh37/GRCh38 only, not build {genome.name!r}"
-            )
-        return anc.AncestryResult.skipped("peddy's reference panel is not installed")
+            reason = f"the reference sites cover human GRCh37/GRCh38 only, not build {genome.name!r}"
+        else:
+            reason = "the 1000 Genomes reference panel (shipped with peddy) is not installed"
+        return PedigreeCheck.skipped(reason), anc.AncestryResult.skipped(reason)
     keep = np.ones(len(reference.sites), dtype=bool)
     if chroms is not None:
         wanted = {c.removeprefix("chr") for c in chroms}
         keep = np.array([site.split(":", 1)[0] in wanted for site in reference.sites])
     found = np.zeros(len(reference.sites), dtype=bool)
     if keep.sum() < anc.MIN_SITES:  # not worth reading: too few sites can be present
-        return anc.AncestryResult.skipped(
-            f"only {int(keep.sum())} of the {len(reference.sites)} ancestry reference sites lie on "
-            f"{', '.join(chroms or [])} (need {anc.MIN_SITES}); ancestry needs genome-wide data"
+        reason = (
+            f"only {int(keep.sum())} of the {len(reference.sites)} reference sites lie on "
+            f"{', '.join(chroms or [])} (need {anc.MIN_SITES}); relatedness and ancestry need genome-wide data"
         )
+        return PedigreeCheck.skipped(reason), anc.AncestryResult.skipped(reason)
     subset = [site for site, k in zip(reference.sites, keep) if k]
-    found_subset, genotypes = reader.genotypes_at(vcf, subset)
+    found_subset, genotypes = reader.genotypes_at(vcf, subset, min_depth=MIN_RELATEDNESS_DEPTH)
     found[np.flatnonzero(keep)[found_subset]] = True
-    return anc.project(samples, genotypes, found, reference)
+    ancestry = anc.project(samples, genotypes, found, reference)
+    # Heterozygosity at the reference sites differs by ancestry, so excess
+    # heterozygosity is judged within ancestry groups.
+    group, group_names = anc.groups(ancestry, len(samples), _MIN_OUTLIER_SAMPLES)
+    return relatedness_check(samples, genotypes, ped_path, group, group_names), ancestry
+
+
+def _with_sex_check(check: PedigreeCheck, ped: Pedigree, counters: Counters) -> PedigreeCheck:
+    """``check`` with its sex-check rows, from the scan's non-PAR X genotypes."""
+    rows = sex_check(ped.samples, ped.sex, counters.x_het, counters.x_homalt)
+    notes = check.notes
+    if all(r["predicted_sex"] == "unknown" for r in rows):
+        notes = (*notes, "sex check found too few non-PAR X genotypes to call sex")
+    return replace(check, sex=tuple(rows), notes=notes)
 
 
 def _spectrum(ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult) -> tuple[Pedigree, dict]:

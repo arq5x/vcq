@@ -4,7 +4,7 @@ A rare allele carried by person ``i`` is carried by a relative ``j`` with
 probability ``r``, the coefficient of relationship: 1 for duplicates, 0.5
 for parent-child and siblings, 0.25 for second-degree pairs. The nominal
 ``r`` of the named relationship is used, because relatedness measured at
-peddy's ~24,000 sites is too noisy. A false positive in ``i`` is never
+the ~24,000 reference sites is too noisy. A false positive in ``i`` is never
 shared, and a missed genotype in ``j`` hides a shared one.
 
 One sharing rate has both effects in it, so two site classes are compared,

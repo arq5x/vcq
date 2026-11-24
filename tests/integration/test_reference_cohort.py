@@ -1,7 +1,7 @@
 """Ancestry and relatedness end to end on real genotypes with planted relatives.
 
 The cohort is drawn from peddy's 1000 Genomes panel (``simulate_reference_cohort``),
-so peddy's relatedness and the ancestry projection run for real. The report
+so vcq's KING-robust relatedness and the ancestry projection run for real. The report
 tabs are then rendered in Node with the DOM stubbed (``tests/report_smoke.js``).
 """
 
@@ -61,6 +61,8 @@ def test_relatives_are_found_and_named_without_a_pedigree(runs, reference_cohort
     flagged = {k for k, p in pairs.items() if p["contradicts"]}
     planted = {frozenset(x) for x in expected["duplicates"] + expected["parent_child"] + expected["siblings"]}
     assert flagged == planted  # nothing else in 125 people is called related
+    # Real genotypes of five super-populations: no sample reads as contaminated.
+    assert result.pedigree_check["excess_het"] == []
     assert result.pedigree_check["excluded_trios"] == [] and all(s["founder"] for s in result.samples)
 
 

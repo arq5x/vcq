@@ -57,11 +57,15 @@ ruff check src tests && ruff format --check src tests
 - Name: `vcq`. Python on cyvcf2. Interactive HTML report.
 - Humans (GRCh38) first; non-human species are deferred.
 - Pedigree is optional. On GRCh37/GRCh38, every run (every mode, with or
-  without a pedigree) checks relatedness with peddy and projects ancestry
-  onto peddy's 1000 Genomes panel (`scan/sketch.py:peddy_check`,
-  `scan/ancestry.py`; decision 0011). A supplied pedigree is validated and
-  contradicted trios are dropped; cryptic relatives are reported but stay
-  founders. `--no-peddy` turns both checks off. peddy is a core dependency.
+  without a pedigree) checks relatedness (vcq's own KING-robust check,
+  `scan/sketch.py:relatedness_check`, decision 0014) and projects ancestry
+  onto the 1000 Genomes panel peddy ships (`scan/ancestry.py`; decision
+  0011). Both read the same ~24,000 reference sites in one pass. A
+  supplied pedigree is validated and contradicted trios are dropped;
+  cryptic relatives are reported but stay founders. `--no-peddy` turns both checks off. peddy is a core dependency
+  for its reference panel only. Samples that look contaminated (excess
+  heterozygosity and relatedness to most of their ancestry group) are
+  not judged for relatedness (0014).
 - Per-sample outlier flags compare a sample with its predicted ancestry
   group (at least 10 samples), else the whole cohort, because
   heterozygosity differs by ancestry.

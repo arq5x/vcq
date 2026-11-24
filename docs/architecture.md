@@ -30,7 +30,8 @@ report/           JSON -> one self-contained HTML file
    and the first records. Merged input changes how the scan reads `./.`.
 3. `scan.sketch` supplies the cohort structure: founders, trios, and sex
    (from the pedigree, or inferred from X heterozygosity). On human builds a
-   supplied pedigree is first checked with peddy, and trios the genotypes
+   supplied pedigree is first checked against KING-robust relatedness
+   (`scan.kinship`, decision 0014), and trios the genotypes
    contradict are dropped before the scan. Relatedness is checked even
    without a pedigree, and `scan.ancestry` projects every sample onto the
    1000 Genomes panel; ancestry groups set the reference for per-sample
@@ -64,7 +65,7 @@ report/           JSON -> one self-contained HTML file
 **Founders define frequency.** Relatives share rare variants, so frequency
 classes (singleton, rare, common) are computed on founders only: samples
 with no parent in the cohort. The carrier spectrum goes one step further and
-also leaves out close relatives that peddy finds among the founders.
+also leaves out close relatives found among the founders.
 
 **A trusted class and a test class.** Most estimators compare a class of
 calls that is almost certainly real (common variants, variants seen in

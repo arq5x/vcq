@@ -1,6 +1,6 @@
 # 0003: Use peddy for relatedness when a pedigree is supplied
 
-Date: 2026-11-23. Status: accepted, implemented (see 0007).
+Date: 2026-11-23. Status: superseded by 0014 (vcq computes relatedness itself).
 
 ## Decision
 
