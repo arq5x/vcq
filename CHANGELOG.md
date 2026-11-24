@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Parallel scans make one job per contig that holds records
+  (`reader.contigs_with_records`, one index lookup per contig) instead of
+  one per contig in the header. A GRCh38 header declaring 3,367 contigs,
+  24 with records, had made `--threads 8` spend minutes opening the file
+  for empty alt and decoy contigs.
 - Faster reading: `reader.iter_sites` decodes FORMAT AD once per record
   (`gt_ref_depths` and `gt_alt_depths` each decoded it again) and gives
   htslib two decompression threads (`reader.DECODE_THREADS`). Counters are

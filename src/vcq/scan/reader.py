@@ -116,6 +116,23 @@ def header_lines(path: str) -> list[str]:
     return lines
 
 
+def contigs_with_records(path: str, contigs: Sequence[str]) -> list[str]:
+    """The contigs in ``contigs`` that hold at least one record, in the given order.
+
+    Asks the index for one record per contig, in one open file. A GRCh38
+    header can declare thousands of alt, decoy and HLA contigs with no
+    records; scanning each in its own job costs a file open and an index
+    load apiece. Needs an index (:func:`has_index`).
+    """
+    vcf = VCF(path)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=_EMPTY_REGION)
+            return [name for name in contigs if next(iter(vcf(name)), None) is not None]
+    finally:
+        vcf.close()
+
+
 def has_index(path: str) -> bool:
     """True if a tabix or CSI index sits next to ``path``."""
     return os.path.exists(path + ".tbi") or os.path.exists(path + ".csi")

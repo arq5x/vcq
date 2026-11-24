@@ -137,7 +137,9 @@ def scan(
 
     if chroms is not None:
         if reader.has_index(path):
-            jobs = [(path, name, pedigree, config, controls, block_size) for name in chroms]
+            # Contigs without records still yield one (empty) part to merge.
+            with_records = reader.contigs_with_records(path, chroms) or chroms[:1]
+            jobs = [(path, name, pedigree, config, controls, block_size) for name in with_records]
             if config.threads > 1 and len(jobs) > 1:
                 with Pool(min(config.threads, len(jobs))) as pool:
                     parts = pool.map(_scan_region, jobs)
@@ -148,8 +150,12 @@ def scan(
         counters, blocks = _combine(parts, pedigree, config)
         return ScanResult(counters=counters, contigs=contigs, blocks=blocks)
 
-    if config.threads > 1 and reader.has_index(path) and contigs:
-        jobs = [(path, name, pedigree, config, controls, block_size) for name in contigs]
+    # One job per contig with records: a GRCh38 header's empty alt and decoy
+    # contigs would otherwise each cost a job (a file open and index load).
+    parallel = config.threads > 1 and reader.has_index(path) and contigs
+    with_records = reader.contigs_with_records(path, list(contigs)) if parallel else []
+    if len(with_records) > 1:
+        jobs = [(path, name, pedigree, config, controls, block_size) for name in with_records]
         with Pool(min(config.threads, len(jobs))) as pool:
             parts = pool.map(_scan_region, jobs)
     else:

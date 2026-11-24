@@ -1,4 +1,4 @@
-"""AD is decoded once per record and matches cyvcf2's per-allele depth properties."""
+"""Reader helpers: AD decoded once per record, and contigs that hold records."""
 
 from __future__ import annotations
 
@@ -34,3 +34,15 @@ def test_records_without_usable_ad_fall_back_to_the_properties():
     for ad in (None, np.array([[4], [2]], dtype=np.int32), np.array([1, 2], dtype=np.int32)):
         ref, alt = _depths(Record(ad))
         assert ref.tolist() == [7, 7] and alt.tolist() == [8, 8]
+
+
+def test_only_contigs_with_records_are_listed(tmp_path):
+    from vcq.scan.reader import contigs_with_records
+    from vcq.simulate import _write_vcf
+
+    g = np.array([0, 1, 2], dtype=np.int8)
+    rows = [(c, p, "A", "G", g, None, None) for c, p in (("chr1", 100), ("chr1", 200), ("chr3", 50))]
+    path = str(tmp_path / "x.vcf.gz")
+    _write_vcf(path, ["a", "b", "c"], {"chr1": 1000, "chr2": 1000, "chr3": 1000, "chrUn_x": 500}, rows, with_ad=False)
+    assert contigs_with_records(path, ["chr1", "chr2", "chr3", "chrUn_x"]) == ["chr1", "chr3"]
+    assert contigs_with_records(path, ["chr2"]) == []
