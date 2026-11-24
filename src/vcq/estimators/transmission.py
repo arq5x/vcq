@@ -74,10 +74,13 @@ class Transmission:
 
         trios = np.arange(len(common_inf))
         sens, f = rates(trios)
-        rng = np.random.default_rng(0)
-        boots = np.array([rates(rng.choice(trios, size=len(trios))) for _ in range(500)])
-        s_low, s_high = np.nanpercentile(boots[:, 0], [2.5, 97.5])
-        f_low, f_high = np.nanpercentile(boots[:, 1], [2.5, 97.5])
+        if ctx.point_only:
+            (s_low, s_high), (f_low, f_high) = (sens, sens), (f, f)
+        else:
+            rng = np.random.default_rng(0)
+            boots = np.array([rates(rng.choice(trios, size=len(trios))) for _ in range(500)])
+            s_low, s_high = np.nanpercentile(boots[:, 0], [2.5, 97.5])
+            f_low, f_high = np.nanpercentile(boots[:, 1], [2.5, 97.5])
         scale = ctx.singletons_per_mb
         details = {
             "t_common": float(common_tx.sum() / common_inf.sum()),

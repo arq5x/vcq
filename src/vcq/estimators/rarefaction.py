@@ -79,7 +79,9 @@ class Rarefaction:
         e, miss = fit_curve(n, observed, thinned)
 
         b = len(blocks)
-        if b >= 5:
+        if ctx.point_only:
+            se_e, se_m = 0.0, 0.0
+        elif b >= 5:
             loo = [fit_curve(n, (total - curves[i]) / (ctx.autosome_mb * (b - 1) / b), thinned)
                    for i in range(b)]
             se_e, se_m = np.sqrt((b - 1) / b * ((np.array(loo) - np.mean(loo, axis=0)) ** 2).sum(axis=0))

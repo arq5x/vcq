@@ -24,7 +24,8 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--mode", choices=["sketch", "quick", "full"], default="full",
                    help="compute mode: sketch (triage), quick (sampled), full (default)")
     p.add_argument("--windows", type=int, help="window budget for sketch/quick modes")
-    p.add_argument("--seed", type=int, default=0, help="seed for window sampling")
+    p.add_argument("--seed", type=int, default=0,
+                   help="seed for window sampling and the comparison bootstrap")
     p.add_argument("--max-related-samples", type=int, default=1000,
                    help="cap on samples used for relatedness (when implemented)")
     p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or chr1,chr2)")
@@ -54,6 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("vcfs", nargs="+")
     p.add_argument("--labels", help="comma-separated names, one per VCF")
     p.add_argument("--truths", help="comma-separated truth JSON files (validation only)")
+    p.add_argument("--replicates", type=int, default=200,
+                   help="bootstrap replicates for each pairwise score difference")
     _add_common(p)
 
     p = sub.add_parser("bundle", help="build an expectations bundle from a reference panel")
@@ -111,7 +114,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         comparison = compare(dict(zip(labels, args.vcfs)), truths=truths, build=args.build,
                              pedigree=args.ped, controls=args.controls, bundle=args.bundle,
                              threads=args.threads, window=args.window, mode=args.mode,
-                             windows=args.windows, seed=args.seed,
+                             windows=args.windows, seed=args.seed, replicates=args.replicates,
                              max_related_samples=args.max_related_samples,
                              chroms=_chroms(args.chroms), peddy=args.peddy, input_type=args.input_type)
         comparison.write(args.out)

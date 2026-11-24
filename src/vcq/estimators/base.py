@@ -121,6 +121,11 @@ class Context:
         ``"joint"`` or ``"merged"``. Estimators whose answer depends on
         other samples being confidently reference return bounds for merged
         input (see :class:`Estimate.missing_as`).
+    point_only
+        ``True`` inside a bootstrap replicate, where only ``value`` is used.
+        Estimators may then skip their own interval computation (internal
+        bootstraps, jackknives) and return ``low == high == value``.
+        Estimators that ignore it are still correct, only slower.
     """
 
     counters: Counters
@@ -131,6 +136,7 @@ class Context:
     expectations: ExpectationProvider | None = None
     controls: ControlSet | None = None
     input_type: str = "joint"
+    point_only: bool = False
 
     @property
     def singletons_per_mb(self) -> float:

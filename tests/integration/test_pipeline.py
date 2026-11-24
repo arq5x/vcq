@@ -169,10 +169,12 @@ def test_bundle_denominator_uses_only_scanned_contigs(tmp_path):
 
 def test_compare_orders_callsets_and_reports_difference(tiny, tiny_kwargs):
     path = tiny["modes"]["balanced"]["vcf"]
-    comparison = vcq.compare({"a": path, "b": path}, **tiny_kwargs)
+    comparison = vcq.compare({"a": path, "b": path}, replicates=20, **tiny_kwargs)
     diff = comparison.difference("a", "b")
     assert diff["difference"] == pytest.approx(0.0)
-    assert diff["low"] < 0 < diff["high"]
+    # A callset paired with itself differs by exactly zero in every replicate.
+    assert diff["method"] == "paired_bootstrap"
+    assert diff["low"] == diff["high"] == 0
 
 
 def test_cli_run_and_bundle(tiny, tmp_path, capsys):
