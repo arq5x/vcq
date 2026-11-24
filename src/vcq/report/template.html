@@ -95,7 +95,26 @@
     <div class="plot" id="windows"></div>
   </section>
 
+  <section id="ancestry">
+    <h2>What is each sample's genetic ancestry?</h2>
+    <p class="lead">Each sample is projected onto the 1000 Genomes reference panel at peddy's sites and labelled with the nearest super-population; labels below a probability of 0.65 are UNKNOWN. Heterozygosity differs by ancestry, so outlier flags compare each sample with its own group. Click a point to select a sample.</p>
+    <div id="anc_note"></div>
+    <div class="grid2"><div class="plot" id="anc_pc12" style="min-height:420px"></div><div class="plot" id="anc_pc34" style="min-height:420px"></div></div>
+    <h2>Samples by ancestry</h2>
+    <div class="scroll"><table id="anc_table"></table></div>
+  </section>
+
   <section id="relatedness">
+    <h2>Who is related to whom?</h2>
+    <p class="lead">Relatedness between every pair of samples from peddy, at its genome-wide sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Parent and child share an allele at every site, so their share of opposite homozygotes (IBS0) is near zero; siblings have some. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
+    <div id="rel_note"></div>
+    <div class="plot" id="rel_scatter" style="min-height:420px"></div>
+    <h2>Pairs</h2>
+    <div class="scroll"><table id="rel_table"></table></div>
+    <div id="rel_trios"></div>
+  </section>
+
+  <section id="transmission">
     <h2>Do parental variants reach the children?</h2>
     <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
     <div class="plot" id="trio" style="min-height:420px"></div>
@@ -188,6 +207,14 @@ function overview() {
   const drop = r.windows.filter(w => w.flag === 'dropout').length, out = r.samples.filter(x => x.outlier).length;
   if (drop) v.push(`${drop} genomic window${drop > 1 ? 's' : ''} look like dropout (see the Genome tab).`);
   if (out) v.push(`${out} sample${out > 1 ? 's are' : ' is'} flagged as outlier${out > 1 ? 's' : ''} (see the Samples tab).`);
+  const c = r.pedigree_check, a = r.ancestry;
+  if (c && c.status === 'ok') {
+    const bad = (c.pairs || []).filter(p => p.contradicts), dup = bad.filter(p => p.relationship === 'duplicate').length, trios = (c.excluded_trios || []).length;
+    if (m.pedigree) v.push(bad.length ? `${bad.length} sample pair${bad.length > 1 ? 's' : ''} contradict the pedigree${dup ? ` (${dup} duplicate${dup > 1 ? 's' : ''})` : ''}; ${trios} trio${trios === 1 ? ' was' : 's were'} excluded from transmission (see the Relatedness tab).` : 'The pedigree agrees with the genotypes.');
+    else v.push(bad.length ? `${bad.length - dup} unexpected related pair${bad.length - dup === 1 ? '' : 's'}${dup ? ` and ${dup} duplicate sample${dup > 1 ? 's' : ''}` : ''} (see the Relatedness tab). Nobody is excluded for this.` : `No unexpected relatives or duplicates among ${c.n_pairs.toLocaleString()} pairs.`);
+  } else if (c) v.push(`<span style="color:#6b6a64">Relatedness not checked: ${c.reason}</span>`);
+  if (a && a.status === 'ok') v.push(`Ancestry: ${Object.entries(a.counts).map(([k, n]) => `${k} ${n}`).join(', ')}. Outlier flags compare each sample with its own group (see the Ancestry tab).`);
+  else if (a && a.status) v.push(`<span style="color:#6b6a64">Ancestry not estimated: ${a.reason}</span>`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
   $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
   agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
@@ -265,7 +292,62 @@ function genome() {
       shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
 }
 
+// A check that did not run says why, instead of leaving an empty panel.
+const notice = (id, check, what) => {
+  if (!check || !check.status) { $(id).innerHTML = `<div class="verdict" style="border-color:${GREY}">${what} is not in this report (it was made by an older vcq).</div>`; return false; }
+  if (check.status !== 'ok') { $(id).innerHTML = `<div class="verdict" style="border-color:${GREY}">${what} was not run: ${check.reason}</div>`; return false; }
+  $(id).innerHTML = ''; return true;
+};
+const ANCESTRY_COLOURS = {AFR: '#d1495b', AMR: '#edae49', EAS: '#00798c', EUR: '#2a78d6', SAS: '#6250d6', UNKNOWN: GREY};
+
+function ancestry() {
+  const r = R(), a = r.ancestry;
+  if (!notice('anc_note', a, 'Ancestry estimation')) { ['anc_pc12', 'anc_pc34'].forEach(id => empty(id, '')); $('anc_table').innerHTML = ''; return; }
+  const pops = [...new Set(a.samples.map(s => s.ancestry))].sort();
+  const sel = a.samples.find(s => s.sample === selected);
+  const plot = (id, px, py) => {
+    const traces = pops.map(p => { const rows = a.samples.filter(s => s.ancestry === p);
+      return {type: 'scatter', mode: 'markers', name: `${p} (${rows.length})`, x: rows.map(s => s[px]), y: rows.map(s => s[py]),
+        customdata: rows.map(s => s.sample), text: rows.map(s => `${s.sample}: ${s.ancestry} (p ${fmt(s.probability, 2)})`), hovertemplate: '%{text}<extra></extra>',
+        marker: {size: 8, color: ANCESTRY_COLOURS[p] || INK, opacity: 0.8, line: {width: rows.map(s => s.probability < 0.8 ? 1.5 : 0), color: INK}}}; });
+    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel[px]], y: [sel[py]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+    draw(id, traces, base(`${px} and ${py} of the 1000 Genomes reference`, {xaxis: {title: {text: px}, gridcolor: '#eeede8'}, yaxis: {title: {text: py}, gridcolor: '#eeede8'}}));
+    $(id).removeAllListeners && $(id).removeAllListeners('plotly_click');
+    $(id).on('plotly_click', ev => select(ev.points[0].customdata));
+  };
+  plot('anc_pc12', 'PC1', 'PC2'); plot('anc_pc34', 'PC3', 'PC4');
+  const byName = Object.fromEntries(r.samples.map(s => [s.sample, s]));
+  table('anc_table', a.samples.map(s => ({sample: s.sample, ancestry: s.ancestry, probability: s.probability,
+    outlier_reference: (byName[s.sample] || {}).outlier_reference, outlier: (byName[s.sample] || {}).outlier, PC1: s.PC1, PC2: s.PC2})), null, select);
+}
+
+const RELATIONSHIP_COLOURS = {duplicate: '#a32d2d', 'parent-child': WARN, siblings: '#edae49', 'second-degree': ACCENT, unrelated: GREY, 'not judged': '#d3d1c7'};
 function relatedness() {
+  const r = R(), c = r.pedigree_check, hasPed = !!r.meta.pedigree;
+  if (!notice('rel_note', c, hasPed ? 'The pedigree and relatedness check' : 'The relatedness check')) { empty('rel_scatter', ''); $('rel_table').innerHTML = ''; $('rel_trios').innerHTML = ''; return; }
+  const pairs = c.pairs || [];
+  const kinds = [...new Set(pairs.map(p => p.relationship || 'not judged'))];
+  const traces = kinds.map(k => { const rows = pairs.filter(p => (p.relationship || 'not judged') === k);
+    return {type: 'scatter', mode: 'markers', name: `${k} (${rows.length})`, x: rows.map(p => p.n ? p.ibs0 / p.n : 0), y: rows.map(p => p.rel),
+      customdata: rows.map(p => p.sample_a), text: rows.map(p => `${p.sample_a} – ${p.sample_b}: ${k}, relatedness ${fmt(p.rel, 2)}` + (p.contradicts ? `<br>${p.reason}` : '')),
+      hovertemplate: '%{text}<extra></extra>', marker: {size: 11, color: RELATIONSHIP_COLOURS[k] || INK, symbol: rows.map(p => p.contradicts ? 'x' : 'circle'), opacity: 0.85}}; });
+  const sel = pairs.filter(p => selected && (p.sample_a === selected || p.sample_b === selected));
+  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.ibs0 / p.n), y: sel.map(p => p.rel), hoverinfo: 'skip', marker: {size: 18, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+  const n = c.n_contradicted_pairs, dup = pairs.filter(p => p.relationship === 'duplicate').length;
+  const title = hasPed ? `${n} pair${n === 1 ? '' : 's'} contradict the pedigree (${c.n_pairs.toLocaleString()} pairs checked)` : `${n} unexpected related pair${n === 1 ? '' : 's'}${dup ? `, ${dup} duplicate${dup > 1 ? 's' : ''}` : ''} (${c.n_pairs.toLocaleString()} pairs checked)`;
+  if (pairs.length) draw('rel_scatter', traces, base(title, {xaxis: {title: {text: 'share of sites with opposite homozygotes (IBS0)'}, gridcolor: '#eeede8', rangemode: 'tozero'},
+      yaxis: {title: {text: 'relatedness (1 = same person, 0.5 = first degree)'}, gridcolor: '#eeede8'}}));
+  else empty('rel_scatter', `No related pairs among ${c.n_pairs.toLocaleString()} pairs checked.`);
+  $('rel_scatter').removeAllListeners && $('rel_scatter').removeAllListeners('plotly_click');
+  if (pairs.length) $('rel_scatter').on('plotly_click', ev => select(ev.points[0].customdata));
+  table('rel_table', pairs.map(p => ({sample: p.sample_a, sample_b: p.sample_b, relationship: p.relationship, relatedness: p.rel,
+    ...(hasPed ? {pedigree_expects: p.pedigree_relatedness} : {}), ibs0: p.ibs0, sites: p.n, problem: p.reason})), null, select);
+  const trios = c.excluded_trios || [];
+  $('rel_trios').innerHTML = hasPed ? `<h2>Trios excluded from transmission</h2>` + (trios.length ? '<div class="scroll"><table id="rel_trio_table"></table></div>' : '<p class="lead">None: every listed trio is consistent with the genotypes.</p>') : '';
+  if (trios.length) table('rel_trio_table', trios.map(t => ({sample: t.child, father: t.father, mother: t.mother, reason: t.reason})), null, select);
+}
+
+function transmission() {
   const r = R(), t = est(r, 'transmission', 'fp_per_mb');
   if (!t) return empty('trio', 'No trios: supply a pedigree with --ped to enable transmission estimates.');
   const d = t.details, n = d.per_trio_common.length;
@@ -307,7 +389,7 @@ function compare() {
     ...(r.truth ? {true_score: r.truth.score, true_precision: r.truth.precision, true_sensitivity: r.truth.sensitivity} : {}), sites: r.meta.n_sites})));
 }
 
-const TABS = {overview, samples, frequency, genome, relatedness, controls, compare};
+const TABS = {overview, samples, ancestry, relatedness, transmission, frequency, genome, controls, compare};
 function render() {
   const m = R().meta;
   $('meta').textContent = `${R().label} · ${m.n_samples} samples (${m.n_founders} unrelated, ${m.n_trios} trios) · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}, score version ${m.score_version}`;

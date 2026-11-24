@@ -37,7 +37,7 @@ controls = "vcq.estimators.controls:PositiveControls"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vcq = ["report/template.html", "report/static/*"]
+vcq = ["report/template.html", "report/static/*", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,11 +6,11 @@ __pycache__/
 build/
 dist/
 # generated data and reports
-data/
-out/
-example/
+/data/
+/out/
+/example/
 /report/
-shots/
+/shots/
 # agent worktrees and large local test inputs
 /.claude/worktrees/
 /*.vcf.gz

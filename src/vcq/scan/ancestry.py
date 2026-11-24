@@ -68,6 +68,23 @@ class Reference:
     labels: np.ndarray
 
 
+@lru_cache(maxsize=1)
+def reference_sample_ids() -> tuple[str, ...]:
+    """1000 Genomes phase 3 sample IDs, in the row order of peddy's reference matrix.
+
+    peddy ships genotypes and population codes but no sample names; the order
+    is the phase 3 release order (``vcq/data/1kg_phase3_samples.txt``, checked
+    genotype for genotype against the release's chr22 VCF).
+    """
+    from importlib import resources
+
+    text = resources.files("vcq").joinpath("data/1kg_phase3_samples.txt").read_text(encoding="utf-8")
+    ids = tuple(line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#"))
+    if len(ids) != _N_REFERENCE:
+        raise ValueError(f"expected {_N_REFERENCE} reference sample IDs, found {len(ids)}")
+    return ids
+
+
 @lru_cache(maxsize=2)
 def load_reference(build: str) -> Reference | None:
     """peddy's reference panel for ``build``, or ``None`` if there is none.

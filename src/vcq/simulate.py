@@ -370,3 +370,146 @@ def simulate(
     with open(os.path.join(out_dir, "manifest.json"), "w") as out:
         json.dump(manifest, out, indent=2)
     return manifest
+
+
+# --------------------------------------------------------------------------
+# A cohort drawn from the 1000 Genomes reference panel, for the ancestry and
+# relatedness views (docs/decisions/0011).
+# --------------------------------------------------------------------------
+
+
+def _child(father: np.ndarray, mother: np.ndarray, rng) -> np.ndarray:
+    """Genotypes of a child: one allele from each parent, sites independent.
+
+    Inputs and output use the reference panel's coding (alt-allele count, 3
+    for missing); a child is missing wherever a parent is.
+    """
+    out = rng.binomial(1, np.where(father == 3, 0, father) / 2) + rng.binomial(1, np.where(mother == 3, 0, mother) / 2)
+    out[(father == 3) | (mother == 3)] = 3
+    return out.astype(np.int8)
+
+
+def simulate_reference_cohort(out_dir: str, n_per_population: int = 24, seed: int = 0) -> dict:
+    """Write a GRCh37 cohort of real 1000 Genomes genotypes with known relatives.
+
+    Founders are drawn from peddy's 1000 Genomes reference panel at its
+    ~24,000 GRCh37 sites, ``n_per_population`` from each super-population,
+    so the ancestry projection and peddy's relatedness check run for real.
+    Because those people are in the ancestry model's training panel, the
+    cohort checks wiring and display, not ancestry accuracy.
+
+    Founders keep their real 1000 Genomes IDs (for example ``HG00096``),
+    so a name does not give away the ancestry the report should show. The
+    samples vcq adds are not real people and are named for what they are:
+
+    * ``trio_child`` and ``trio_sib``: children of two EUR founders (listed
+      correctly in the PED),
+    * ``<ID>_dup``: an exact copy of the first AFR founder (a duplicate),
+    * ``false_child``: a real child of two EAS founders, listed in the PED
+      as the child of two unrelated SAS founders (a contradicted trio),
+    * ``hidden_child``: a child of two AMR founders, absent from the PED
+      (an undeclared parent-child pair).
+
+    The VCF has GT only (no AD or DP), like many public releases.
+
+    Returns
+    -------
+    dict
+        ``vcf``, ``ped``, and ``expected`` (the relationships above).
+    """
+    import pysam
+
+    from vcq.config import GRCH37_LENGTHS
+    from vcq.scan.ancestry import POPULATIONS, load_reference, reference_sample_ids
+
+    reference = load_reference("b37")
+    if reference is None:
+        raise RuntimeError("peddy's GRCh37 reference panel is not installed")
+    os.makedirs(out_dir, exist_ok=True)
+    rng = np.random.default_rng(seed)
+    ids = reference_sample_ids()
+    names: list[str] = []
+    columns: list[np.ndarray] = []
+    by_pop: dict[str, list[int]] = {}
+    for code, pop in enumerate(POPULATIONS):
+        members = rng.choice(np.flatnonzero(reference.labels == code), n_per_population, replace=False)
+        for row in members:
+            names.append(ids[row])
+            columns.append(reference.genotypes[row])
+        by_pop[pop] = list(range(len(names) - n_per_population, len(names)))
+
+    def add(name, genotypes):
+        names.append(name)
+        columns.append(genotypes)
+
+    afr, amr, eas, eur, sas = (by_pop[p] for p in POPULATIONS)
+    father, mother = columns[eur[0]], columns[eur[1]]
+    add("trio_child", _child(father, mother, rng))
+    add("trio_sib", _child(father, mother, rng))
+    dup = f"{names[afr[0]]}_dup"
+    add(dup, columns[afr[0]].copy())
+    add("false_child", _child(columns[eas[0]], columns[eas[1]], rng))
+    add("hidden_child", _child(columns[amr[0]], columns[amr[1]], rng))
+    genotypes = np.stack(columns, axis=1)  # sites x samples
+
+    order = sorted(
+        range(len(reference.sites)),
+        key=lambda i: (int(reference.sites[i].split(":")[0]), int(reference.sites[i].split(":")[1])),
+    )
+    contigs = sorted({s.split(":")[0] for s in reference.sites}, key=int)
+    text = np.array(["0/0", "0/1", "1/1", "./."])
+    plain = os.path.join(out_dir, "reference_cohort.vcf")
+    with open(plain, "w") as out:
+        out.write("##fileformat=VCFv4.2\n")
+        for c in contigs:
+            out.write(f"##contig=<ID={c},length={GRCH37_LENGTHS['chr' + c]}>\n")
+        out.write('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n')
+        out.write("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names) + "\n")
+        for i in order:
+            chrom, pos, ref, alt = reference.sites[i].split(":")
+            out.write(f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\tGT\t" + "\t".join(text[genotypes[i]]) + "\n")
+    vcf = plain + ".gz"
+    pysam.tabix_compress(plain, vcf, force=True)
+    pysam.tabix_index(vcf, preset="vcf", force=True)
+    os.remove(plain)
+
+    listed = {
+        "trio_child": (names[eur[0]], names[eur[1]]),
+        "trio_sib": (names[eur[0]], names[eur[1]]),
+        "false_child": (names[sas[0]], names[sas[1]]),
+    }
+    parents = {p for pair in listed.values() for p in pair}
+    ped = os.path.join(out_dir, "reference_cohort.ped")
+    with open(ped, "w") as out:
+        for name in names:
+            if name in listed:
+                fa, mo = listed[name]
+                out.write(f"{fa}\t{name}\t{fa}\t{mo}\t0\t-9\n")
+            elif name in parents:
+                family = next(c for c, pair in listed.items() if name in pair)
+                fam = listed[family][0]
+                sex = 1 if name == listed[family][0] else 2
+                out.write(f"{fam}\t{name}\t0\t0\t{sex}\t-9\n")
+            else:
+                out.write(f"{name}\t{name}\t0\t0\t0\t-9\n")
+    expected = {
+        "duplicates": [(names[afr[0]], dup)],
+        "parent_child": [
+            (names[eur[0]], "trio_child"),
+            (names[eur[1]], "trio_child"),
+            (names[eur[0]], "trio_sib"),
+            (names[eur[1]], "trio_sib"),
+            (names[eas[0]], "false_child"),
+            (names[eas[1]], "false_child"),
+            (names[amr[0]], "hidden_child"),
+            (names[amr[1]], "hidden_child"),
+        ],
+        "siblings": [("trio_child", "trio_sib")],
+        "contradicted_trio": ("false_child", names[sas[0]], names[sas[1]]),
+        "trio_parents": (names[eur[0]], names[eur[1]]),
+        "ancestry": {n: POPULATIONS[c] for c, pop in enumerate(POPULATIONS) for n in (names[i] for i in by_pop[pop])},
+    }
+    manifest = {"vcf": vcf, "ped": ped, "expected": expected}
+    with open(os.path.join(out_dir, "reference_cohort.json"), "w") as fh:
+        json.dump(manifest, fh, indent=1)
+    return manifest

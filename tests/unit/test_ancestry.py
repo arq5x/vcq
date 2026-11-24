@@ -172,7 +172,7 @@ def test_relatedness_without_a_pedigree_reports_but_excludes_nothing(monkeypatch
     assert calls["min_depth"] == 0  # no FORMAT/DP: every depth reads as missing
     assert check.status == "ok" and len(check.contradicted_pairs) == 2
     reasons = sorted(check.contradicted_pairs.values())
-    assert reasons[0].startswith("duplicate samples") and "unexpected relatives (relatedness 0.51)" in reasons[1]
+    assert reasons[0].startswith("duplicate samples") and "unexpected parent-child (relatedness 0.51)" in reasons[1]
 
     ped = Pedigree.unrelated(["a", "b", "c"])
     cleaned, record = apply_check(ped, check)
@@ -225,3 +225,25 @@ def test_a_single_chromosome_is_too_few_sites_to_judge_relatedness():
 
     [row] = judge_pairs([{**_pair("a", "b", 0.45), "n": 577}], pedigree_supplied=False)
     assert MIN_PEDDY_SITES > 577 and not row["informative"] and not row["contradicts"]
+
+
+def test_siblings_are_not_called_parent_child():
+    """Numbers from the reference-cohort fixture: siblings share some IBS0, parent and child none."""
+    from vcq.scan.sketch import judge_pairs, relationship
+
+    assert relationship(0.4943, 148, 23770) == "siblings"
+    assert relationship(0.5004, 0, 23770) == "parent-child"
+    assert relationship(1.0, 0, 23770) == "duplicate"
+    assert relationship(0.25, 300, 23770) == "second-degree"
+    assert relationship(-0.4, 900, 23770) == "unrelated"
+    sibs = {**_pair("kid", "sib", 0.4943), "ibs0": 148, "n": 23770, "pedigree_relatedness": 0.5}
+    [row] = judge_pairs([sibs])
+    assert row["relationship"] == "siblings" and not row["contradicts"]
+
+
+def test_reference_sample_ids_follow_the_panel_rows(reference):
+    ids = anc.reference_sample_ids()
+    assert len(ids) == len(set(ids)) == 2504 and ids[0] == "HG00096" and ids[-1] == "NA21144"
+    # Spot checks of population against the panel's labels: GBR, PEL, JPT, YRI.
+    for sample, population in (("HG00096", "EUR"), ("HG01938", "AMR"), ("NA19060", "EAS"), ("NA18486", "AFR")):
+        assert anc.POPULATIONS[reference.labels[ids.index(sample)]] == population, sample

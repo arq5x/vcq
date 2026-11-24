@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Report: new **Ancestry** tab (PC1-PC4 of the 1000 Genomes projection by
+  label, low-confidence samples outlined, table with each sample's outlier
+  reference group) and **Relatedness** tab (related, duplicate, and
+  pedigree-contradicting pairs on relatedness against IBS0, a pairs table,
+  and the trios excluded); the trio plot moves to a **Transmission** tab.
+  A check that did not run shows its reason, and the Overview lists
+  duplicates, unexpected relatives, pedigree contradictions, and ancestry
+  counts.
+- Pair relationships are classified by vcq (`relationship`: duplicate,
+  parent-child, siblings, second-degree, unrelated). peddy's own
+  parent-child call labelled a sibling pair with 0.6% IBS0 as parent and
+  child; vcq calls parent-child only below 0.3% IBS0.
+- `vcq.simulate.simulate_reference_cohort`: real 1000 Genomes genotypes
+  from peddy's panel at its GRCh37 sites, under their real sample IDs
+  (`vcq/data/1kg_phase3_samples.txt`; peddy ships none, and its rows follow
+  the phase 3 release order, checked against the chr22 VCF), with a planted trio and sibling,
+  a duplicate, a false pedigree trio, and an undeclared child.
+  `tests/integration/test_reference_cohort.py` runs ancestry and peddy
+  relatedness on it for real and renders every report tab in Node
+  (`tests/report_smoke.js`; skipped without Node).
 - Ancestry and relatedness run by default on GRCh37/GRCh38, in every mode,
   with or without a pedigree (docs/decisions/0011). Each sample is
   projected onto peddy's 1000 Genomes panel (`ancestry` top-level field;

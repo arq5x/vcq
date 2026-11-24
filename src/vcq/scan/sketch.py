@@ -135,6 +135,19 @@ REL_TOLERANCE = 0.17
 #: is judged only with genome-wide data (the same bar as ancestry).
 MIN_PEDDY_SITES = 5000
 
+#: Relatedness above which two samples are the same person.
+DUPLICATE_REL = 0.85
+#: Relatedness above which a pair is first-degree (parent-child or siblings).
+FIRST_DEGREE_REL = 0.35
+#: Largest share of sites with opposite homozygotes (IBS0) for a first-degree
+#: pair to be parent-child. A parent and child share an allele at every
+#: site, so IBS0 is zero apart from genotyping error; full siblings share no
+#: allele identical by descent at a quarter of sites, so their IBS0 rate is
+#: about a quarter of an unrelated pair's (~0.6-0.8% at peddy's sites). peddy's
+#: own ``predicted_parents`` called a simulated sibling pair with 0.6% IBS0
+#: parent-child, so vcq classifies pairs itself with half that rate.
+PARENT_IBS0 = 0.003
+
 _SEX_CODES = {"male": MALE, "1": MALE, "female": FEMALE, "2": FEMALE}
 _SEX_NAMES = {MALE: "male", FEMALE: "female", UNKNOWN_SEX: "unknown"}
 
@@ -204,6 +217,21 @@ def _records(frame) -> list[dict]:
     return list(frame)
 
 
+def relationship(rel: float, ibs0: int, n: int) -> str:
+    """Name a pair's relationship from relatedness and IBS0 (see the thresholds above).
+
+    Returns one of ``"duplicate"``, ``"parent-child"``, ``"siblings"``,
+    ``"second-degree"``, ``"unrelated"``.
+    """
+    if rel > DUPLICATE_REL:
+        return "duplicate"
+    if rel > FIRST_DEGREE_REL:
+        return "parent-child" if n and ibs0 / n < PARENT_IBS0 else "siblings"
+    if rel > REL_TOLERANCE:
+        return "second-degree"
+    return "unrelated"
+
+
 def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
     """Decide which sample pairs contradict the pedigree.
 
@@ -245,26 +273,26 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
         n = int(row.get("n", 0))
         pedigree_parents = bool(row.get("pedigree_parents", False))
         informative = n >= MIN_PEDDY_SITES
+        ibs0 = int(row.get("ibs0", 0))
+        kind = relationship(rel, ibs0, n)
+        duplicate = kind == "duplicate" or bool(row.get("sample_duplication_error", False))
         reasons: list[str] = []
         if informative:
-            if bool(row.get("parent_error", False)):
-                if pedigree_parents:
-                    reasons.append("parent-child in pedigree but not by IBS0")
-                elif pedigree_supplied:
-                    reasons.append("parent-child by IBS0 but not in pedigree")
-                else:
-                    reasons.append("parent-child by IBS0")
-            if bool(row.get("sample_duplication_error", False)):
+            if duplicate:
                 reasons.append("duplicate samples")
+            elif pedigree_parents and kind != "parent-child":
+                reasons.append(f"parent-child in pedigree, but genotypes say {kind}")
+            elif kind == "parent-child" and pedigree_supplied and not pedigree_parents:
+                reasons.append("parent-child by genotypes, not in pedigree")
             # Only relatedness above expectation suggests undeclared kin;
             # below it, a pair the pedigree relates is contradicted. Strongly
             # negative values between unrelated people reflect different
             # ancestries, not a pedigree error.
-            if rel - expected > REL_TOLERANCE or (expected > 0 and expected - rel > REL_TOLERANCE):
+            if not duplicate and (rel - expected > REL_TOLERANCE or (expected > 0 and expected - rel > REL_TOLERANCE)):
                 reasons.append(
                     f"relatedness {rel:.2f}, pedigree expects {expected:.2f}"
                     if pedigree_supplied
-                    else f"unexpected relatives (relatedness {rel:.2f})"
+                    else f"unexpected {kind} (relatedness {rel:.2f})"
                 )
         out.append(
             {
@@ -273,11 +301,12 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
                 "rel": round(rel, 4),
                 "pedigree_relatedness": round(expected, 4),
                 "rel_difference": round(diff, 4),
-                "ibs0": int(row.get("ibs0", 0)),
+                "ibs0": ibs0,
                 "ibs2": int(row.get("ibs2", 0)),
                 "n": n,
                 "pedigree_parents": pedigree_parents,
-                "predicted_parents": bool(row.get("predicted_parents", False)),
+                "predicted_parents": kind == "parent-child",
+                "relationship": kind if informative else "not judged",
                 "informative": informative,
                 "contradicts": bool(reasons),
                 "reason": "; ".join(reasons),

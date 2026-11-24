@@ -63,6 +63,18 @@ Relatedness still uses peddy's `ped_check`, which reads only its site list
 through the index (seconds, not a full pass). Its depth filter is set to 0
 when the VCF has no FORMAT/DP, because cyvcf2 reports such depths as -1.
 
+## Relationship labels
+
+vcq names each judged pair from relatedness and IBS0 (the share of sites
+with opposite homozygotes) rather than using peddy's `predicted_parents`:
+duplicate above 0.85; first degree above 0.35, split into parent-child
+when IBS0 is below 0.3% of sites and siblings otherwise; second degree
+above 0.17. On the reference cohort fixture peddy called a full-sibling
+pair (148 IBS0 sites of 23,770, 0.6%) parent-child; true parent-child pairs
+had none. Unrelated pairs there have about 3% IBS0 and siblings about a
+quarter of that, so 0.3% sits between parent-child (genotyping error only)
+and siblings.
+
 ## Consequences
 
 - Runs on human builds read ~24,000 extra sites (about 5 s on a 2,504-sample

@@ -168,8 +168,10 @@ class RunResult:
         elif check:
             if check["status"] == "ok":
                 dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
-                lines.append(f"  relatedness  {check['n_contradicted_pairs']} unexpected related pairs"
-                             + (f", {dups} duplicates" if dups else "") + " (peddy)")
+                kin = check["n_contradicted_pairs"] - dups
+                lines.append(f"  relatedness  {kin} unexpected related pair{'' if kin == 1 else 's'}"
+                             + (f", {dups} duplicate sample pair{'' if dups == 1 else 's'}" if dups else "")
+                             + " (peddy)")
             else:
                 lines.append(f"  relatedness  not checked: {check['reason']}")
         anc = self.ancestry

@@ -61,7 +61,7 @@ def test_consistent_parent_child_is_not_a_contradiction():
 def test_listed_parent_that_is_not_a_parent_contradicts():
     [row] = judge_pairs([pair("kid", "dad", 0.02, 0.5, parents=True, predicted=False)])
     assert row["contradicts"]
-    assert "not by IBS0" in row["reason"] and "pedigree expects 0.50" in row["reason"]
+    assert "genotypes say unrelated" in row["reason"] and "pedigree expects 0.50" in row["reason"]
 
 
 def test_cryptic_parent_child_and_duplicates_contradict():

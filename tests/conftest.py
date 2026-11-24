@@ -37,3 +37,17 @@ def tiny_kwargs(tiny):
     """Keyword arguments that run vcq on the tiny dataset with every input."""
     return dict(build="sim", pedigree=tiny["ped"], controls=tiny["controls"],
                 bundle=tiny["bundle"], window=200_000)
+
+
+@pytest.fixture(scope="session")
+def reference_cohort(tmp_path_factory):
+    """Real 1000 Genomes genotypes with planted relatives (``simulate_reference_cohort``).
+
+    Skips when peddy's GRCh37 reference panel is unavailable.
+    """
+    from vcq.scan.ancestry import load_reference
+    from vcq.simulate import simulate_reference_cohort
+
+    if load_reference("b37") is None:
+        pytest.skip("peddy's GRCh37 reference panel is not installed")
+    return simulate_reference_cohort(str(tmp_path_factory.mktemp("refcohort")))
