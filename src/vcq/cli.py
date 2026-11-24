@@ -15,6 +15,8 @@ from vcq import __version__
 def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--build", default="GRCh38", help="genome build: GRCh38, GRCh37, b37, or sim")
     p.add_argument("--ped", help="pedigree file (PED); enables transmission estimates")
+    p.add_argument("--no-peddy", dest="peddy", action="store_false",
+                   help="do not check the pedigree with peddy; trust it as given")
     p.add_argument("--controls", help="positive-control variants (TSV); enables direct recall")
     p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan")
@@ -87,7 +89,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         result = run(args.vcf, build=args.build, pedigree=args.ped, controls=args.controls,
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
-                     max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms))
+                     max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
+                     peddy=args.peddy)
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -104,7 +107,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                              threads=args.threads, window=args.window, mode=args.mode,
                              windows=args.windows, seed=args.seed,
                              max_related_samples=args.max_related_samples,
-                             chroms=_chroms(args.chroms))
+                             chroms=_chroms(args.chroms), peddy=args.peddy)
         comparison.write(args.out)
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")

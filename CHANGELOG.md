@@ -10,6 +10,10 @@
   version 1 -> 2**. Skipped with a reason (never an error) without peddy, on
   other builds, or when peddy fails. See
   docs/decisions/0007-peddy-reads-the-vcf.md.
+- New `--no-peddy` flag (`vcq.run(..., peddy=False)`, `RunConfig.check_pedigree`)
+  turns the pedigree check off; `pedigree_check` is then recorded as skipped
+  with reason "disabled by user". On by default. CLI and API addition; the
+  JSON shape is unchanged from schema version 2.
 - Compute modes (`--mode sketch|quick|full`): `sketch` triages a small seeded
   window sample, `quick` estimates from a seeded sample with a lowered
   evidence grade, `full` is unchanged and the default. Sampled runs carry a

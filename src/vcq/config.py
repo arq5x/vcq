@@ -138,6 +138,9 @@ class RunConfig:
         Number of bins for allele-fraction histograms.
     threads
         Worker processes for the scan (one contig per worker).
+    check_pedigree
+        Validate a supplied pedigree with peddy before the scan. When
+        ``False`` the pedigree is trusted as given.
     """
 
     genome: GenomeConfig = GRCH38
@@ -145,4 +148,5 @@ class RunConfig:
     common_af: float = 0.05
     ab_bins: int = 20
     threads: int = 1
+    check_pedigree: bool = True
     extra: dict = field(default_factory=dict)

@@ -305,3 +305,59 @@ def test_run_with_peddy_missing_records_the_skip(tiny, tiny_kwargs, monkeypatch)
     assert result.meta["n_trios"] == result.meta["n_trios_listed"] > 0
     assert "transmission" in {e.estimator for e in result.estimates}
     assert "not checked: peddy is not installed" in result.summary()
+
+
+# ------------------------------------------------------ turning it off
+def test_cli_no_peddy_flag_parses():
+    from vcq.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["run", "x.vcf.gz", "--out", "o"]).peddy is True
+    assert parser.parse_args(["run", "x.vcf.gz", "--out", "o", "--no-peddy"]).peddy is False
+    assert parser.parse_args(["compare", "a.vcf", "b.vcf", "--out", "o", "--no-peddy"]).peddy is False
+
+
+def test_run_with_peddy_disabled_records_skip_and_never_calls_peddy(tiny, tiny_kwargs, monkeypatch):
+    import vcq
+
+    def boom(*args, **kwargs):
+        raise AssertionError("peddy_check must not be called when disabled")
+
+    monkeypatch.setattr(vcq.api, "peddy_check", boom)
+    monkeypatch.setitem(sketch.PEDDY_SITES, "sim", "GRCH38.sites")
+    result = vcq.run(tiny["modes"]["balanced"]["vcf"], peddy=False, **tiny_kwargs)
+    check = result.pedigree_check
+    assert check["status"] == "skipped" and check["reason"] == "disabled by user"
+    assert result.meta["n_trios"] == result.meta["n_trios_listed"] > 0
+    assert "not checked: disabled by user" in result.summary()
+
+
+def test_cli_no_peddy_reaches_run(tiny, tmp_path, monkeypatch, capsys):
+    import vcq.api
+    from vcq.cli import main
+
+    seen = {}
+    real_run = vcq.api.run
+
+    def spy(*args, **kwargs):
+        seen["peddy"] = kwargs.get("peddy")
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(vcq.api, "run", spy)
+    code = main(
+        [
+            "run",
+            tiny["modes"]["balanced"]["vcf"],
+            "--build",
+            "sim",
+            "--ped",
+            tiny["ped"],
+            "--window",
+            "200000",
+            "--out",
+            str(tmp_path),
+            "--no-peddy",
+        ]
+    )
+    assert code == 0 and seen["peddy"] is False
+    assert "disabled by user" in capsys.readouterr().out

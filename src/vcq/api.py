@@ -49,6 +49,7 @@ def run(
     seed: int = 0,
     max_related_samples: int = 1000,
     chroms: list[str] | None = None,
+    peddy: bool = True,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -93,6 +94,9 @@ def run(
         Restrict the run to these contigs, for example ``["22"]``. The scan,
         the window plan, every per-Mb denominator, and the tables then cover
         only these contigs. ``None`` uses every contig the VCF declares.
+    peddy
+        Check a supplied pedigree with peddy (the default). ``False`` skips
+        the check and records it as skipped, "disabled by user".
 
     Returns
     -------
@@ -106,14 +110,19 @@ def run(
         the build always excludes (Y, the mitochondrion).
     """
     started = time.time()
-    config = RunConfig(genome=BUILDS[build], threads=threads, window=window)
+    config = RunConfig(genome=BUILDS[build], threads=threads, window=window, check_pedigree=peddy)
     if chroms is not None:
         chroms = _check_chroms(chroms, reader.contig_names(vcf), config.genome)
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
     # never reach the transmission counters.
-    check = peddy_check(vcf, pedigree, config.genome) if pedigree else PedigreeCheck.skipped("no pedigree supplied")
+    if not pedigree:
+        check = PedigreeCheck.skipped("no pedigree supplied")
+    elif not config.check_pedigree:
+        check = PedigreeCheck.skipped("disabled by user")
+    else:
+        check = peddy_check(vcf, pedigree, config.genome)
     n_trios_listed = int(len(ped.trios))
     ped, applied = apply_check(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
