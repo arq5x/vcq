@@ -56,22 +56,32 @@ ruff check src tests && ruff format --check src tests
 
 - Name: `vcq`. Python on cyvcf2. Interactive HTML report.
 - Humans (GRCh38) first; non-human species are deferred.
-- Pedigree is optional; when present on real data, use peddy to compute
-  relatedness and validate the pedigree (`scan/sketch.py:peddy_check` is the
-  stub).
+- Pedigree is optional. On GRCh37/GRCh38, every run (every mode, with or
+  without a pedigree) checks relatedness with peddy and projects ancestry
+  onto peddy's 1000 Genomes panel (`scan/sketch.py:peddy_check`,
+  `scan/ancestry.py`; decision 0011). A supplied pedigree is validated and
+  contradicted trios are dropped; cryptic relatives are reported but stay
+  founders. `--no-peddy` turns both checks off. peddy is a core dependency.
+- Per-sample outlier flags compare a sample with its predicted ancestry
+  group (at least 10 samples), else the whole cohort, because
+  heterozygosity differs by ancestry.
 - IBD segments are to be inferred internally from IBS on unphased genotypes
   (IBIS / KING style), from common high-confidence SNVs only.
 - gVCF reference-confidence blocks are deferred.
 - Both joint-genotyped and merged single-sample VCFs must be supported;
-  merged input gets bounded estimates (not yet implemented).
+  merged input is detected and gets bounded estimates (decision 0009;
+  thresholds untested on real data).
 - An overall score, goodness-of-fit statistics, and dataset comparison are
-  required (score and basic comparison exist; fit statistics and the paired
-  bootstrap do not).
+  required. The score, estimator-agreement statistics (decision 0008, not
+  yet in the grade), and the paired bootstrap comparison (decision 0010)
+  exist; the population fit index, which needs reference callsets, does not.
 - Positive controls measure recall directly (implemented).
 - Per-chromosome variant distribution view (implemented).
 
 ## What the prototype has not seen
 
-Real data. Everything is validated on `vcq.simulate` output only. Expect
+Much real data. Accuracy is validated on `vcq.simulate` output only. The one
+real run so far is 1000 Genomes chr22 (`docs/validation.md`), a smoke test
+with no truth set; it is too small for ancestry or relatedness. Expect
 surprises from multi-allelic sites, indels, missing AD, depth variation,
-ancestry structure, and scale.
+ancestry structure, and scale. `--chroms` restricts a run to named contigs.

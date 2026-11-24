@@ -11,3 +11,8 @@ out/
 example/
 /report/
 shots/
+# agent worktrees and large local test inputs
+/.claude/worktrees/
+/*.vcf.gz
+/*.vcf.gz.tbi
+/*.vcf.gz.csi
