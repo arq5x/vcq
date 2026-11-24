@@ -70,6 +70,21 @@ def contig_lengths(path: str) -> dict[str, int]:
     return lengths
 
 
+def contig_names(path: str) -> list[str]:
+    """Every contig declared in the VCF header, in header order.
+
+    Unlike :func:`contig_lengths`, this keeps contigs whose header line has no
+    length, so the planner can still fall back to the build's reference length.
+    """
+    vcf = VCF(path)
+    try:
+        names = list(vcf.seqnames)
+    except (AttributeError, ValueError):
+        names = []
+    vcf.close()
+    return names
+
+
 def has_index(path: str) -> bool:
     """True if a tabix or CSI index sits next to ``path``."""
     return os.path.exists(path + ".tbi") or os.path.exists(path + ".csi")
