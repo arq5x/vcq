@@ -15,6 +15,15 @@
 - Variant class (SNV/insertion/deletion/MNV) counted per site
   (`meta.class_sites`); see docs/decisions/0006-variant-class-axis.md.
 - Per-sample outlier flags are suppressed below a minimum cohort size.
+- `--chroms` (comma-separated) and `chroms=` on `vcq.run`/`vcq.compare`
+  restrict a run to named contigs. The scan, the sampled-window plan, the
+  window total, and every per-Mb denominator cover only those contigs;
+  recorded as `meta.chroms` (`null` when unrestricted). Unknown or excluded
+  contig names are an error.
+- Fix: windowed scans (sketch/quick, and region queries) counted a record
+  twice when it spanned a window edge; a window now keeps only records whose
+  POS lies inside it.
+- `--build` help lists every build (GRCh38, GRCh37, b37, sim).
 
 ## 0.0.1 (prototype)
 

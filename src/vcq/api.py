@@ -48,6 +48,7 @@ def run(
     windows: int | None = None,
     seed: int = 0,
     max_related_samples: int = 1000,
+    chroms: list[str] | None = None,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -85,14 +86,26 @@ def run(
         Seed for window selection in sampled modes.
     max_related_samples
         Cap on samples considered for relatedness inference. Not yet used.
+    chroms
+        Restrict the run to these contigs, for example ``["22"]``. The scan,
+        the window plan, every per-Mb denominator, and the tables then cover
+        only these contigs. ``None`` uses every contig the VCF declares.
 
     Returns
     -------
     RunResult
         Score, estimates, per-sample metrics, and everything the report shows.
+
+    Raises
+    ------
+    ValueError
+        If ``chroms`` names a contig the VCF header does not declare, or one
+        the build always excludes (Y, the mitochondrion).
     """
     started = time.time()
     config = RunConfig(genome=BUILDS[build], threads=threads, window=window)
+    if chroms is not None:
+        chroms = _check_chroms(chroms, reader.contig_names(vcf), config.genome)
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
@@ -103,13 +116,14 @@ def run(
     if sampled:
         budget = windows if windows is not None else default_windows[mode]
         plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
-                            config.genome, mode, budget, config.window, seed)
-        result = scan(vcf, ped, config, control_set, regions=[f"{c}:{s}-{e}" for c, s, e in plan])
+                            config.genome, mode, budget, config.window, seed, chroms)
+        result = scan(vcf, ped, config, control_set,
+                      regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms)
         counters = result.counters
         autosome_mb, x_mb = scanned_mb(plan, config.genome)
-        windows_scanned, windows_total = len(plan), _total_windows(vcf, config)
+        windows_scanned, windows_total = len(plan), _total_windows(vcf, config, chroms)
     else:
-        result = scan(vcf, ped, config, control_set)
+        result = scan(vcf, ped, config, control_set, chroms=chroms)
         counters = result.counters
         autosome_mb, x_mb, unknown = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
         if unknown:
@@ -163,7 +177,7 @@ def run(
             "x_mb": x_mb,
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
-            "seed": seed, "scanned_mb": autosome_mb,
+            "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__, "score_version": SCORE_VERSION,
@@ -279,11 +293,31 @@ def _scanned_mb(
     return autosome / 1e6, x / 1e6, sorted(unknown)
 
 
-def _total_windows(vcf: str, config: RunConfig) -> int:
-    """How many windows the full genome would tile, for the sampled fraction."""
+def _total_windows(vcf: str, config: RunConfig, chroms: list[str] | None = None) -> int:
+    """Windows the whole genome (or just ``chroms``) would tile, for the sampled fraction."""
     plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
-                        config.genome, "full", None, config.window, 0)
+                        config.genome, "full", None, config.window, 0, chroms)
     return len(plan)
+
+
+def _check_chroms(chroms: list[str], declared: list[str], genome: GenomeConfig) -> list[str]:
+    """Validate a ``--chroms`` list against the VCF header and the build.
+
+    Returns the names stripped and de-duplicated, in the order given. A typo
+    or the wrong naming convention (``chr22`` against a b37 file) is an error
+    rather than an empty run, which would otherwise report nothing quietly.
+    """
+    names = list(dict.fromkeys(c.strip() for c in chroms if c.strip()))
+    if not names:
+        raise ValueError("chroms is empty")
+    missing = [c for c in names if c not in declared]
+    if missing:
+        shown = ", ".join(declared[:5]) + (", ..." if len(declared) > 5 else "")
+        raise ValueError(f"contig(s) {missing} are not declared in the VCF header (it has {shown})")
+    excluded = [c for c in names if c in genome.excluded]
+    if excluded:
+        raise ValueError(f"contig(s) {excluded} are always excluded for build {genome.name}")
+    return names
 
 
 # --------------------------------------------------------------------------

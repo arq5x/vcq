@@ -39,6 +39,16 @@ def _selected(regions: list[str], window: int) -> set[tuple[str, int]]:
     return out
 
 
+def _scan_contigs(path, pedigree, config, controls, keep):
+    """Single pass that keeps only sites on the contigs in ``keep``."""
+    acc = Accumulator(pedigree, config, controls)
+    for site in reader.iter_sites(path):
+        if site is not None and site.chrom not in keep:
+            continue
+        acc.add(site)
+    return acc.counters
+
+
 def _scan_selected(path, pedigree, config, controls, selected):
     """Single pass that keeps only sites inside the selected windows."""
     acc = Accumulator(pedigree, config, controls)
@@ -55,6 +65,7 @@ def scan(
     config: RunConfig,
     controls: ControlSet | None = None,
     regions: list[str] | None = None,
+    chroms: list[str] | None = None,
 ) -> ScanResult:
     """Read ``path`` once and return its counters.
 
@@ -66,11 +77,14 @@ def scan(
     windows are scanned: via the index when present, otherwise in a single
     pass that skips sites outside the selected windows (no decode saving).
     Without ``regions`` the whole file is scanned, as before.
+
+    With ``chroms``, only those contigs are scanned and reported in
+    ``ScanResult.contigs``; ``regions`` should then lie on them too.
     """
     contigs = {
         name: length
         for name, length in reader.contig_lengths(path).items()
-        if name not in config.genome.excluded
+        if name not in config.genome.excluded and (chroms is None or name in chroms)
     }
     if regions is not None:
         if reader.has_index(path):
@@ -85,6 +99,21 @@ def scan(
                 counters.merge(part)
         else:
             counters = _scan_selected(path, pedigree, config, controls, _selected(regions, config.window))
+        return ScanResult(counters=counters, contigs=contigs)
+
+    if chroms is not None and not reader.has_index(path):
+        counters = _scan_contigs(path, pedigree, config, controls, set(chroms))
+        return ScanResult(counters=counters, contigs=contigs)
+    if chroms is not None:
+        jobs = [(path, name, pedigree, config, controls) for name in chroms]
+        if config.threads > 1 and len(jobs) > 1:
+            with Pool(min(config.threads, len(jobs))) as pool:
+                parts = pool.map(_scan_region, jobs)
+        else:
+            parts = [_scan_region(job) for job in jobs]
+        counters = parts[0]
+        for part in parts[1:]:
+            counters.merge(part)
         return ScanResult(counters=counters, contigs=contigs)
 
     if config.threads > 1 and reader.has_index(path) and contigs:

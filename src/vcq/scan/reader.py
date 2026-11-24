@@ -102,11 +102,18 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
         VCF or BCF path. Region queries need an index.
     region
         Optional region string such as ``"chr1"`` or ``"chr1:1-1000000"``.
+        With a ``start-end`` span, only records whose POS lies inside it are
+        yielded, so a record spanning two adjacent windows is counted once.
     """
     vcf = VCF(path, gts012=True)
     has_ad = vcf.contains("AD")
     records = vcf(region) if region else vcf
+    # The index query returns every record that overlaps the span, including
+    # deletions that start in the previous window; keep only those starting here.
+    start = int(region.rsplit(":", 1)[1].split("-")[0]) if region and ":" in region else None
     for v in records:
+        if start is not None and v.POS < start:
+            continue
         if len(v.ALT) != 1:
             yield None
             continue

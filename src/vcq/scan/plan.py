@@ -36,6 +36,7 @@ def plan_windows(
     windows: int | None,
     window: int,
     seed: int,
+    chroms: list[str] | None = None,
 ) -> list[Region]:
     """Plan which windows to scan.
 
@@ -55,6 +56,10 @@ def plan_windows(
         Window size in base pairs (``RunConfig.window``).
     seed
         Seed for window selection.
+    chroms
+        Restrict the plan to these contigs (``--chroms``); ``None`` plans
+        every declared contig. Restricting here keeps sampled windows, the
+        window total, and the per-Mb denominator on the same contigs.
 
     Returns
     -------
@@ -62,8 +67,9 @@ def plan_windows(
         1-based inclusive windows, grouped by contig in ``declared`` order.
     """
     candidates: list[Region] = []
+    keep = set(chroms) if chroms is not None else None
     for contig in declared:
-        if contig in genome.excluded:
+        if contig in genome.excluded or (keep is not None and contig not in keep):
             continue
         length = _resolved_length(contig, header_lengths, genome)
         if length > 0:

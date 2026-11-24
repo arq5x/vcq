@@ -13,7 +13,7 @@ from vcq import __version__
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--build", default="GRCh38", help="genome build (GRCh38 or sim)")
+    p.add_argument("--build", default="GRCh38", help="genome build: GRCh38, GRCh37, b37, or sim")
     p.add_argument("--ped", help="pedigree file (PED); enables transmission estimates")
     p.add_argument("--controls", help="positive-control variants (TSV); enables direct recall")
     p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
@@ -25,7 +25,13 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--seed", type=int, default=0, help="seed for window sampling")
     p.add_argument("--max-related-samples", type=int, default=1000,
                    help="cap on samples used for relatedness (when implemented)")
+    p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or chr1,chr2)")
     p.add_argument("--out", required=True, help="output directory")
+
+
+def _chroms(value: str | None) -> list[str] | None:
+    """Split a ``--chroms`` value; ``None`` means every contig."""
+    return value.split(",") if value else None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,6 +70,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        return _dispatch(args)
+    except ValueError as err:
+        # A bad --chroms is a usage error: report it without a traceback.
+        if getattr(args, "chroms", None):
+            sys.exit(f"vcq {args.command}: {err}")
+        raise
+
+
+def _dispatch(args: argparse.Namespace) -> int:
 
     if args.command == "run":
         from vcq.api import run
@@ -71,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         result = run(args.vcf, build=args.build, pedigree=args.ped, controls=args.controls,
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
-                     max_related_samples=args.max_related_samples)
+                     max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms))
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -87,7 +103,8 @@ def main(argv: list[str] | None = None) -> int:
                              pedigree=args.ped, controls=args.controls, bundle=args.bundle,
                              threads=args.threads, window=args.window, mode=args.mode,
                              windows=args.windows, seed=args.seed,
-                             max_related_samples=args.max_related_samples)
+                             max_related_samples=args.max_related_samples,
+                             chroms=_chroms(args.chroms))
         comparison.write(args.out)
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
