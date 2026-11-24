@@ -9,7 +9,7 @@ tested, and documented in this repository.
 | --- | --- |
 | 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`, `vcq.compare`), result dataclasses, JSON schema v1, CI workflow |
 | 1. Scan and counters | Single reader, additive counters, per-contig parallel scan, pedigree parsing, sex inference |
-| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) |
+| 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by peddy or listed in the pedigree) |
 | 3. Minimal report | Self-contained HTML with seven tabs, linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
@@ -44,7 +44,9 @@ tested, and documented in this repository.
    common-variant recall, frequency concordance, mutation spectrum and
    constraint estimators.
 5. **A sensitivity estimator that needs no extra input,** so a VCF-only run
-   can produce a score.
+   can produce a score. `sharing` now gives one whenever the cohort holds
+   close relatives that peddy finds, with no pedigree; a cohort of
+   unrelated people still needs a bundle, controls, or trios.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD
    discordance, private variants versus IBD coverage).
 7. **Scoring completion.** Done: estimator-agreement statistics (Q, I^2,

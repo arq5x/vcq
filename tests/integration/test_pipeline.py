@@ -25,7 +25,9 @@ def result(tiny, tiny_kwargs):
 
 def test_every_estimator_runs_with_full_inputs(result):
     names = {e.estimator for e in result.estimates}
-    assert names == {"hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "transmission", "controls"}
+    assert names == {
+        "hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "sharing", "transmission", "controls",
+    }
     assert result.skipped == []
     assert result.score is not None and result.score.grade == "A"
 
@@ -47,7 +49,7 @@ def test_score_bounds(result):
 def test_vcf_only_run_skips_with_reasons(tiny):
     r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim")
     skipped = {s.estimator: s.reason for s in r.skipped}
-    assert set(skipped) == {"rarefaction", "spectrum", "transmission", "controls"}
+    assert set(skipped) == {"rarefaction", "spectrum", "sharing", "transmission", "controls"}
     assert all(skipped.values())
     assert r.score is None  # no sensitivity estimator without extra inputs
 

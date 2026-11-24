@@ -44,6 +44,9 @@ class Pedigree:
         Extra carrier-spectrum strata: name (an ancestry label, or
         ``"covered"``) to a boolean sample mask, intersected with the
         spectrum set when counting. ``None`` for the whole set only.
+    relatives
+        Close-relative pairs whose rare-variant sharing is counted:
+        ``(index_a, index_b, relationship)`` (:func:`relative_pairs`).
     """
 
     samples: tuple[str, ...]
@@ -52,6 +55,7 @@ class Pedigree:
     sex: np.ndarray
     spectrum: np.ndarray | None = None
     strata: dict[str, np.ndarray] | None = None
+    relatives: tuple[tuple[int, int, str], ...] = ()
 
     @property
     def n_founders(self) -> int:
@@ -546,6 +550,93 @@ def spectrum_set(
             }
         )
     return keep, pruned
+
+
+#: Identity-by-descent probabilities ``(k0, k1, k2)``: the chance that a
+#: pair shares 0, 1 or 2 chromosomes by descent at a site.
+IBD = {
+    "duplicate": (0.0, 0.0, 1.0),
+    "parent-child": (0.0, 1.0, 0.0),
+    "siblings": (0.25, 0.5, 0.25),
+    "second-degree": (0.5, 0.5, 0.0),
+}
+
+#: Nominal coefficient of relationship, ``k1 / 2 + k2``: the chance that a
+#: relative carries an allele a heterozygous person carries, by descent.
+RELATEDNESS = {kind: k1 / 2 + k2 for kind, (k0, k1, k2) in IBD.items()}
+
+
+def relative_pairs(
+    samples: tuple[str, ...] | list[str], judged: tuple[dict, ...] | list[dict], trios: np.ndarray
+) -> list[dict]:
+    """Close-relative pairs for the rare-variant sharing estimator.
+
+    Pairs come from the relatedness check (relationships in
+    :data:`CLOSE_RELATIONSHIPS`), and from the pedigree: each kept trio
+    gives two parent-child pairs, and children who share both parents are
+    siblings. A pair named by both keeps the relatedness check's name.
+
+    Returns
+    -------
+    list of dict
+        ``a``, ``b`` (sample indexes), ``sample_a``, ``sample_b``,
+        ``relationship``, ``r`` (:data:`RELATEDNESS`), ``k0`` and ``k1``
+        (:data:`IBD`), and ``source`` (``"relatedness"`` or ``"pedigree"``),
+        in a stable order.
+    """
+    index = {name: i for i, name in enumerate(samples)}
+    found: dict[frozenset, tuple[int, int, str, str]] = {}
+    for p in judged:
+        a, b, kind = index.get(p["sample_a"]), index.get(p["sample_b"]), p.get("relationship")
+        if a is not None and b is not None and a != b and kind in RELATEDNESS:
+            found[frozenset((a, b))] = (min(a, b), max(a, b), kind, "relatedness")
+    parents: dict[tuple[int, int], list[int]] = {}
+    for child, father, mother in np.asarray(trios).reshape(-1, 3).tolist():
+        for parent in (father, mother):
+            found.setdefault(
+                frozenset((child, parent)), (min(child, parent), max(child, parent), "parent-child", "pedigree")
+            )
+        parents.setdefault((father, mother), []).append(child)
+    for kids in parents.values():
+        for x, a in enumerate(kids):
+            for b in kids[x + 1 :]:
+                found.setdefault(frozenset((a, b)), (min(a, b), max(a, b), "siblings", "pedigree"))
+    return [
+        {
+            "a": a,
+            "b": b,
+            "sample_a": samples[a],
+            "sample_b": samples[b],
+            "relationship": kind,
+            "r": RELATEDNESS[kind],
+            "k0": IBD[kind][0],
+            "k1": IBD[kind][1],
+            "source": source,
+        }
+        for a, b, kind, source in sorted(found.values())
+    ]
+
+
+def families(n_samples: int, pairs: tuple[tuple[int, int, str], ...] | list) -> np.ndarray:
+    """For each pair, the pair and every sample related to either member.
+
+    Rare-variant sharing counts a variant as private to a pair only when no
+    one outside this set carries it, so other relatives (a second parent, a
+    sibling) neither hide nor fake sharing.
+
+    Returns
+    -------
+    numpy.ndarray
+        bool, shape ``(len(pairs), n_samples)``.
+    """
+    near = [{i} for i in range(n_samples)]
+    for a, b, *_ in pairs:
+        near[a].add(b)
+        near[b].add(a)
+    out = np.zeros((len(pairs), n_samples), dtype=bool)
+    for p, (a, b, *_) in enumerate(pairs):
+        out[p, list(near[a] | near[b])] = True
+    return out
 
 
 def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:

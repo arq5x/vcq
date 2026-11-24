@@ -5,6 +5,7 @@ from vcq.estimators import (  # noqa: F401
     controls,
     hemizygous,
     rarefaction,
+    sharing,
     spectrum,
     titv,
     transmission,

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New estimator `sharing`: rare-variant sharing between close relatives
+  (duplicates, parent-child, siblings, second-degree; nominal r of 1, 0.5,
+  0.5, 0.25), from peddy's judged pairs and the pedigree's trios. Sites
+  private to a pair's family give the false share of calls; rare sites a
+  heterozygous carrier shares with a few people outside the family give
+  sensitivity, after subtracting sharing not by descent from the IBD
+  probabilities. Bootstrap over families. New per-pair counters
+  (`Counters.private_inf` and kin, `Pedigree.relatives`,
+  `Context.relatives`). It needs no bundle, so a VCF of related people now
+  has a sensitivity estimate without a pedigree.
 - New estimator `spectrum`: fits a miss rate and singleton false positives
   to the carrier spectrum against the bundle's expectation
   (`stats.sfs_fit.fit_errors`), with a window block bootstrap; reports

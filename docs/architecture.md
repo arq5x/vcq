@@ -42,7 +42,10 @@ report/           JSON -> one self-contained HTML file
    stratum, and with a gnomAD bundle `"covered"` holds the samples whose
    label maps to one of its groups. The bundle is re-weighted by those
    labels' counts, and `Context.spectrum_stratum` tells estimators which
-   stratum the expectation describes.
+   stratum the expectation describes. `sketch.relative_pairs` lists close
+   relatives (from relatedness and the pedigree) for `Pedigree.relatives`;
+   the scan counts their rare-variant sharing per pair, and
+   `Context.relatives` names the pairs for the `sharing` estimator.
 4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or
@@ -63,8 +66,9 @@ with no parent in the cohort. The carrier spectrum goes one step further and
 also leaves out close relatives that peddy finds among the founders.
 
 **A trusted class and a test class.** Most estimators compare a class of
-calls that is almost certainly real (common variants, or variants seen in
-relatives) with a class under suspicion (singletons). The error rate is the
+calls that is almost certainly real (common variants, variants seen in
+relatives, or rare variants also seen outside a family) with a class under
+suspicion (singletons, or variants private to a family). The error rate is the
 mixture fraction that explains the difference.
 
 **Two units.** Every estimator reports false-positive calls per sample per

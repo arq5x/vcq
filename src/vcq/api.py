@@ -34,7 +34,17 @@ from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.plan import block_mb, plan_windows, scanned_mb
-from vcq.scan.sketch import MALE, Pedigree, PedigreeCheck, apply_check, infer_sex, peddy_check, spectrum_set
+from vcq.scan.sketch import (
+    MALE,
+    Pedigree,
+    PedigreeCheck,
+    apply_check,
+    families,
+    infer_sex,
+    peddy_check,
+    relative_pairs,
+    spectrum_set,
+)
 from vcq.scoring import SCORE_VERSION, score
 from vcq.scoring.compare import REPLICATES, BootstrapInput
 from vcq.scoring.fit import assess
@@ -179,6 +189,7 @@ def _run(
         ancestry = anc.AncestryResult.skipped("disabled by user")
     # Close relatives leave the carrier spectrum before the scan fills it.
     ped, spectrum = _spectrum(ped, check, ancestry)
+    ped, relatives = _relatives(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     provider = load_provider(bundle) if bundle else None
     # Ancestry labels split the carrier spectrum and weight a gnomAD bundle.
@@ -232,7 +243,8 @@ def _run(
     for message in check_build(result.contigs, config.genome):
         warnings.warn(f"vcq: {message}", stacklevel=2)
     ped = replace(ped, sex=infer_sex(counters.x_het, counters.x_homalt, ped.sex))
-    context = {"spectrum_stratum": stratum, "pairs": tuple(check.pairs), "n_pruned": len(spectrum["pruned"])}
+    context = {"spectrum_stratum": stratum, "pairs": tuple(check.pairs), "n_pruned": len(spectrum["pruned"]),
+               "relatives": relatives}
     labels = tuple(ancestry.label) if ancestry.status == "ok" else None
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
                   input_type=detection.input_type, ancestry=labels, **context)
@@ -582,6 +594,21 @@ def _spectrum(ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult)
     ped = replace(ped, spectrum=mask)
     return ped, {**record, "status": "pruned", "reason": "", "n_samples": ped.n_spectrum, "pruned": pruned,
                  "missing_from": "ancestry sites" if ancestry.missing is not None else "none (ties by sample order)"}
+
+
+def _relatives(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, tuple[dict, ...]]:
+    """Close-relative pairs for rare-variant sharing, from relatedness and the pedigree.
+
+    Each pair records ``n_outside``, the samples outside the pair's family
+    (:func:`vcq.scan.sketch.families`), against which background sharing is
+    measured.
+    """
+    judged = check.pairs if check.status == "ok" else ()
+    pairs = relative_pairs(ped.samples, judged, ped.trios)
+    triples = tuple((p["a"], p["b"], p["relationship"]) for p in pairs)
+    outside = len(ped.samples) - families(len(ped.samples), triples).sum(axis=1)
+    rows = tuple({**p, "n_outside": int(n)} for p, n in zip(pairs, outside))
+    return replace(ped, relatives=triples), rows
 
 
 def _strata(

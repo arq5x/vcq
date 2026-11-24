@@ -32,6 +32,10 @@ LABELS = np.array(["AFR", "AFR", "EUR", "EUR", "EUR", "AMR", "EUR", "EUR", "EUR"
 STRATIFIED = replace(
     PRUNED, strata={"AFR": LABELS == "AFR", "EUR": LABELS == "EUR", "AMR": LABELS == "AMR", "covered": LABELS != "AMR"}
 )
+#: The trio pairs and sibling pair as relatives, plus a duplicate pair among founders.
+RELATED = replace(
+    PED, relatives=((0, 6, "parent-child"), (2, 7, "parent-child"), (7, 8, "siblings"), (4, 5, "duplicate"))
+)
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
 
@@ -54,7 +58,7 @@ def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
 
 
 def assert_equal(a: Counters, b: Counters) -> None:
-    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO:
+    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO + Counters._PER_PAIR:
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
     for name in ("chrom_nonref", "carrier_hist", "window_counts"):
         x, y = getattr(a, name), getattr(b, name)
@@ -125,6 +129,31 @@ def test_each_stratum_counts_its_own_spectrum_samples(stream):
         assert len(hist) == len(members) + 1 and hist.sum() == len(autosomal), name
         assert (np.arange(len(hist)) * hist).sum() == sum(int((s.gt[members] > 0).sum()) for s in autosomal), name
     assert np.array_equal(c.total_carrier_hist(), counters_of(stream, ped=PRUNED).total_carrier_hist())
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_relative_pairs(stream, cut):
+    cut = min(cut, len(stream))
+    for config in (CONFIG, MERGED):
+        merged = counters_of(stream[:cut], config, RELATED).merge(counters_of(stream[cut:], config, RELATED))
+        assert_equal(merged, counters_of(stream, config, RELATED))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_sharing_counts_are_consistent(stream):
+    c = counters_of(stream, ped=RELATED)
+    assert c.private_inf.shape == (4, 2)
+    assert (c.private_shared <= c.private_inf).all() and (c.rare_shared <= c.rare_shared_inf).all()
+    assert (c.rare_alt >= c.rare_shared_inf).all()  # at least one outside allele each
+    assert (c.rare_alt_sq >= c.rare_alt).all()
+    # A duplicate pair's private sites are carried by one of the two and no one else
+    # (founders 4 and 5 have no other relatives).
+    autosomal = [s for s in stream if s.chrom != "chrX"]
+    only = sum(1 for s in autosomal if s.gt[4] > 0 and s.gt[5] >= 0 and ((s.gt > 0).sum() - (s.gt[5] > 0)) == 1)
+    assert c.private_inf[3, 0] == only
+    assert counters_of(stream).n_pairs == 0
 
 
 @settings(max_examples=40, deadline=None)

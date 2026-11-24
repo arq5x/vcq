@@ -19,7 +19,16 @@ SENSITIVITY_ONLY = {"controls"}
 
 
 def test_expected_estimators_are_registered():
-    assert NAMES == ["allele_fraction", "controls", "hemizygous", "rarefaction", "spectrum", "titv", "transmission"]
+    assert NAMES == [
+        "allele_fraction",
+        "controls",
+        "hemizygous",
+        "rarefaction",
+        "sharing",
+        "spectrum",
+        "titv",
+        "transmission",
+    ]
 
 
 @pytest.mark.parametrize("name", NAMES)

@@ -31,6 +31,7 @@ allele_fraction = "vcq.estimators.allele_fraction:AlleleFractionMixture"
 titv = "vcq.estimators.titv:TiTvMixture"
 rarefaction = "vcq.estimators.rarefaction:Rarefaction"
 spectrum = "vcq.estimators.spectrum:SpectrumFit"
+sharing = "vcq.estimators.sharing:RareSharing"
 transmission = "vcq.estimators.transmission:Transmission"
 controls = "vcq.estimators.controls:PositiveControls"
 

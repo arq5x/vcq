@@ -17,7 +17,7 @@ import numpy as np
 
 from vcq.config import RunConfig
 from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
-from vcq.scan.sketch import Pedigree
+from vcq.scan.sketch import Pedigree, families
 
 #: Frequency classes, defined on founders only.
 SINGLETON, RARE, COMMON = "singleton", "rare", "common"
@@ -27,6 +27,10 @@ CLASSES = (SINGLETON, RARE, COMMON)
 #: spectrum set, and the subset whose ancestry a gnomAD bundle covers. The
 #: other strata are ancestry labels (``"AFR"``, ...), from ``Pedigree.strata``.
 ALL, COVERED = "all", "covered"
+
+#: Rare-variant sharing: a site is "rare" for a relative pair when at most
+#: this fraction of the samples outside the pair's family carry it.
+SHARING_RARE_FRACTION = 0.20
 
 #: Variant classes: the first member of the per-stratum axis (roadmap item 3).
 SNV, INS, DEL, MNV = "snv", "ins", "del", "mnv"
@@ -159,6 +163,19 @@ class Counters:
         estimator (docs/decisions/0009-merged-input-bounds.md).
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
+    private_inf, private_shared, rare_shared_inf, rare_shared, rare_alt, rare_alt_sq
+        Rare-variant sharing per relative pair (``Pedigree.relatives``) and
+        direction, shape ``(n_pairs, 2)``; direction 0 reads the pair as
+        ``(a, b)``, direction 1 as ``(b, a)``. For the first member ``i``
+        carrying an autosomal variant with the second ``j`` called:
+        ``private_inf`` counts sites no one outside the pair's family
+        carries and ``private_shared`` those of them ``j`` carries. For
+        ``i`` heterozygous at a site carried by 1 to
+        :data:`SHARING_RARE_FRACTION` of the samples outside the family,
+        ``rare_shared_inf`` counts the sites, ``rare_shared`` those ``j``
+        carries, and ``rare_alt`` and ``rare_alt_sq`` sum the outside
+        samples' alternate allele count and its square (for the background
+        of sharing not by descent).
     """
 
     n_samples: int
@@ -167,6 +184,7 @@ class Counters:
     ab_bins: int
     n_spectrum: int | None = None
     strata: dict[str, int] | None = None
+    n_pairs: int = 0
     het: np.ndarray = field(init=False)
     homalt: np.ndarray = field(init=False)
     missing: np.ndarray = field(init=False)
@@ -190,6 +208,12 @@ class Counters:
     rare_tx_u: np.ndarray = field(init=False)
     common_inf_u: np.ndarray = field(init=False)
     common_tx_u: np.ndarray = field(init=False)
+    private_inf: np.ndarray = field(init=False)
+    private_shared: np.ndarray = field(init=False)
+    rare_shared_inf: np.ndarray = field(init=False)
+    rare_shared: np.ndarray = field(init=False)
+    rare_alt: np.ndarray = field(init=False)
+    rare_alt_sq: np.ndarray = field(init=False)
     chrom_nonref: dict[str, np.ndarray] = field(default_factory=dict)
     carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
@@ -210,6 +234,7 @@ class Counters:
         "rare_inf", "rare_tx", "common_inf", "common_tx",
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
     )
+    _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
     def __post_init__(self) -> None:
         if self.n_spectrum is None:
@@ -221,11 +246,13 @@ class Counters:
             setattr(self, name, np.zeros((self.n_samples, self.ab_bins), dtype=np.int64))
         for name in self._PER_TRIO:
             setattr(self, name, np.zeros(self.n_trios, dtype=np.int64))
+        for name in self._PER_PAIR:
+            setattr(self, name, np.zeros((self.n_pairs, 2), dtype=np.int64))
 
     # ------------------------------------------------------------------ merge
     def merge(self, other: "Counters") -> "Counters":
         """Add ``other`` into this object and return it."""
-        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO:
+        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO + self._PER_PAIR:
             getattr(self, name).__iadd__(getattr(other, name))
         for store, theirs in (
             (self.chrom_nonref, other.chrom_nonref),
@@ -273,10 +300,11 @@ class Counters:
         if not parts:
             raise ValueError("weighted_sum needs at least one part")
         first = parts[0]
-        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins, first.n_spectrum, first.strata)
+        out = cls(first.n_samples, first.n_founders, first.n_trios, first.ab_bins, first.n_spectrum, first.strata,
+                  first.n_pairs)
         w = np.asarray(weights, dtype=np.int64)
         used = [(int(k), p) for k, p in zip(w, parts) if k > 0]
-        for name in cls._PER_SAMPLE + cls._PER_SAMPLE_AB + cls._PER_TRIO:
+        for name in cls._PER_SAMPLE + cls._PER_SAMPLE_AB + cls._PER_TRIO + cls._PER_PAIR:
             total = getattr(out, name)
             for k, p in used:
                 total += k * getattr(p, name)
@@ -315,11 +343,15 @@ class Counters:
         """
         samples = np.asarray(samples, dtype=np.int64)
         trios = np.asarray(trios, dtype=np.int64)
-        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins, self.n_spectrum, self.strata)
+        out = Counters(len(samples), self.n_founders, len(trios), self.ab_bins, self.n_spectrum, self.strata,
+                       self.n_pairs)
         for name in self._PER_SAMPLE + self._PER_SAMPLE_AB:
             setattr(out, name, getattr(self, name)[samples])
         for name in self._PER_TRIO:
             setattr(out, name, getattr(self, name)[trios])
+        # Pair counts describe fixed pairs, like the site-level fields.
+        for name in self._PER_PAIR:
+            setattr(out, name, getattr(self, name).copy())
         out.chrom_nonref = {k: v[samples] for k, v in self.chrom_nonref.items()}
         out.carrier_hist = dict(self.carrier_hist)
         out.window_counts = dict(self.window_counts)
@@ -368,7 +400,18 @@ class Accumulator:
             ab_bins=config.ab_bins,
             n_spectrum=pedigree.n_spectrum,
             strata={name: len(idx) for name, idx in self.strata},
+            n_pairs=len(pedigree.relatives),
         )
+        # Rare-variant sharing: for each sample, the (pair, direction) entries
+        # in which it is the carrier, and each pair's family and rare cap.
+        self.family = families(len(pedigree.samples), pedigree.relatives)
+        outside = len(pedigree.samples) - self.family.sum(axis=1)
+        self.rare_cap = np.maximum(1, np.floor(SHARING_RARE_FRACTION * outside)).astype(np.int64)
+        self.as_carrier: dict[int, list[tuple[int, int, int]]] = {}
+        for p, (a, b, _) in enumerate(pedigree.relatives):
+            self.as_carrier.setdefault(a, []).append((p, 0, b))
+            self.as_carrier.setdefault(b, []).append((p, 1, a))
+        self.max_carriers = int((self.rare_cap + self.family.sum(axis=1)).max()) if len(self.family) else 0
 
     def _ab_bins(self, site: Site, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Allele-fraction bin for each sample in ``idx`` that has depth."""
@@ -453,6 +496,8 @@ class Accumulator:
         if window is None:
             window = c.window_counts[key] = np.zeros(2, dtype=np.int64)
         window += (1, int(nonref.sum()))
+        if self.as_carrier:
+            self._sharing(g)
         if carriers == 0:
             return  # seen only in non-founders; nothing more to count
         af = fg[fg > 0].sum() / (2 * called) if called else 0.0
@@ -490,6 +535,30 @@ class Accumulator:
                 self._transmission(g, c.common_inf, c.common_tx)
                 if self.merged:
                     self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
+
+    def _sharing(self, g: np.ndarray) -> None:
+        """Count rare-variant sharing for every relative pair with a carrier at this site."""
+        carriers = np.flatnonzero(g > 0)
+        if len(carriers) == 0 or len(carriers) > self.max_carriers:
+            return  # too common for any pair's rare class
+        c = self.counters
+        dose = g[carriers].astype(np.int64)  # 1 or 2 alternate alleles per carrier
+        for i in carriers.tolist():
+            for p, d, j in self.as_carrier.get(i, ()):
+                if g[j] < 0:
+                    continue
+                shared = int(g[j] > 0)
+                inside = self.family[p, carriers]
+                others = len(carriers) - int(inside.sum())
+                if others == 0:
+                    c.private_inf[p, d] += 1
+                    c.private_shared[p, d] += shared
+                elif others <= self.rare_cap[p] and g[i] == HET:
+                    alt = int(dose[~inside].sum())
+                    c.rare_shared_inf[p, d] += 1
+                    c.rare_shared[p, d] += shared
+                    c.rare_alt[p, d] += alt
+                    c.rare_alt_sq[p, d] += alt * alt
 
     def _transmission(self, g: np.ndarray, informative_out: np.ndarray, transmitted_out: np.ndarray) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,

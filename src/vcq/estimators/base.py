@@ -140,6 +140,10 @@ class Context:
         from the spectrum set.
     n_pruned
         Founders pruned from the spectrum set as close relatives.
+    relatives
+        The pairs whose rare-variant sharing the counters hold, in the order
+        of ``Counters.private_inf`` (rows of
+        :func:`vcq.scan.sketch.relative_pairs` plus ``n_outside``).
     """
 
     counters: Counters
@@ -155,6 +159,7 @@ class Context:
     ancestry: tuple[str, ...] | None = None
     pairs: tuple[dict, ...] = ()
     n_pruned: int = 0
+    relatives: tuple[dict, ...] = ()
 
     @property
     def n_spectrum(self) -> int:

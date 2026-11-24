@@ -20,7 +20,7 @@ from vcq.simulate import simulate
 
 pytestmark = pytest.mark.slow
 
-FP_ESTIMATORS = ["hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "transmission"]
+FP_ESTIMATORS = ["hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "sharing", "transmission"]
 
 MODES = {
     "clean": {"fp_per_mb": 0.0, "fn": 0.0},
@@ -66,7 +66,7 @@ def test_null_no_errors_means_near_zero(runs, estimator):
 
 
 @pytest.mark.parametrize("label", ["clean", "balanced", "lossy"])
-@pytest.mark.parametrize("estimator", ["controls", "transmission", "rarefaction", "spectrum"])
+@pytest.mark.parametrize("estimator", ["controls", "transmission", "rarefaction", "spectrum", "sharing"])
 def test_sensitivity_recovery(runs, label, estimator):
     """Recovery: sensitivity within 0.07 of the truth."""
     result = runs[label]

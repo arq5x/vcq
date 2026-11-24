@@ -112,6 +112,7 @@ evidence.
 | `allele_fraction` | Are singleton hets shaped like real hets?         | False positives | AD field      |
 | `titv`            | Do singletons have a real transition fraction?    | False positives | Nothing extra |
 | `transmission`    | Do parental variants reach the children?          | Both            | Pedigree      |
+| `sharing`         | Do relatives share rare variants as often as `r`? | Both            | Relatives     |
 | `rarefaction`     | Does discovery grow like a real population?       | Both            | Bundle        |
 | `spectrum`        | Is the carrier spectrum the right shape and size? | Both            | Bundle        |
 | `controls`        | Are your positive controls found?                 | Missed variants | Controls file |
