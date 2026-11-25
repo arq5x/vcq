@@ -21,3 +21,4 @@ dist/
 /*.bcf
 /*.bcf.csi
 /*.html/
+/*.bed
