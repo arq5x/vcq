@@ -2,7 +2,7 @@
 
 ## What it estimates
 
-False-positive calls per sample per Mb (`fp_per_mb`).
+False-positive calls per sample per Mb (`fp_per_mb`; X Mb of the run's territory, so target Mb on an exome).
 
 ## Assumption
 

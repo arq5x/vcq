@@ -13,6 +13,7 @@ tested, and documented in this repository.
 | 3. Minimal report | Self-contained HTML with eleven tabs (including Ancestry, Relatedness, Spectrum, Sharing), linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
+| Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
 ## Next, in order

@@ -23,6 +23,7 @@ pytest -m slow                     # statistical recovery tests, ~40 s
 python benchmarks/validate_simulation.py   # estimates vs simulated truth
 python benchmarks/performance.py           # scan throughput
 vcq simulate --out example/        # example data with known error rates
+vcq run x.bcf --assay exome --targets capture.bed   # exome: rates per target Mb
 ruff check src tests && ruff format --check src tests
 ```
 
@@ -56,6 +57,9 @@ ruff check src tests && ruff format --check src tests
 
 - Name: `vcq`. Python on cyvcf2. Interactive HTML report.
 - Humans (GRCh38) first; non-human species are deferred.
+- `--assay genome|exome` (default genome). Exome needs `--targets BED`
+  (padding 50 bp); rates are per target Mb; sampled modes are genome-only
+  (decision 0016).
 - Only autosomes 1-22 and X are analysed, named with or without `chr`
   (`GenomeConfig.analyzed`, decision 0015).
 - Pedigree is optional. On GRCh37/GRCh38, every run (every mode, with or

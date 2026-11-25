@@ -1,6 +1,6 @@
 # 0005: Per-Mb rates are normalized by the length actually scanned
 
-Date: 2026-11-23. Status: accepted.
+Date: 2026-11-23. Status: accepted; extended by 0016 (the denominator is the run's territory, which for an exome is the capture targets).
 
 ## Decision
 

@@ -60,6 +60,11 @@ report/           JSON -> one self-contained HTML file
 7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
    template.
 
+`scan.territory` builds the run's `Territory` (genome contigs or padded capture
+targets) before the scan. The planner, the reader (off-target records are
+counted, not scanned), every per-Mb denominator and bundle matching all take
+their lengths from it (decision 0016).
+
 ## The ideas that hold it together
 
 **Founders define frequency.** Relatives share rare variants, so frequency
