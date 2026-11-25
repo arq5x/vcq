@@ -27,15 +27,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vcq.config import SIMULATED, core_name
+from vcq.config import SIMULATED, UsageError, core_name
 from vcq.scan.territory import Territory
 
 #: Chromosome length for ``vcq simulate --assay exome`` (the CLI default); an
 #: exome needs longer chromosomes than a genome for the same number of targets.
 EXOME_CHROM_LENGTH = 20_000_000
-#: Probability that a true variant outside the targets is still called, and
-#: the off-target error rate as a fraction of the on-target ``fp_per_mb``.
-OFF_TARGET_KEEP = 0.02
+#: Off-target records as a share of on-target ones, for true variants and for
+#: errors alike (a real exome has a few percent of records off target).
+OFF_TARGET_SHARE = 0.03
 #: Offset of the exome-only random generator from the cohort seed.
 _EXOME_SEED_OFFSET = 104_729
 
@@ -203,26 +203,29 @@ def _depths(g, is_fp_row, half_depth, rng, mean_depth=30):
     return depth - alt, alt
 
 
-def _targets(length: int, fraction: float, rng) -> np.ndarray:
+def _targets(length: int, fraction: float, rng, padding: int = 0) -> np.ndarray:
     """Exon-like capture targets for one chromosome.
 
     Genes start at uniform positions and have 4-12 exons of 100-300 bp
     separated by 1,000-8,000 bp introns; genes are added until the exons
-    cover ``fraction * length`` bp, then overlapping spans are merged.
+    cover ``fraction * length`` bp, then overlapping spans are merged. Every
+    target lies at least ``padding`` bp from both chromosome ends, so the
+    padded territory never runs past the chromosome.
 
     Returns
     -------
     numpy.ndarray
         Shape ``(k, 2)`` of 1-based inclusive ``(start, end)``, sorted.
     """
+    lo, hi = padding + 1, length - padding
     spans: list[tuple[int, int]] = []
     exon_bp = 0
     while exon_bp < fraction * length:
-        pos = int(rng.integers(1, length))
+        pos = int(rng.integers(lo, hi))
         for _ in range(int(rng.integers(4, 13))):
             size = int(rng.integers(100, 301))
-            end = min(pos + size - 1, length)
-            if pos > length:
+            end = min(pos + size - 1, hi)
+            if pos > hi:
                 break
             spans.append((pos, end))
             exon_bp += end - pos + 1
@@ -255,9 +258,11 @@ def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool,
 
     With a ``territory`` (exome), every new draw comes from ``xrng`` so the
     cohort generator ``rng`` is consumed as for a genome: true variants
-    outside the territory are kept with probability ``OFF_TARGET_KEEP``;
+    outside the territory are kept so that they number ``OFF_TARGET_SHARE``
+    of the on-target ones;
     false positives are placed uniformly over the territory's bases, plus
-    off-target errors at ``OFF_TARGET_KEEP * fp_per_mb`` per Mb outside it.
+    off-target errors number ``OFF_TARGET_SHARE`` of each sample's expected
+    on-target errors.
     The tallies count on-target sites only.
     """
     g_true = chrom.cohort
@@ -316,10 +321,11 @@ def _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropp
     n = g_true.shape[1]
     iv = territory.intervals[core_name(chrom.name)]
     on = territory.contains_many(chrom.name, chrom.pos)
-    keep = on | (xrng.random(len(chrom.pos)) < OFF_TARGET_KEEP)
+    n_off = int((~on).sum())
+    p_keep = min(1.0, OFF_TARGET_SHARE * int(on.sum()) / max(n_off, 1))
+    keep = on | (xrng.random(len(chrom.pos)) < p_keep)
     terr_bp = int((iv[:, 1] - iv[:, 0] + 1).sum())
     terr_mb = terr_bp / 1e6
-    off_mb = (chrom.length - terr_bp) / 1e6
 
     pool = _on_territory(iv, xrng, max(1, int(50 * terr_mb)))
     taken = set(chrom.pos.tolist())
@@ -331,7 +337,7 @@ def _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropp
         positions = np.where(systematic, xrng.choice(pool, size=k), _on_territory(iv, xrng, k))
         for p in set(positions.tolist()) - taken:
             fp_sites.setdefault(p, []).append(s)
-        k_off = xrng.poisson(OFF_TARGET_KEEP * mode["fp_per_mb"] * off_mb)
+        k_off = xrng.poisson(OFF_TARGET_SHARE * mode["fp_per_mb"] * terr_mb)
         stray = xrng.integers(1, chrom.length, size=k_off)
         stray = stray[~territory.contains_many(chrom.name, stray)]
         for p in set(stray.tolist()) - taken:
@@ -359,6 +365,9 @@ def _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropp
         "retained": ((g_true[on] > 0) & ~dropped[on]).sum(axis=0),
         "fp": fp_count,
         "n_off_errors": len(off_sites),
+        "n_fp_sites": len(fp_sites),
+        "n_on_true_rows": int((g_called.any(axis=1) & on).sum()),
+        "n_off_true_rows": int((g_called.any(axis=1) & keep & ~on).sum()),
     }
     return rows, tallies
 
@@ -390,7 +399,7 @@ def simulate(
 
     ``assay="exome"`` also writes ``targets.bed`` (0-based, exon-like
     intervals covering about ``target_fraction`` of every chromosome, X
-    included). True variants are called on target (a ``OFF_TARGET_KEEP``
+    included). True variants are called on target (an ``OFF_TARGET_SHARE``
     share of off-target ones too), errors are planted over the target bases
     padded by ``padding`` bp, plus a few off-target errors, and the truth
     (``fp_per_mb``, sensitivity, precision) counts on-target sites per
@@ -402,6 +411,8 @@ def simulate(
 
     Returns a manifest dict with the file paths and the true rates.
     """
+    if assay == "exome" and not 0 < target_fraction < 1:
+        raise UsageError(f"target_fraction must be between 0 and 1, got {target_fraction}")
     if assay not in ("genome", "exome"):
         raise ValueError(f"assay must be 'genome' or 'exome', not {assay!r}")
     if merged not in (None, "missing", "ref"):
@@ -447,7 +458,7 @@ def simulate(
         targets_path = os.path.join(out_dir, "targets.bed")
         with open(targets_path, "w") as out:
             for name in chrom_names:
-                for start, end in _targets(chrom_length, target_fraction, xrng):
+                for start, end in _targets(chrom_length, target_fraction, xrng, padding):
                     out.write(f"{name}\t{start - 1}\t{end}\n")
         territory = Territory.from_bed(targets_path, padding, SIMULATED)
 
@@ -489,11 +500,12 @@ def simulate(
                         target_autosome_mb=autosome_mb)
     for label, mode in modes.items():
         rows, total = [], {"true": 0, "retained": 0, "fp": 0}
-        n_off_errors = 0
+        counts = dict.fromkeys(("n_off_errors", "n_fp_sites", "n_on_true_rows", "n_off_true_rows"), 0)
         for c in chroms:
             chrom_rows, tallies = _call_mode(c, mode, male, rng, anomalies, territory, xrng)
             rows += chrom_rows
-            n_off_errors += tallies.get("n_off_errors", 0)
+            for key in counts:
+                counts[key] += tallies.get(key, 0)
             if not c.is_x:
                 for key in total:
                     total[key] = total[key] + tallies[key]
@@ -516,7 +528,9 @@ def simulate(
         }
         if territory is not None:
             truth.update(assay="exome", targets=targets_path, padding=padding,
-                         target_autosome_mb=autosome_mb, n_off_target_errors=n_off_errors)
+                         target_autosome_mb=autosome_mb, n_off_target_errors=counts["n_off_errors"],
+                         n_fp_sites=counts["n_fp_sites"], n_on_target_true_rows=counts["n_on_true_rows"],
+                         n_off_target_true_rows=counts["n_off_true_rows"])
         truth_path = os.path.join(out_dir, f"{label}.truth.json")
         with open(truth_path, "w") as out:
             json.dump(truth, out, indent=2)

@@ -57,7 +57,7 @@ def reference_cohort(tmp_path_factory):
 def tiny_exome(tmp_path_factory):
     """A small simulated exome: targets, truth per target Mb, and an exome bundle.
 
-    Returns the simulator's manifest with ``bundle`` added. Two 8 Mb
+    Returns the simulator's manifest with ``bundle`` added. Two 12 Mb
     autosomes plus X, 4% of each in targets (sized so a genome-mode run has the
     5,000 sites the exome-looking warning needs), built once per session.
     """
@@ -67,7 +67,7 @@ def tiny_exome(tmp_path_factory):
     out = tmp_path_factory.mktemp("tiny_exome")
     manifest = simulate(
         str(out), n_unrelated=30, n_families=8, n_panel=80, n_autosomes=2,
-        chrom_length=8_000_000, n_controls=60, seed=7, assay="exome",
+        chrom_length=12_000_000, n_controls=60, seed=7, assay="exome",
         target_fraction=0.04, modes={"balanced": {"fp_per_mb": 8.0, "fn": 0.05}},
     )
     territory = Territory.from_bed(manifest["targets"], manifest["padding"], SIMULATED)

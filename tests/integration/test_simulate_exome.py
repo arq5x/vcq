@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import vcq
-from vcq.config import SIMULATED
+from vcq.config import SIMULATED, UsageError
 from vcq.scan.territory import Territory
 from vcq.simulate import simulate
 
@@ -57,7 +57,7 @@ def test_exome_simulation_writes_targets(tiny_exome):
     bed = _bed(tiny_exome)
     for chrom in ("chr1", "chr2", "chrX"):
         bp = sum(e - s for c, s, e in bed if c == chrom)
-        assert abs(bp - 0.04 * 8_000_000) < 0.2 * 0.04 * 8_000_000, chrom
+        assert abs(bp - 0.04 * 12_000_000) < 0.2 * 0.04 * 12_000_000, chrom
 
     territory = Territory.from_bed(tiny_exome["targets"], tiny_exome["padding"], SIMULATED)
     import pysam
@@ -65,12 +65,27 @@ def test_exome_simulation_writes_targets(tiny_exome):
     with pysam.VariantFile(tiny_exome["panel"]) as fh:
         assert all(territory.contains(r.chrom, r.pos) for r in fh)  # panel: on target only
 
-    # Off-target errors are planted at 0.02 * fp_per_mb per off-target Mb per
-    # sample (so, at 4% targets, not a negligible share of the error records).
+    # Count every VCF record. Records inside the padded territory are kept
+    # true sites plus planted errors; records outside it are kept off-target
+    # true sites plus off-target errors. The truth JSON records each planted
+    # count, so equality here shows no error was placed anywhere else.
     info = tiny_exome["modes"]["balanced"]
-    off_mb = 3 * 8.0 - territory.autosome_mb - territory.x_mb
-    planned = 0.02 * 8.0 * off_mb * len(tiny_exome["samples"])
-    assert 0.6 * planned < info["n_off_target_errors"] < 1.2 * planned
+    inside = outside = 0
+    with pysam.VariantFile(info["vcf"]) as fh:
+        for rec in fh:
+            assert rec.pos <= 12_000_000
+            if territory.contains(rec.chrom, rec.pos):
+                inside += 1
+            else:
+                outside += 1
+    assert inside == info["n_on_target_true_rows"] + info["n_fp_sites"]
+    assert outside == info["n_off_target_true_rows"] + info["n_off_target_errors"]
+    assert 0 < outside / (inside + outside) < 0.10
+
+
+def test_target_fraction_is_validated(tmp_path):
+    with pytest.raises(UsageError):
+        simulate(str(tmp_path), assay="exome", target_fraction=0.0)
 
 
 def test_exome_like_genome_run_warns(tiny_exome):
