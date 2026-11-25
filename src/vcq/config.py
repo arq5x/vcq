@@ -13,6 +13,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+#: Contigs vcq analyses on human builds: the autosomes and X, without the
+#: ``chr`` prefix. Y, the mitochondrion, unplaced and unlocalized scaffolds,
+#: alt haplotypes, decoys, HLA and EBV contigs are left out everywhere.
+HUMAN_PRIMARY = frozenset([*(str(i) for i in range(1, 23)), "X"])
+
+
+def core_name(contig: str) -> str:
+    """``contig`` without a leading ``chr`` (any case): ``chr7`` and ``7`` are both ``7``."""
+    return contig[3:] if contig[:3].lower() == "chr" else contig
+
 
 @dataclass(frozen=True)
 class GenomeConfig:
@@ -29,8 +39,13 @@ class GenomeConfig:
         coordinates. Sites inside them are diploid in males and are excluded
         from the hemizygous estimator.
     excluded
-        Contigs ignored entirely (for example Y and the mitochondrion in
-        version 1).
+        Contigs ignored entirely when ``primary`` is ``None`` (the simulated
+        build).
+    primary
+        Contig names, without ``chr``, that are analysed; every other contig
+        is ignored. Matching ignores a ``chr`` prefix, so ``chr1`` and ``1``
+        are the same contig whichever convention the VCF uses. ``None``
+        analyses every contig not in ``excluded``.
     reference_lengths
         Reference contig lengths for the build, used only as a fallback when
         the VCF header declares no ``length`` for a scanned contig (FreeBayes
@@ -42,10 +57,29 @@ class GenomeConfig:
     par: tuple[tuple[int, int], ...] = ()
     excluded: tuple[str, ...] = ("chrY", "chrM", "Y", "MT")
     reference_lengths: dict[str, int] = field(default_factory=dict)
+    primary: frozenset[str] | None = None
+
+    def analyzed(self, contig: str) -> bool:
+        """True if ``contig`` is one vcq analyses (an autosome or X on human builds)."""
+        if self.primary is None:
+            return contig not in self.excluded
+        return core_name(contig) in self.primary
+
+    def is_x(self, contig: str) -> bool:
+        """True if ``contig`` is the X chromosome, with or without ``chr``."""
+        return contig == self.x_chrom or core_name(contig) == core_name(self.x_chrom)
+
+    def reference_length(self, contig: str) -> int:
+        """Reference length of ``contig`` under either naming convention; 0 when unknown."""
+        ref = self.reference_lengths
+        if contig in ref:
+            return ref[contig]
+        core = core_name(contig)
+        return ref.get(core) or ref.get("chr" + core, 0)
 
     def is_hemizygous_x(self, chrom: str, pos: int) -> bool:
         """True if ``chrom:pos`` is on X outside the pseudoautosomal regions."""
-        if chrom != self.x_chrom:
+        if not self.is_x(chrom):
             return False
         return not any(start <= pos <= end for start, end in self.par)
 
@@ -68,6 +102,7 @@ GRCH38 = GenomeConfig(
     x_chrom="chrX",
     par=((10_001, 2_781_479), (155_701_383, 156_030_895)),
     reference_lengths=GRCH38_LENGTHS,
+    primary=HUMAN_PRIMARY,
 )
 
 #: GRCh37 / hg19 primary-assembly lengths, UCSC ``chr``-prefixed names.
@@ -103,6 +138,7 @@ GRCH37 = GenomeConfig(
     x_chrom="chrX",
     par=_GRCH37_PAR,
     reference_lengths=GRCH37_LENGTHS,
+    primary=HUMAN_PRIMARY,
 )
 
 #: Same assembly as GRCh37 but with Ensembl/b37 contig names (``1``, ``X``).
@@ -111,6 +147,7 @@ B37 = GenomeConfig(
     x_chrom="X",
     par=_GRCH37_PAR,
     reference_lengths=_unprefixed(GRCH37_LENGTHS),
+    primary=HUMAN_PRIMARY,
 )
 
 #: Build used by ``vcq simulate``: small chromosomes, an X with no PAR.

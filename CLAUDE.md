@@ -56,6 +56,8 @@ ruff check src tests && ruff format --check src tests
 
 - Name: `vcq`. Python on cyvcf2. Interactive HTML report.
 - Humans (GRCh38) first; non-human species are deferred.
+- Only autosomes 1-22 and X are analysed, named with or without `chr`
+  (`GenomeConfig.analyzed`, decision 0015).
 - Pedigree is optional. On GRCh37/GRCh38, every run (every mode, with or
   without a pedigree) checks relatedness (vcq's own KING-robust check,
   `scan/sketch.py:relatedness_check`, decision 0014) and projects ancestry

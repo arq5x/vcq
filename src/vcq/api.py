@@ -352,9 +352,9 @@ def compare(
     first = next(iter(vcfs.values()))
     header = reader.contig_lengths(first)
     lengths = [
-        header.get(c) or genome.reference_lengths.get(c, 0)
+        header.get(c) or genome.reference_length(c)
         for c in reader.contig_names(first)
-        if c not in genome.excluded and (kwargs.get("chroms") is None or c in kwargs["chroms"])
+        if genome.analyzed(c) and (kwargs.get("chroms") is None or c in kwargs["chroms"])
     ]
     # One block size for every callset, so block keys line up across them.
     size = bootstrap_block_size(sum(lengths), kwargs.get("window", 1_000_000))
@@ -430,18 +430,18 @@ def check_build(header_lengths: dict[str, int], genome: GenomeConfig) -> list[st
     ref = genome.reference_lengths
     if not ref or not header_lengths:
         return []
-    overlap = [c for c in header_lengths if c in ref]
+    overlap = [c for c in header_lengths if genome.analyzed(c) and genome.reference_length(c)]
     if not overlap:
         return [
             f"none of the VCF's contigs match {genome.name} names "
             f"(for example {genome.x_chrom}); is --build correct?"
         ]
-    mismatched = sorted(c for c in overlap if header_lengths[c] != ref[c])
+    mismatched = sorted(c for c in overlap if header_lengths[c] != genome.reference_length(c))
     if mismatched:
         c = mismatched[0]
         return [
             f"contig {c} length {header_lengths[c]} does not match {genome.name} "
-            f"({ref[c]}); is --build correct?"
+            f"({genome.reference_length(c)}); is --build correct?"
         ]
     return []
 
@@ -479,11 +479,11 @@ def _scanned_mb(
     autosome = x = 0
     unknown: list[str] = []
     for contig in scanned:
-        length = header_lengths.get(contig) or genome.reference_lengths.get(contig, 0)
+        length = header_lengths.get(contig) or genome.reference_length(contig)
         if length <= 0:
             unknown.append(contig)
             continue
-        if contig == genome.x_chrom:
+        if genome.is_x(contig):
             x += max(0, length - x_par)
         else:
             autosome += length
@@ -496,7 +496,7 @@ def _contig_spans(
     """Whole-contig spans ``(contig, 1, length)`` matching :func:`_scanned_mb`."""
     spans = []
     for contig in sorted(scanned):
-        length = header_lengths.get(contig) or genome.reference_lengths.get(contig, 0)
+        length = header_lengths.get(contig) or genome.reference_length(contig)
         if length > 0:
             spans.append((contig, 1, length))
     return spans
@@ -523,9 +523,10 @@ def _check_chroms(chroms: list[str], declared: list[str], genome: GenomeConfig) 
     if missing:
         shown = ", ".join(declared[:5]) + (", ..." if len(declared) > 5 else "")
         raise ValueError(f"contig(s) {missing} are not declared in the VCF header (it has {shown})")
-    excluded = [c for c in names if c in genome.excluded]
+    excluded = [c for c in names if not genome.analyzed(c)]
     if excluded:
-        raise ValueError(f"contig(s) {excluded} are always excluded for build {genome.name}")
+        kept = "autosomes 1-22 and X" if genome.primary is not None else "contigs outside " + ", ".join(genome.excluded)
+        raise ValueError(f"contig(s) {excluded} are never analysed for build {genome.name} (only {kept})")
     return names
 
 
@@ -784,8 +785,8 @@ def _with_expectations(rows: list[dict], c: Counters, header_lengths: dict, geno
         row.update(dict.fromkeys(keys))
     if not isinstance(provider, GnomadProvider) or ancestry.status != "ok":
         return rows
-    lengths = {k: (header_lengths.get(k) or genome.reference_lengths.get(k, 0)) / 1e6
-               for k in c.chrom_het if k != genome.x_chrom}
+    lengths = {k: (header_lengths.get(k) or genome.reference_length(k)) / 1e6
+               for k in c.chrom_het if not genome.is_x(k)}
     het, het_se = jackknife_rate(c.chrom_het, lengths)
     hom, hom_se = jackknife_rate(c.chrom_homalt, lengths)
     if not len(het):
@@ -825,15 +826,14 @@ def _chromosome_table(
     compared with the median of the same sex, because males and females
     differ there.
     """
-    x = genome.x_chrom
     lengths = {}
     for n in c.chrom_nonref:
-        length = header_lengths.get(n) or genome.reference_lengths.get(n, 0)
+        length = header_lengths.get(n) or genome.reference_length(n)
         if length > 0:
             lengths[n] = length
     names = list(lengths)
     density = {n: c.chrom_nonref[n] / (lengths[n] / 1e6) for n in names}
-    autosomes = [n for n in names if n != x]
+    autosomes = [n for n in names if not genome.is_x(n)]
     if provider:
         expected = provider.nonref_per_mb()
     elif autosomes:
@@ -855,7 +855,7 @@ def _chromosome_table(
             by_group[group_names[g]] = value
     ratio = []
     for n in names:
-        if n == x:
+        if genome.is_x(n):
             row = np.ones(len(ped.samples))
             for sex in np.unique(ped.sex):
                 mask = ped.sex == sex

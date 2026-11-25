@@ -438,7 +438,7 @@ class Accumulator:
         if site is None:
             c.n_skipped += 1
             return
-        if site.chrom in self.config.genome.excluded:
+        if not self.config.genome.analyzed(site.chrom):
             return
         c.n_sites += 1
         c.class_sites[variant_class(site.ref, site.alt)] += 1

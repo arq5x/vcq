@@ -119,7 +119,7 @@ def scan(
     contigs = {
         name: length
         for name, length in reader.contig_lengths(path).items()
-        if name not in config.genome.excluded and (chroms is None or name in chroms)
+        if config.genome.analyzed(name) and (chroms is None or name in chroms)
     }
     if regions is not None:
         if reader.has_index(path):

@@ -19,7 +19,7 @@ Region = tuple[str, int, int]
 
 def _resolved_length(contig: str, header_lengths: dict[str, int], genome: GenomeConfig) -> int:
     """Header length if present and positive, else the build's reference length."""
-    return header_lengths.get(contig) or genome.reference_lengths.get(contig, 0)
+    return header_lengths.get(contig) or genome.reference_length(contig)
 
 
 def _windows_of(contig: str, length: int, window: int) -> list[Region]:
@@ -69,7 +69,7 @@ def plan_windows(
     candidates: list[Region] = []
     keep = set(chroms) if chroms is not None else None
     for contig in declared:
-        if contig in genome.excluded or (keep is not None and contig not in keep):
+        if not genome.analyzed(contig) or (keep is not None and contig not in keep):
             continue
         length = _resolved_length(contig, header_lengths, genome)
         if length > 0:
@@ -91,10 +91,10 @@ def scanned_mb(regions: list[Region], genome: GenomeConfig) -> tuple[float, floa
     """
     autosome = x = 0
     for contig, start, end in regions:
-        if contig in genome.excluded:
+        if not genome.analyzed(contig):
             continue
         span = end - start + 1
-        if contig == genome.x_chrom:
+        if genome.is_x(contig):
             par = sum(max(0, min(end, pe) - max(start, ps) + 1) for ps, pe in genome.par)
             x += max(0, span - par)
         else:
@@ -128,7 +128,7 @@ def block_mb(
     """
     out: dict[tuple[str, int], tuple[float, float]] = {}
     for contig, start, end in regions:
-        if contig in genome.excluded:
+        if not genome.analyzed(contig):
             continue
         for b in range((start - 1) // block_size, (end - 1) // block_size + 1):
             lo, hi = max(start, b * block_size + 1), min(end, (b + 1) * block_size)
