@@ -130,13 +130,15 @@ def build_bundle(panel_vcf: str, config: RunConfig) -> EmpiricalProvider:
     population as the cohorts it will be compared with.
     """
     # Local imports: api and scan depend on this package's siblings.
-    from vcq.api import _scanned_mb
+    from vcq.api import _whole_contigs
     from vcq.scan import scan
+    from vcq.scan.territory import Territory
 
     samples = sample_names(panel_vcf)
     result = scan(panel_vcf, Pedigree.unrelated(samples), config)
     counters = result.counters
-    autosome_mb, _, _ = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
+    spans, _ = _whole_contigs(set(counters.chrom_nonref), result.contigs, config.genome)
+    autosome_mb = Territory.from_regions(spans, config.genome).autosome_mb
     hist = counters.total_carrier_hist().astype(float) / autosome_mb
     nonref = float((counters.het + counters.homalt).mean() / autosome_mb)
     meta = {

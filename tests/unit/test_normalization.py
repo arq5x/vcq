@@ -17,8 +17,9 @@ import math
 
 import pytest
 
-from vcq.api import _scanned_mb
+from vcq.api import _whole_contigs
 from vcq.config import GRCH38
+from vcq.scan.territory import Territory
 
 # GRCh38 primary-assembly facts the fallback must know.
 CHR22 = 50_818_468
@@ -46,6 +47,19 @@ def test_unknown_contig_is_reported_and_contributes_nothing():
     """A scanned contig with no known length is named, not divided by."""
     autosome_mb, x_mb, unknown = _scanned_mb({"scaffold_42"}, {}, GRCH38)
     assert autosome_mb == 0.0
+    assert unknown == ["scaffold_42"]
+
+
+def _scanned_mb(scanned, header, genome):
+    """Autosomal and X Mb of the whole-contig territory, and the unknown-length names."""
+    spans, unknown = _whole_contigs(scanned, header, genome)
+    territory = Territory.from_regions(spans, genome)
+    return territory.autosome_mb, territory.x_mb, unknown
+
+
+def test_whole_contigs_are_sorted_spans():
+    spans, unknown = _whole_contigs({"chr22", "chr1", "scaffold_42"}, {"chr1": 100}, GRCH38)
+    assert spans == [("chr1", 1, 100), ("chr22", 1, CHR22)]
     assert unknown == ["scaffold_42"]
 
 

@@ -4,6 +4,10 @@ A plan is a list of 1-based inclusive ``(contig, start, end)`` windows to
 scan. The sketch and quick modes scan a seeded random subset; full mode scans
 every window. The matching per-Mb denominator sums the scanned spans, so
 sampled rates divide by the genome actually looked at (decision 0005).
+
+Sampled windows are genome-only: they tile whole contigs, so an exome run
+(``assay="exome"``) must use full mode and is measured over its capture
+targets instead (:class:`vcq.scan.territory.Territory`).
 """
 
 from __future__ import annotations

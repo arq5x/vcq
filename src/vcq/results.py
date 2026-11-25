@@ -24,8 +24,11 @@ from vcq.scoring import Score
 #: expectation fields (``expectation_group``, ``het_per_mb``,
 #: ``expected_het_per_mb``, ``het_residual_z`` and the hom-alt equivalents).
 #: 4: ``pedigree_check.excess_het``, the samples whose pairs were not judged
-#: for relatedness (docs/decisions/0014).
-SCHEMA_VERSION = 4
+#: for relatedness (docs/decisions/0014). 5: ``meta.assay``, ``meta.territory``
+#: (the territory rates are measured over, ``Territory.to_dict()``) and
+#: ``meta.n_off_target``; for an exome, ``autosome_mb``/``x_mb`` and the
+#: chromosome table are over target bases.
+SCHEMA_VERSION = 5
 
 
 @dataclass
@@ -143,6 +146,14 @@ class RunResult:
     def summary(self) -> str:
         """A short plain-text summary for the terminal."""
         lines = [f"vcq  {self.label}"]
+        assay = self.meta.get("assay")
+        if assay == "exome":
+            lines.append(f"  assay: exome, {self.meta['autosome_mb']:.1f} Mb of targets (autosomes), "
+                         f"{self.meta['x_mb']:.1f} Mb (X)")
+            n = self.meta.get("n_off_target", 0)
+            lines.append(f"  {n} off-target record{'' if n == 1 else 's'} outside the targets, not counted")
+        elif assay:
+            lines.append(f"  assay: {assay}")
         if self.meta.get("mode", "full") != "full":
             pct = 100 * self.meta.get("sampled_fraction", 1.0)
             lines.append(f"  {self.meta['mode']} mode: {pct:.0f}% of the genome "

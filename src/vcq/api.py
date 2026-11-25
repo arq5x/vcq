@@ -25,7 +25,7 @@ from itertools import islice
 import numpy as np
 
 from vcq import __version__
-from vcq.config import BUILDS, GenomeConfig, RunConfig
+from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import load_provider
 from vcq.results import Comparison, RunResult
@@ -33,7 +33,7 @@ from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters
-from vcq.scan.plan import block_mb, plan_windows, scanned_mb
+from vcq.scan.plan import Region, block_mb, plan_windows
 from vcq.scan.sketch import (
     MALE,
     MIN_RELATEDNESS_DEPTH,
@@ -48,6 +48,7 @@ from vcq.scan.sketch import (
     sex_check,
     spectrum_set,
 )
+from vcq.scan.territory import Territory
 from vcq.scoring import SCORE_VERSION, score
 from vcq.scoring.compare import REPLICATES, BootstrapInput
 from vcq.scoring.fit import assess
@@ -73,6 +74,9 @@ def run(
     chroms: list[str] | None = None,
     peddy: bool = True,
     input_type: str = "auto",
+    assay: str = "genome",
+    targets: str | None = None,
+    padding: int = 50,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -127,6 +131,17 @@ def run(
         calls merged, for example with ``bcftools merge``). Merged input
         reports bounded estimates and a score range with a lowered grade.
         The decision and its evidence are in ``RunResult.input``.
+    assay
+        ``"genome"`` (the default) measures every rate over the contigs that
+        produced sites. ``"exome"`` measures them over the capture targets
+        in ``targets``: sites outside them are dropped and counted
+        (``meta["n_off_target"]``), and every per-Mb denominator, the
+        chromosome table and the comparison blocks use target bases.
+    targets
+        Capture-target BED; required with ``assay="exome"``, rejected with
+        ``"genome"``. Matched to the VCF with or without ``chr``.
+    padding
+        Bases added to each end of every target before merging (default 50).
 
     Returns
     -------
@@ -138,11 +153,16 @@ def run(
     ValueError
         If ``chroms`` names a contig the VCF header does not declare, or one
         the build always excludes (Y, the mitochondrion).
+    UsageError
+        For an inconsistent ``assay``/``targets``/``padding``/``mode``
+        (:func:`check_assay`), a malformed BED, or targets that share no
+        contig with the VCF.
     """
     return _run(vcf, build=build, pedigree=pedigree, controls=controls, bundle=bundle,
                 threads=threads, label=label, truth=truth, window=window, mode=mode,
                 windows=windows, seed=seed, max_related_samples=max_related_samples,
-                chroms=chroms, peddy=peddy, input_type=input_type)
+                chroms=chroms, peddy=peddy, input_type=input_type,
+                assay=assay, targets=targets, padding=padding)
 
 
 def _run(
@@ -162,6 +182,9 @@ def _run(
     chroms: list[str] | None = None,
     peddy: bool = True,
     input_type: str = "auto",
+    assay: str = "genome",
+    targets: str | None = None,
+    padding: int = 50,
     block_size: int | None = None,
 ) -> RunResult:
     """:func:`run`, optionally keeping per-block counters for the bootstrap.
@@ -170,10 +193,19 @@ def _run(
     genomic block and the result carries a
     :class:`~vcq.scoring.compare.BootstrapInput` in ``_extra["bootstrap"]``.
     """
+    check_assay(assay, targets, padding, mode)
     started = time.time()
     config = RunConfig(genome=BUILDS[build], threads=threads, window=window, check_pedigree=peddy)
     if chroms is not None:
         chroms = _check_chroms(chroms, reader.contig_names(vcf), config.genome)
+    if assay == "exome":
+        # The scan drops sites outside the targets and counts them.
+        config = replace(config, targets=Territory.from_bed(targets, padding, config.genome))
+        # Checked against declared names before the scan: a wrong BED should not
+        # cost a full scan. Names, not lengths, since a header may omit lengths.
+        declared = chroms if chroms is not None else reader.contig_names(vcf)
+        if declared and not config.targets.covering(declared).intervals:
+            raise UsageError(f"{targets}: targets share no contig with the VCF {vcf}")
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
@@ -208,28 +240,35 @@ def _run(
         result = scan(vcf, ped, config, control_set,
                       regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms,
                       block_size=block_size)
-        spans = plan
         counters = result.counters
-        autosome_mb, x_mb = scanned_mb(plan, config.genome)
+        territory = Territory.from_regions(plan, config.genome)
         windows_scanned, windows_total = len(plan), _total_windows(vcf, config, chroms)
     else:
         result = scan(vcf, ped, config, control_set, chroms=chroms, block_size=block_size)
         counters = result.counters
-        spans = _contig_spans(set(counters.chrom_nonref), result.contigs, config.genome)
-        autosome_mb, x_mb, unknown = _scanned_mb(set(counters.chrom_nonref), result.contigs, config.genome)
+        windows_scanned = windows_total = 0
+    if assay == "exome":
+        # Rates cover the targets on contigs that produced a site, as genome
+        # mode covers whole contigs that produced a site.
+        territory = config.targets.covering(set(counters.chrom_nonref))
+    elif not sampled:
+        spans, unknown = _whole_contigs(set(counters.chrom_nonref), result.contigs, config.genome)
+        territory = Territory.from_regions(spans, config.genome)
         if unknown:
             warnings.warn(
                 f"vcq: no contig length for {unknown} (not in the VCF header or the "
                 f"{config.genome.name} reference); these contigs are excluded from per-Mb rates",
                 stacklevel=2,
             )
-        if autosome_mb <= 0:
+        if territory.autosome_mb <= 0:
             warnings.warn(
                 "vcq: no usable autosomal length was found, so per-Mb rates are unavailable; "
                 "check that the VCF's contigs match --build",
                 stacklevel=2,
             )
-        windows_scanned = windows_total = 0
+    autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
+    # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
+    lengths = territory.lengths(counters.chrom_nonref)
 
     full_evidence = input_kind.evidence(counters)
     full_call, _ = input_kind.detect(full_evidence, detection.hints)
@@ -252,7 +291,7 @@ def _run(
                "relatives": relatives}
     labels = tuple(ancestry.label) if ancestry.status == "ok" else None
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
-                  input_type=detection.input_type, ancestry=labels, **context)
+                  input_type=detection.input_type, ancestry=labels, **context, territory=territory)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []
@@ -271,7 +310,8 @@ def _run(
     extra = {}
     if result.blocks is not None:
         extra["bootstrap"] = BootstrapInput(
-            blocks=result.blocks, block_mb=block_mb(spans, config.genome, block_size),
+            blocks=result.blocks,
+            block_mb=block_mb(territory.spans(_contig_names(result.contigs, counters)), config.genome, block_size),
             block_size=block_size, pedigree=ped, config=config, estimates=estimates,
             expectations=provider, controls=control_set, control_obs=dict(counters.control_obs),
             context=context,
@@ -283,10 +323,10 @@ def _run(
         skipped=skipped,
         pooled=pooled,
         samples=_with_expectations(
-            _sample_table(counters, ped, autosome_mb, ancestry), counters, result.contigs, config.genome,
+            _sample_table(counters, ped, autosome_mb, ancestry), counters, lengths, config.genome,
             provider, ancestry,
         ),
-        chromosomes=_chromosome_table(counters, ped, result.contigs, config.genome, provider, ancestry),
+        chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry),
         windows=_window_table(counters, config, provider),
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
@@ -297,6 +337,7 @@ def _run(
             "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
             "autosome_mb": autosome_mb,
             "x_mb": x_mb,
+            "assay": assay, "territory": territory.to_dict(), "n_off_target": counters.n_off_target,
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
             "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
@@ -446,16 +487,16 @@ def check_build(header_lengths: dict[str, int], genome: GenomeConfig) -> list[st
     return []
 
 
-def _scanned_mb(
+def _whole_contigs(
     scanned: set[str], header_lengths: dict[str, int], genome: GenomeConfig
-) -> tuple[float, float, list[str]]:
-    """Autosomal and X lengths, in Mb, over the contigs actually scanned.
+) -> tuple[list[Region], list[str]]:
+    """Whole-contig spans over the contigs actually scanned: a genome run's territory.
 
     The denominator for per-Mb rates is the contigs that produced at least
     one site, not every contig the header declares; otherwise a single
-    chromosome or an exome is divided by the whole genome. Each contig's
-    length is taken from the VCF header when present, and from the build's
-    reference lengths when the header omits it (a common FreeBayes habit).
+    chromosome is divided by the whole genome. Each contig's length is taken
+    from the VCF header when present, and from the build's reference lengths
+    when the header omits it (a common FreeBayes habit).
 
     Parameters
     ----------
@@ -465,41 +506,29 @@ def _scanned_mb(
     header_lengths
         Contig lengths from the VCF header; may be missing or zero.
     genome
-        The genome build, for the X chromosome, its PAR spans, and the
-        reference-length fallback.
+        The genome build, for the reference-length fallback.
 
     Returns
     -------
-    autosome_mb, x_mb, unknown
-        Autosomal Mb (everything but the X chromosome), non-PAR X Mb, and the
-        sorted names of scanned contigs with no known length. Both lengths are
-        finite; unknown contigs contribute zero rather than dividing by zero.
+    spans, unknown
+        ``(contig, 1, length)`` for each scanned contig with a known length,
+        sorted by name, and the sorted names of scanned contigs with no known
+        length (they contribute nothing rather than dividing by zero).
     """
-    x_par = sum(end - start + 1 for start, end in genome.par)
-    autosome = x = 0
+    spans: list[Region] = []
     unknown: list[str] = []
-    for contig in scanned:
-        length = header_lengths.get(contig) or genome.reference_length(contig)
-        if length <= 0:
-            unknown.append(contig)
-            continue
-        if genome.is_x(contig):
-            x += max(0, length - x_par)
-        else:
-            autosome += length
-    return autosome / 1e6, x / 1e6, sorted(unknown)
-
-
-def _contig_spans(
-    scanned: set[str], header_lengths: dict[str, int], genome: GenomeConfig
-) -> list[tuple[str, int, int]]:
-    """Whole-contig spans ``(contig, 1, length)`` matching :func:`_scanned_mb`."""
-    spans = []
     for contig in sorted(scanned):
         length = header_lengths.get(contig) or genome.reference_length(contig)
         if length > 0:
             spans.append((contig, 1, length))
-    return spans
+        else:
+            unknown.append(contig)
+    return spans, unknown
+
+
+def _contig_names(header_lengths: dict[str, int], counters: Counters) -> list[str]:
+    """Header contigs, then any contig with sites that the header does not declare."""
+    return list(dict.fromkeys([*header_lengths, *counters.chrom_nonref]))
 
 
 def _total_windows(vcf: str, config: RunConfig, chroms: list[str] | None = None) -> int:
@@ -507,6 +536,32 @@ def _total_windows(vcf: str, config: RunConfig, chroms: list[str] | None = None)
     plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
                         config.genome, "full", None, config.window, 0, chroms)
     return len(plan)
+
+
+#: Assays :func:`run` accepts.
+ASSAYS = ("genome", "exome")
+
+
+def check_assay(assay: str, targets: str | None, padding: int, mode: str) -> None:
+    """Reject inconsistent ``assay``, ``targets``, ``padding`` and ``mode`` before any file is read.
+
+    Raises
+    ------
+    UsageError
+        For an unknown assay, an exome without targets, a genome with
+        targets, negative padding, or an exome in a sampled mode (sampled
+        windows are planned over whole contigs, so exomes need ``--mode full``).
+    """
+    if assay not in ASSAYS:
+        raise UsageError(f"unknown assay {assay!r}; use one of {', '.join(ASSAYS)}")
+    if assay == "exome" and not targets:
+        raise UsageError("--assay exome needs --targets BED (the capture targets)")
+    if assay == "genome" and targets:
+        raise UsageError("--targets is only used with --assay exome")
+    if padding < 0:
+        raise UsageError(f"--padding must be >= 0, got {padding}")
+    if assay == "exome" and mode in ("sketch", "quick"):
+        raise UsageError(f"--mode {mode} samples whole-genome windows; use --mode full with --assay exome")
 
 
 def _check_chroms(chroms: list[str], declared: list[str], genome: GenomeConfig) -> list[str]:
@@ -767,7 +822,7 @@ def jackknife_rate(counts: dict[str, np.ndarray], lengths_mb: dict[str, float]) 
     return rate, se
 
 
-def _with_expectations(rows: list[dict], c: Counters, header_lengths: dict, genome: GenomeConfig, provider,
+def _with_expectations(rows: list[dict], c: Counters, lengths: dict[str, int], genome: GenomeConfig, provider,
                        ancestry: anc.AncestryResult) -> list[dict]:
     """Add each sample's expected het and hom-alt counts for its ancestry, and the residuals.
 
@@ -776,6 +831,8 @@ def _with_expectations(rows: list[dict], c: Counters, header_lengths: dict, geno
     The residual is standardized by a delete-one-contig jackknife of the
     sample's own rate. No inbreeding term: long runs of homozygosity show
     as low het and high hom-alt with a normal singleton count.
+
+    ``lengths`` is territory bp per contig (``Territory.lengths``).
     """
     from vcq.expectations.gnomad import LABEL_TO_GROUP, GnomadProvider
 
@@ -785,10 +842,9 @@ def _with_expectations(rows: list[dict], c: Counters, header_lengths: dict, geno
         row.update(dict.fromkeys(keys))
     if not isinstance(provider, GnomadProvider) or ancestry.status != "ok":
         return rows
-    lengths = {k: (header_lengths.get(k) or genome.reference_length(k)) / 1e6
-               for k in c.chrom_het if not genome.is_x(k)}
-    het, het_se = jackknife_rate(c.chrom_het, lengths)
-    hom, hom_se = jackknife_rate(c.chrom_homalt, lengths)
+    lengths_mb = {k: lengths.get(k, 0) / 1e6 for k in c.chrom_het if not genome.is_x(k)}
+    het, het_se = jackknife_rate(c.chrom_het, lengths_mb)
+    hom, hom_se = jackknife_rate(c.chrom_homalt, lengths_mb)
     if not len(het):
         return rows
     expected = provider.genotypes_by_group()
@@ -812,26 +868,21 @@ def _z(diff: float, se: float) -> float | None:
 
 
 def _chromosome_table(
-    c: Counters, ped: Pedigree, header_lengths: dict, genome: GenomeConfig, provider,
+    c: Counters, ped: Pedigree, lengths: dict[str, int], genome: GenomeConfig, provider,
     ancestry: anc.AncestryResult | None = None,
 ) -> dict:
     """Observed over expected non-reference counts per sample and chromosome.
 
-    Each scanned contig's length comes from the header, or from the build's
-    reference lengths when the header omits it, so a contig still appears
-    even when its header line carries no ``length``. Autosomes are compared
+    ``lengths`` is the run's territory bp per contig with sites
+    (``Territory.lengths``): whole contigs for a genome, target bases for an
+    exome; contigs absent from it are left out. Autosomes are compared
     with the bundle's expected density when a bundle is given, otherwise with
     the median of the sample's ancestry group (or of the whole cohort, as for
     the outlier flags), because variant density differs by ancestry. X is
     compared with the median of the same sex, because males and females
     differ there.
     """
-    lengths = {}
-    for n in c.chrom_nonref:
-        length = header_lengths.get(n) or genome.reference_length(n)
-        if length > 0:
-            lengths[n] = length
-    names = list(lengths)
+    names = [n for n in c.chrom_nonref if lengths.get(n, 0) > 0]
     density = {n: c.chrom_nonref[n] / (lengths[n] / 1e6) for n in names}
     autosomes = [n for n in names if not genome.is_x(n)]
     if provider:
