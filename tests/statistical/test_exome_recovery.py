@@ -66,24 +66,13 @@ def test_null_no_errors_means_near_zero(runs, estimator):
 
 
 CONTROLS_LOSSY_REASON = (
-    "observed controls recall 1.000 (3 of 3 on-target controls) vs truth 0.852: the simulator draws "
-    "200 controls genome-wide and only 3 land on the exome targets, so recall over them is noise"
+    "observed controls recall 0.800 vs truth 0.854 (180 on-target controls): the 0.05 bound is tighter "
+    "than the 0.07 sensitivity bound, and 180 controls give a standard error near 0.03"
 )
 
 
-def with_xfail(label, estimator, *rest):
-    marks = []
-    if label == "lossy" and estimator == "controls":
-        marks = [pytest.mark.xfail(strict=True, reason=CONTROLS_LOSSY_REASON)]
-    return pytest.param(label, estimator, *rest, marks=marks)
-
-
-@pytest.mark.parametrize(
-    ("label", "estimator"),
-    [with_xfail(label, estimator)
-     for label in ["clean", "balanced", "lossy"]
-     for estimator in ["controls", "transmission", "rarefaction", "spectrum", "sharing"]],
-)
+@pytest.mark.parametrize("label", ["clean", "balanced", "lossy"])
+@pytest.mark.parametrize("estimator", ["controls", "transmission", "rarefaction", "spectrum", "sharing"])
 def test_sensitivity_recovery(runs, label, estimator):
     """Recovery: sensitivity within 0.07 of the truth."""
     result = runs[label]

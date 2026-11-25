@@ -83,6 +83,14 @@ def test_exome_simulation_writes_targets(tiny_exome):
     assert 0 < outside / (inside + outside) < 0.10
 
 
+def test_exome_controls_mostly_on_target(tiny_exome):
+    territory = Territory.from_bed(tiny_exome["targets"], tiny_exome["padding"], SIMULATED)
+    rows = [line.split("\t") for line in open(tiny_exome["controls"]).read().splitlines()[1:]]
+    inside = [territory.contains(r[1], int(r[2])) for r in rows]
+    assert sum(inside) / len(rows) >= 0.8
+    assert not all(inside)
+
+
 def test_target_fraction_is_validated(tmp_path):
     with pytest.raises(UsageError):
         simulate(str(tmp_path), assay="exome", target_fraction=0.0)

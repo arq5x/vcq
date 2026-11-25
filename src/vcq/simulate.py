@@ -475,6 +475,16 @@ def simulate(
     # Positive controls: true non-reference genotypes on the autosomes.
     picks = []
     autosomes = [c for c in chroms if not c.is_x]
+    if territory is not None:
+        # Exome: 90% of controls on the padded targets (from xrng, so the
+        # genome stream is untouched); the rest anywhere, which keeps the
+        # "outside targets" status exercised.
+        cand = [(c, i, s) for c in autosomes
+                for i, s in zip(*np.nonzero((c.cohort > 0) & territory.contains_many(c.name, c.pos)[:, None]))]
+        for k in xrng.choice(len(cand), size=min(round(0.9 * n_controls), len(cand)), replace=False):
+            c, i, s = cand[int(k)]
+            picks.append((names[s], c.name, int(c.pos[i]), c.ref[i], c.alt[i],
+                          "0/1" if c.cohort[i, s] == 1 else "1/1"))
     while len(picks) < n_controls:
         c = autosomes[int(rng.integers(len(autosomes)))]
         i, s = int(rng.integers(len(c.pos))), int(rng.integers(len(names)))
