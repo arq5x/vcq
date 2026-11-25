@@ -212,10 +212,18 @@ with less than 1 kb of target are left out of that table.
 ### Assay sanity check
 
 With `--assay genome`, after the scan, vcq warns when the records look
-like an exome. The rule: at least 90% of records fall in the 5% of 100-kb
-bins with the most records. Thresholds are the builder's call, set from
-the simulation and the 2,924-sample exome. The warning recommends
-`--assay exome --targets`. No auto-switching.
+like an exome. The first rule proposed here (90% of records in the 5% of
+100-kb bins with the most records) fails on the real exome: on chr1 and
+chr17 of the 2,924-sample cohort, the top 5% of 100-kb bins hold only 32%
+of records, because exons are spread over most of the genome at that
+scale. At 1 kb the exome is unmistakable: its records occupy 6.8% of the
+1-kb bins on those chromosomes, where a joint-called genome occupies most
+of them.
+
+The rule, then: the fraction of 1-kb bins (over the genome territory) that
+hold at least one record. Below 0.25, vcq warns and recommends
+`--assay exome --targets`. The scan counts occupied bins as one additive
+integer, so no per-bin table is kept. No auto-switching.
 
 ### Simulation
 
