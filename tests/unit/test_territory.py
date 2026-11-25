@@ -94,6 +94,10 @@ def test_covering_keeps_full_fingerprint(tmp_path):
     assert list(c.intervals) == ["2"]
     assert c.full_fingerprint == t.fingerprint() != c.fingerprint()
     assert c.lengths(["chr1", "chr2"]) == {"chr2": 10}
+    # The unrestricted size is kept in source, also through a second covering().
+    assert c.source["full_autosome_mb"] == t.autosome_mb == 20 / 1e6 and c.autosome_mb == 10 / 1e6
+    assert c.covering(["chr2"]).source["full_autosome_mb"] == 20 / 1e6
+    assert c.to_dict()["full_x_mb"] == 0
 
 
 def test_bases_counts_overlap():

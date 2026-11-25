@@ -61,7 +61,8 @@ class Territory:
         Provenance for the report. Exome: ``targets`` (basename), ``path``,
         ``padding`` (bp), ``n_intervals`` (after merging), ``n_contigs``,
         ``dropped_contigs`` (sorted names as written in the BED),
-        ``n_dropped_intervals``, ``n_clipped``. Empty for a genome.
+        ``n_dropped_intervals``, ``n_clipped``; after :meth:`covering`, also
+        ``full_autosome_mb`` and ``full_x_mb``. Empty for a genome.
     full_fingerprint
         Fingerprint before :meth:`covering` restricted the contigs, so a
         bundle built on the whole territory still matches a ``--chroms`` run.
@@ -237,12 +238,17 @@ class Territory:
         """Territory restricted to the contigs in ``names`` (matched by core name).
 
         ``full_fingerprint`` is kept, computed from the unrestricted territory
-        first when it was not set.
+        first when it was not set. ``source`` gains ``full_autosome_mb`` and
+        ``full_x_mb``, the unrestricted sizes, so a report shows both the
+        whole BED and the part the run covered (kept on repeated calls).
         """
         full = self.full_fingerprint or self.fingerprint()
         keep = {core_name(n) for n in names}
         sub = {c: iv for c, iv in self.intervals.items() if c in keep}
-        return Territory(self.assay, sub, self.genome, self.source, full)
+        source = dict(self.source)
+        if "full_autosome_mb" not in source:
+            source["full_autosome_mb"], source["full_x_mb"] = self._mb()
+        return Territory(self.assay, sub, self.genome, source, full)
 
     def _mb(self) -> tuple[float, float]:
         regions = [(core, int(s), int(e)) for core, iv in self.intervals.items() for s, e in iv]

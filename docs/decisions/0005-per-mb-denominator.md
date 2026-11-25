@@ -9,7 +9,9 @@ The denominator for every per-Mb quantity (`FP_PER_MB`, per-sample
 summed length of the contigs that actually produced sites, not every contig
 the VCF header declares. Each contig's length is taken from the VCF header
 when present, and from the build's reference lengths when the header omits it.
-`vcq.api._scanned_mb` is the single source of this computation.
+The run's `Territory` (`vcq.scan.territory`, which sums its spans with
+`vcq.scan.plan.scanned_mb`) is the single source of this computation; in
+genome mode `vcq.api._whole_contigs` builds it from the scanned contigs.
 
 A build also carries reference contig lengths, and `vcq.api.check_build` warns
 at run time when the header disagrees with the chosen `--build` (a length

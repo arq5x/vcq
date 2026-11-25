@@ -268,7 +268,9 @@ def _run(
             )
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
-    lengths = territory.lengths(counters.chrom_nonref)
+    # Sampled genome modes keep whole-contig lengths on purpose (spec: genome numbers unchanged).
+    lengths = _contig_lengths(counters.chrom_nonref, result.contigs, config.genome) if sampled \
+        else territory.lengths(counters.chrom_nonref)
 
     full_evidence = input_kind.evidence(counters)
     full_call, _ = input_kind.detect(full_evidence, detection.hints)
@@ -524,6 +526,16 @@ def _whole_contigs(
         else:
             unknown.append(contig)
     return spans, unknown
+
+
+def _contig_lengths(names, header_lengths: dict[str, int], genome: GenomeConfig) -> dict[str, int]:
+    """Whole-contig bp (header, else the build's reference length) for ``names`` with a known length."""
+    out = {}
+    for name in names:
+        length = header_lengths.get(name) or genome.reference_length(name)
+        if length > 0:
+            out[name] = length
+    return out
 
 
 def _contig_names(header_lengths: dict[str, int], counters: Counters) -> list[str]:

@@ -23,9 +23,13 @@ def exome_run(tiny, tiny_kwargs, bed):
                    assay="exome", targets=bed, padding=0)
 
 
-def test_exome_rates_use_target_mb(tiny, tiny_kwargs, exome_run):
+@pytest.fixture(scope="module")
+def genome_run(tiny, tiny_kwargs):
+    return vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": None})
+
+
+def test_exome_rates_use_target_mb(exome_run, genome_run):
     r = exome_run
-    genome_run = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": None})
     assert r.meta["assay"] == "exome"
     assert r.meta["autosome_mb"] == pytest.approx(0.4) and r.meta["x_mb"] == pytest.approx(0.1)
     assert r.meta["n_off_target"] > 0
@@ -44,13 +48,17 @@ def test_exome_summary_names_the_territory(exome_run):
     assert "off-target" in text
 
 
-def test_exome_chromosome_table_uses_target_bases(exome_run):
-    """Densities per contig divide by that contig's target bases, so autosomes sit near 1."""
+def test_exome_chromosome_table_uses_target_bases(exome_run, genome_run):
+    """Per-contig densities divide by target bases: the exome's density per Mb matches the genome's.
+
+    The simulation spreads variants uniformly, so calls per target Mb equal
+    calls per genome Mb; a whole-contig denominator would make the exome's
+    a quarter of the genome's (0.2 of 0.8 Mb per autosome).
+    """
     table = exome_run.chromosomes
     assert set(table["names"]) == {"chr1", "chr2", "chrX"}
-    ratio = np.array(table["ratio"])
-    autosomes = [i for i, n in enumerate(table["names"]) if n != "chrX"]
-    assert 0.5 < float(np.median(ratio[autosomes])) < 2.0
+    ratio = exome_run.chromosomes["expected_per_mb"] / genome_run.chromosomes["expected_per_mb"]
+    assert 0.75 < ratio < 1.33
 
 
 def test_exome_rejects_sampled_modes(tiny, bed):
@@ -85,6 +93,11 @@ def test_exome_without_x_records_has_zero_x_mb(tiny, tmp_path):
                 window=200_000, assay="exome", targets=str(path), padding=0, chroms=["chr1"])
     assert r.meta["x_mb"] == 0
     assert r.meta["autosome_mb"] == pytest.approx(0.2)
+    # meta.territory reports the whole BED and the part the run covered.
+    territory = r.meta["territory"]
+    assert territory["autosome_mb"] == pytest.approx(0.2) and territory["x_mb"] == 0
+    assert territory["full_autosome_mb"] == pytest.approx(0.2) and territory["full_x_mb"] == pytest.approx(0.1)
+    assert territory["full_x_mb"] > territory["x_mb"]
     assert "hemizygous" in {s.estimator for s in r.skipped}
     # The full fingerprint still covers X, so a bundle built on the whole BED matches.
     assert r.meta["territory"]["full_fingerprint"] != r.meta["territory"]["fingerprint"]
@@ -114,3 +127,27 @@ def test_controls_outside_targets_reported(exome_run):
     details = controls[0].details
     assert details["n_outside_targets"] > 0
     assert "outside targets" in {row["status"] for row in details["table"]}
+
+
+def test_sampled_genome_tables_keep_whole_contig_lengths(tiny, tiny_kwargs, monkeypatch):
+    """Quick mode's chromosome and expectation tables divide by whole contigs, as before territories.
+
+    Only the per-Mb rates use the sampled windows (decision 0005); the tables
+    keep their pre-territory denominators so genome numbers do not change.
+    """
+    from vcq import api
+
+    seen = {}
+    for name in ("_chromosome_table", "_with_expectations"):
+        original = getattr(api, name)
+
+        def spy(*args, _name=name, _original=original):
+            seen[_name] = dict(args[2])
+            return _original(*args)
+
+        monkeypatch.setattr(api, name, spy)
+    r = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs, mode="quick", windows=4, seed=1)
+    assert r.meta["autosome_mb"] < 1.6  # the rates do use the sampled windows
+    whole = {"chr1": 800_000, "chr2": 800_000, "chrX": 800_000}
+    for name in ("_chromosome_table", "_with_expectations"):
+        assert seen[name] and seen[name] == {k: whole[k] for k in seen[name]}
