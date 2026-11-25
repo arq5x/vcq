@@ -267,6 +267,7 @@ def _run(
                 stacklevel=2,
             )
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
+    off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
     # Sampled genome modes keep whole-contig lengths on purpose (spec: genome numbers unchanged).
     lengths = _contig_lengths(counters.chrom_nonref, result.contigs, config.genome) if sampled \
@@ -329,7 +330,7 @@ def _run(
             provider, ancestry,
         ),
         chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry),
-        windows=_window_table(counters, config, provider),
+        windows=_window_table(counters, config, provider, territory),
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
@@ -340,6 +341,7 @@ def _run(
             "autosome_mb": autosome_mb,
             "x_mb": x_mb,
             "assay": assay, "territory": territory.to_dict(), "n_off_target": counters.n_off_target,
+            "off_target_fraction": off_target_fraction, "kb_occupancy": kb_occupancy,
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
             "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
@@ -432,6 +434,13 @@ def bootstrap_block_size(genome_bp: int, window: int, target: int = BOOTSTRAP_BL
 #: The decision must precede the scan, because merged input changes what
 #: the scan counts; the whole scan's evidence is checked against it after.
 PRESCAN_RECORDS = 20_000
+# Assay sanity checks. About 2% of records in the 2,924-sample cohort lie outside
+# V7 + 50 bp, so 10% off target means a wrong kit, a genome VCF or too little
+# padding. An exome fills 0.068 of 1-kb bins (chr1 + chr17); a genome fills most.
+OFF_TARGET_WARN = 0.10
+EXOME_OCCUPANCY = 0.25
+MIN_ASSAY_SITES = 5000  # fewer records say nothing either way
+MIN_WINDOW_TARGET_BP = 1000  # exome windows with fewer target bases are too noisy to rate
 
 
 def _detect_input(vcf: str, ped: Pedigree, config: RunConfig, requested: str) -> input_kind.InputDetection:
@@ -932,21 +941,58 @@ def _chromosome_table(
             "expected_by_group": {k: round(v, 3) for k, v in by_group.items()}}
 
 
-def _window_table(c: Counters, config: RunConfig, provider) -> list[dict]:
+def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float | None, float | None]:
+    """Off-target share (exome only, else None) and 1-kb bin occupancy; warns when either looks wrong."""
+    total = c.n_sites + c.n_off_target
+    off = c.n_off_target / total if assay == "exome" and total else None
+    # Territory bp includes PAR, matching the bins counted; whole contigs for a genome run.
+    kb = sum(int((iv[:, 1] - iv[:, 0] + 1).sum()) for iv in territory.intervals.values()) / 1000
+    occupancy = c.occupied_kb() / kb if kb > 0 else None
+    if assay == "exome":
+        if off is not None and off > OFF_TARGET_WARN:
+            warnings.warn(
+                f"vcq: {off:.0%} of records are outside the targets ({c.n_off_target} records); "
+                "check that --targets is the capture kit used, or increase --padding",
+                stacklevel=3,
+            )
+    elif occupancy is not None and c.n_sites >= MIN_ASSAY_SITES and occupancy < EXOME_OCCUPANCY:
+        warnings.warn(
+            f"vcq: records occupy only {occupancy:.1%} of 1-kb bins, as in an exome; "
+            "rerun with --assay exome --targets BED",
+            stacklevel=3,
+        )
+    return off, occupancy
+
+
+def _window_table(c: Counters, config: RunConfig, provider, territory: Territory | None = None) -> list[dict]:
     """Non-reference genotype density per window, relative to the median window.
 
     Genotype density (not site density) is used because a region where most
     genotypes are dropped still keeps its common sites. Windows below 0.6 of
-    the median are flagged as dropout, above 1.6 as excess.
+    the median are flagged as dropout, above 1.6 as excess. For an exome
+    territory each window's count is divided by its target bases first, windows
+    with fewer than ``MIN_WINDOW_TARGET_BP`` are left out, and rows gain
+    ``target_bp``.
     """
+    exome = territory is not None and territory.assay == "exome"
     keys = sorted(c.window_counts)
-    genotypes = np.array([c.window_counts[k][1] for k in keys], dtype=float)
-    median = float(np.median(genotypes)) if len(genotypes) else 0.0
+    target_bp = {}
+    if exome:
+        target_bp = {(chrom, idx): territory.bases(chrom, idx * config.window + 1, (idx + 1) * config.window)
+                     for chrom, idx in keys}
+        keys = [k for k in keys if target_bp[k] >= MIN_WINDOW_TARGET_BP]
+    counts = np.array([c.window_counts[k][1] for k in keys], dtype=float)
+    density = counts / np.array([target_bp[k] for k in keys], dtype=float) if exome else counts
+    median = float(np.median(density)) if len(density) else 0.0
     rows = []
-    for (chrom, idx), count in zip(keys, genotypes):
-        ratio = count / median if median else 0.0
+    for key, count, d in zip(keys, counts, density):
+        chrom, idx = key
+        ratio = d / median if median else 0.0
         flag = "dropout" if ratio < 0.6 else ("excess" if ratio > 1.6 else "")
-        rows.append({"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
-                     "sites": int(c.window_counts[(chrom, idx)][0]),
-                     "nonref_genotypes": int(count), "ratio": round(float(ratio), 3), "flag": flag})
+        row = {"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
+               "sites": int(c.window_counts[key][0]),
+               "nonref_genotypes": int(count), "ratio": round(float(ratio), 3), "flag": flag}
+        if exome:
+            row["target_bp"] = int(target_bp[key])
+        rows.append(row)
     return rows

@@ -151,3 +151,51 @@ def test_sampled_genome_tables_keep_whole_contig_lengths(tiny, tiny_kwargs, monk
     whole = {"chr1": 800_000, "chr2": 800_000, "chrX": 800_000}
     for name in ("_chromosome_table", "_with_expectations"):
         assert seen[name] and seen[name] == {k: whole[k] for k in seen[name]}
+
+
+def _sparse_vcf(tmp_path, n):
+    """``n`` records 1 kb apart on b37 chr1: far too few to say anything about the assay."""
+    from vcq.simulate import _write_vcf
+
+    lengths = {"1": GRCH37.reference_lengths["chr1"]}
+    rng = np.random.default_rng(0)
+    rows = [("1", 1_000_000 + 1000 * i, "A", "G", rng.integers(0, 3, size=3).astype(np.int8), None, None)
+            for i in range(n)]
+    vcf = str(tmp_path / "sparse.vcf.gz")
+    _write_vcf(vcf, ["a", "b", "c"], lengths, rows, with_ad=False)
+    return vcf
+
+
+def _assay_warnings(caught):
+    return [w for w in caught if "1-kb bins" in str(w.message)]
+
+
+def test_off_target_warning(tiny, tmp_path):
+    bed = tmp_path / "t.bed"
+    bed.write_text("chr1\t0\t8000\n")  # 1% of the 800-kb chr1
+    with pytest.warns(UserWarning, match="outside the targets"):
+        r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", pedigree=tiny["ped"], peddy=False,
+                    window=200_000, assay="exome", targets=str(bed), padding=0)
+    assert r.meta["off_target_fraction"] > 0.10
+    assert r.meta["kb_occupancy"] > 0
+
+
+def test_assay_warning_needs_enough_sites(tmp_path):
+    import warnings
+
+    vcf = _sparse_vcf(tmp_path, 50)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        r = vcq.run(vcf, build="b37", peddy=False)
+    assert not _assay_warnings(caught)
+    assert r.meta["kb_occupancy"] < 0.25
+
+
+def test_tiny_genome_run_has_no_assay_warning(tiny, tiny_kwargs):
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        r = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": None})
+    assert not _assay_warnings(caught)
+    assert r.meta["off_target_fraction"] is None
