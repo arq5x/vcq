@@ -10,8 +10,10 @@ matches a VCF named ``1`` and the reverse.
 from __future__ import annotations
 
 import hashlib
+from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -183,9 +185,22 @@ class Territory:
         idx = np.searchsorted(iv[:, 0], pos, side="right") - 1
         return (idx >= 0) & (pos <= iv[np.maximum(idx, 0), 1])
 
+    @cached_property
+    def _lists(self) -> dict[str, tuple[list[int], list[int]]]:
+        """Per-contig starts and ends as Python lists, for the scalar :meth:`contains`."""
+        return {c: (iv[:, 0].tolist(), iv[:, 1].tolist()) for c, iv in self.intervals.items()}
+
     def contains(self, chrom: str, pos: int) -> bool:
-        """True if 1-based ``chrom:pos`` is inside the territory."""
-        return bool(self.contains_many(chrom, np.array([pos]))[0])
+        """True if 1-based ``chrom:pos`` is inside the territory.
+
+        Scalar fast path (no arrays): the scan calls it once per record.
+        """
+        lists = self._lists.get(core_name(chrom))
+        if lists is None:
+            return False
+        starts, ends = lists
+        i = bisect_right(starts, pos) - 1
+        return i >= 0 and pos <= ends[i]
 
     def bases(self, chrom: str, start: int, end: int) -> int:
         """Territory bp inside the 1-based inclusive span ``chrom:start-end``."""

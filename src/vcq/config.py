@@ -12,6 +12,10 @@ Nothing else in the package hard-codes a chromosome name or a threshold.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from vcq.scan.territory import Territory
 
 #: Contigs vcq analyses on human builds: the autosomes and X, without the
 #: ``chr`` prefix. Y, the mitochondrion, unplaced and unlocalized scaffolds,
@@ -188,6 +192,10 @@ class RunConfig:
         merged input, a genotype with no evidence of being reference
         (``./.``, or ``0/0`` without read depth) is read as hom-ref for
         frequency classes and also kept as unknown for bounded counters.
+    targets
+        Capture territory of an exome run: the scan keeps only sites inside
+        it and counts the rest as off-target. ``None`` (genome) keeps every
+        site on an analysed contig.
     """
 
     genome: GenomeConfig = GRCH38
@@ -197,4 +205,5 @@ class RunConfig:
     threads: int = 1
     check_pedigree: bool = True
     input_type: str = "joint"
+    targets: "Territory | None" = None
     extra: dict = field(default_factory=dict)

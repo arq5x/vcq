@@ -17,6 +17,7 @@ from vcq.config import SIMULATED, RunConfig
 from vcq.scan.counters import Accumulator, BlockAccumulator, Counters
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
 
 N = 9  # samples: 6 founders, then one child of (0, 1) and two of (2, 3)
 PED = Pedigree(
@@ -38,6 +39,10 @@ RELATED = replace(
 )
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
+TARGETED = replace(
+    CONFIG,
+    targets=Territory.from_regions([("chr1", 1, 2000), ("chrX", 3000, 4000)], SIMULATED, assay="exome"),
+)
 
 
 @st.composite
@@ -60,13 +65,14 @@ def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
 def assert_equal(a: Counters, b: Counters) -> None:
     for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO + Counters._PER_PAIR:
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
-    for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts"):
+    for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts", "kb_sites"):
         x, y = getattr(a, name), getattr(b, name)
         assert x.keys() == y.keys(), name
         assert all(np.array_equal(x[k], y[k]) for k in x), name
     assert a.class_ti == b.class_ti and a.class_tv == b.class_tv
     assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
+    assert a.n_off_target == b.n_off_target
     assert a.n_spectrum == b.n_spectrum and a.strata == b.strata
 
 
@@ -244,3 +250,29 @@ def test_take_reindexes_samples_only(stream, order):
         assert np.array_equal(getattr(moved, name), getattr(c, name)[order]), name
     assert np.array_equal(moved.rare_inf, c.rare_inf[[2, 0, 0]])
     assert moved.class_ti == c.class_ti and moved.n_sites == c.n_sites
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_targets(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], TARGETED).merge(counters_of(stream[cut:], TARGETED))
+    assert_equal(merged, counters_of(stream, TARGETED))
+
+
+@given(st.lists(sites(), min_size=0, max_size=40))
+def test_off_target_sites_are_counted_not_scanned(stream):
+    c = counters_of(stream, TARGETED)
+    kept = [s for s in stream if s is not None and TARGETED.targets.contains(s.chrom, s.pos)]
+    assert c.n_sites == len(kept) and c.n_off_target == sum(s is not None for s in stream) - len(kept)
+    assert sum(int(a.sum()) for a in c.kb_sites.values()) == c.n_sites
+
+
+def test_occupied_kb_counts_bins_with_a_site():
+    def mk(pos):
+        zeros = np.zeros(N, dtype=np.int32)
+        return Site("chr1", pos, "A", "C", True, True, np.zeros(N, dtype=np.int8), zeros, zeros)
+
+    c = counters_of([mk(10), mk(999), mk(1000), mk(1_000_500)])
+    assert c.occupied_kb() == 3
+    assert set(c.kb_sites) == {("chr1", 0), ("chr1", 1)}

@@ -150,6 +150,13 @@ class Counters:
     window_counts
         ``(contig, window)`` to ``[sites, non-reference genotypes]`` summed
         over all samples; the genotype count is what exposes dropout.
+    kb_sites
+        ``(contig, Mb)`` (``pos // 1_000_000``) to an int64 array of 1,000 site
+        counts, one per 1-kb bin of that Mb. Counts every kept site; the
+        number of non-empty bins is the 1-kb occupancy (:meth:`occupied_kb`).
+    n_off_target
+        Sites on analysed contigs dropped for lying outside
+        ``config.targets``.
     class_ti, class_tv
         Site-level Ti and Tv counts per frequency class.
     class_sites
@@ -222,12 +229,14 @@ class Counters:
     chrom_homalt: dict[str, np.ndarray] = field(default_factory=dict)
     carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     window_counts: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
+    kb_sites: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
     class_ti: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     class_tv: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     class_sites: dict[str, int] = field(default_factory=lambda: dict.fromkeys(VARIANT_CLASSES, 0))
     control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
     n_sites: int = 0
     n_skipped: int = 0
+    n_off_target: int = 0
     has_ad: bool = False
 
     _PER_SAMPLE = (
@@ -265,6 +274,7 @@ class Counters:
             (self.chrom_homalt, other.chrom_homalt),
             (self.carrier_hist, other.carrier_hist),
             (self.window_counts, other.window_counts),
+            (self.kb_sites, other.kb_sites),
         ):
             for key, value in theirs.items():
                 if key in store:
@@ -279,6 +289,7 @@ class Counters:
         self.control_obs.update(other.control_obs)
         self.n_sites += other.n_sites
         self.n_skipped += other.n_skipped
+        self.n_off_target += other.n_off_target
         self.has_ad = self.has_ad or other.has_ad
         return self
 
@@ -315,7 +326,7 @@ class Counters:
             total = getattr(out, name)
             for k, p in used:
                 total += k * getattr(p, name)
-        for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts"):
+        for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts", "kb_sites"):
             store = getattr(out, name)
             for k, p in used:
                 for key, value in getattr(p, name).items():
@@ -329,6 +340,7 @@ class Counters:
             out.control_obs.update(p.control_obs)
             out.n_sites += k * p.n_sites
             out.n_skipped += k * p.n_skipped
+            out.n_off_target += k * p.n_off_target
             out.has_ad = out.has_ad or p.has_ad
         return out
 
@@ -364,13 +376,19 @@ class Counters:
         out.chrom_homalt = {k: v[samples] for k, v in self.chrom_homalt.items()}
         out.carrier_hist = dict(self.carrier_hist)
         out.window_counts = dict(self.window_counts)
+        out.kb_sites = dict(self.kb_sites)
         out.class_ti, out.class_tv = dict(self.class_ti), dict(self.class_tv)
         out.class_sites = dict(self.class_sites)
         out.control_obs = dict(self.control_obs)
         out.n_sites, out.n_skipped, out.has_ad = self.n_sites, self.n_skipped, self.has_ad
+        out.n_off_target = self.n_off_target
         return out
 
     # ----------------------------------------------------------- convenience
+    def occupied_kb(self) -> int:
+        """Number of 1-kb bins holding at least one site."""
+        return int(sum((a > 0).sum() for a in self.kb_sites.values()))
+
     def carrier_windows(self, stratum: str = ALL) -> dict[tuple[str, int], np.ndarray]:
         """One stratum's carrier histograms, keyed by ``(contig, window)``."""
         return {(chrom, w): h for (chrom, w, s), h in self.carrier_hist.items() if s == stratum}
@@ -440,7 +458,15 @@ class Accumulator:
             return
         if not self.config.genome.analyzed(site.chrom):
             return
+        targets = self.config.targets
+        if targets is not None and not targets.contains(site.chrom, site.pos):
+            c.n_off_target += 1
+            return
         c.n_sites += 1
+        kb = c.kb_sites.get((site.chrom, site.pos // 1_000_000))
+        if kb is None:
+            kb = c.kb_sites[(site.chrom, site.pos // 1_000_000)] = np.zeros(1000, dtype=np.int64)
+        kb[(site.pos % 1_000_000) // 1000] += 1
         c.class_sites[variant_class(site.ref, site.alt)] += 1
         raw = site.gt
         het = raw == HET
