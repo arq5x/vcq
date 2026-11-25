@@ -109,7 +109,27 @@ def check_bundle(meta: dict, territory: Territory) -> None:
             return
     run = _describe(run_assay, territory.source.get("targets"), territory.source.get("padding"))
     bundle = _describe(bundle_assay, meta.get("targets"), meta.get("padding"))
-    raise UsageError(
-        f"the expectations bundle was built for {bundle} but this run is {run}; "
-        "rebuild it with: vcq bundle build --panel PANEL --assay exome --targets BED --padding N"
-    )
+    from vcq.expectations.gnomad import BUNDLE_KIND
+
+    if bundle_assay == "exome" and run_assay == "exome" and not meta.get("territory_fingerprint"):
+        advice = "it records no target fingerprint, so it cannot be checked against this run; rebuild it"
+        what = "an exome bundle without a target fingerprint"
+    elif bundle_assay == "exome" and run_assay == "genome":
+        advice = (f"run with --assay exome --targets {meta.get('targets') or 'BED'} "
+                  f"--padding {meta.get('padding') if meta.get('padding') is not None else 'N'} "
+                  "(the bundle's capture kit), or use a genome bundle")
+        what = f"the expectations bundle was built for {bundle}"
+    else:
+        advice = None
+        what = f"the expectations bundle was built for {bundle}"
+    if advice is None:
+        if meta.get("bundle_kind") == BUNDLE_KIND:
+            advice = ("rebuild the gnomAD bundle over the same territory as the run "
+                      "(see docs/expectations/gnomad.md)")
+        elif run_assay == "exome":
+            advice = ("rebuild it with: vcq bundle build --panel PANEL --assay exome "
+                      "--targets BED --padding N, using this run's targets")
+        else:
+            advice = "rebuild it with: vcq bundle build --panel PANEL"
+    raise UsageError(f"{what} but this run is {run}; {advice}" if "built for" in what
+                     else f"{what}; {advice}")

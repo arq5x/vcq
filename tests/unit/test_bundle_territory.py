@@ -11,7 +11,7 @@ import pytest
 from vcq.config import BUILDS, SIMULATED, RunConfig, UsageError
 from vcq.expectations.base import check_bundle, territory_meta
 from vcq.expectations.empirical import EmpiricalProvider, build_bundle
-from vcq.expectations.gnomad import GnomadProvider, build_provider
+from vcq.expectations.gnomad import BUNDLE_KIND, GnomadProvider, build_provider
 from vcq.scan.territory import Territory
 
 
@@ -37,14 +37,28 @@ def test_old_meta_without_assay_is_genome():
     check_bundle({"bundle_version": 1}, _genome())
 
 
-def test_exome_bundle_on_genome_run_raises(tmp_path):
-    with pytest.raises(UsageError, match="vcq bundle build"):
+def test_exome_bundle_on_genome_run_advises_the_exome_flags(tmp_path):
+    with pytest.raises(UsageError, match=r"--assay exome --targets a\.bed --padding 0") as err:
         check_bundle(territory_meta(_exome(tmp_path)), _genome())
+    assert "genome bundle" in str(err.value)
 
 
 def test_genome_bundle_on_exome_run_raises(tmp_path):
     with pytest.raises(UsageError, match="vcq bundle build"):
         check_bundle(territory_meta(_genome()), _exome(tmp_path))
+
+
+def test_gnomad_bundle_advice_does_not_name_panel_build(tmp_path):
+    meta = {**territory_meta(_genome()), "bundle_kind": BUNDLE_KIND}
+    with pytest.raises(UsageError, match="docs/expectations/gnomad.md") as err:
+        check_bundle(meta, _exome(tmp_path))
+    assert "--panel" not in str(err.value)
+
+
+def test_exome_bundle_without_fingerprint_says_so(tmp_path):
+    meta = {"assay": "exome", "targets": "a.bed", "padding": 0}
+    with pytest.raises(UsageError, match="no target fingerprint"):
+        check_bundle(meta, _exome(tmp_path))
 
 
 def test_exome_bundle_with_other_fingerprint_raises(tmp_path):
@@ -108,3 +122,24 @@ def test_gnomad_provider_records_territory(tmp_path):
     assert p.meta["assay"] == "exome" and p.meta["territory_fingerprint"] == t.fingerprint()
     assert p.with_weights({"a": 1.0}).meta["territory_fingerprint"] == t.fingerprint()
     assert np.isfinite(p.nonref_per_mb())
+
+
+def test_territory_equality_is_identity_and_mb_is_cached(tmp_path):
+    a, b = _exome(tmp_path), _exome(tmp_path)
+    assert a == a and a != b  # no array comparison, so no ValueError
+    assert "autosome_mb" not in a.__dict__
+    assert a.autosome_mb > 0 and "autosome_mb" in a.__dict__  # cached after first use
+
+
+def test_gzipped_bed_is_a_usage_error(tmp_path):
+    import gzip
+
+    path = tmp_path / "t.bed.gz"
+    with gzip.open(path, "wt") as fh:
+        fh.write("chr1\t0\t1000\n")
+    with pytest.raises(UsageError, match="decompress"):
+        Territory.from_bed(str(path), 0, SIMULATED)
+    renamed = tmp_path / "t.bed"
+    renamed.write_bytes(path.read_bytes())  # magic bytes, no .gz suffix
+    with pytest.raises(UsageError, match="decompress"):
+        Territory.from_bed(str(renamed), 0, SIMULATED)

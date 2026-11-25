@@ -43,7 +43,8 @@ def _merge(spans: np.ndarray) -> np.ndarray:
     return np.stack([starts, ends], axis=1).astype(np.int64)
 
 
-@dataclass(frozen=True)
+# eq=False: identity equality, since the interval arrays have no scalar ==.
+@dataclass(frozen=True, eq=False)
 class Territory:
     """Genomic territory of an assay.
 
@@ -121,6 +122,10 @@ class Territory:
         if padding < 0:
             raise UsageError(f"{path}: padding must be >= 0, got {padding}")
         try:
+            with open(path, "rb") as raw_fh:
+                magic = raw_fh.read(2)
+            if magic == b"\x1f\x8b" or path.endswith(".gz"):
+                raise UsageError(f"{path}: the targets BED is gzip-compressed; decompress it first (gunzip)")
             with open(path, encoding="utf-8") as fh:
                 lines = fh.read().splitlines()
         except (OSError, UnicodeDecodeError) as exc:
@@ -254,12 +259,12 @@ class Territory:
         regions = [(core, int(s), int(e)) for core, iv in self.intervals.items() for s, e in iv]
         return scanned_mb(regions, self.genome)
 
-    @property
+    @cached_property
     def autosome_mb(self) -> float:
         """Autosomal territory in megabases."""
         return self._mb()[0]
 
-    @property
+    @cached_property
     def x_mb(self) -> float:
         """Non-PAR X territory in megabases (the PAR is removed)."""
         return self._mb()[1]

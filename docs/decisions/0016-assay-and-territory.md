@@ -34,7 +34,8 @@ in 0014 showed it.
   outside the targets (`OFF_TARGET_WARN`). A genome run warns that the data
   look like an exome when 1-kb bin occupancy is below 25%
   (`EXOME_OCCUPANCY`), with at least 5,000 sites (`MIN_ASSAY_SITES`) so
-  tiny inputs never trigger it.
+  tiny inputs never trigger it. `meta.kb_occupancy` is reported for genome
+  runs only; over target kb it would exceed 1, so an exome run reports `None`.
 
 ## Why these values
 

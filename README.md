@@ -77,6 +77,11 @@ true score is 95.2:
 
 ## Do more
 
+**Analyse an exome.** Rates are per megabase of capture target, so give the
+targets (a plain, uncompressed BED; decision 0016):
+
+    vcq run cohort.vcf.gz --assay exome --targets capture.bed --out report/
+
 **Add a pedigree** to unlock transmission-based estimates:
 
     vcq run cohort.vcf.gz --ped families.ped --out report/

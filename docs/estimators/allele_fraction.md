@@ -2,7 +2,7 @@
 
 ## What it estimates
 
-False-positive calls per sample per Mb (`fp_per_mb`), through the fraction
+False-positive calls per sample per Mb (`fp_per_mb`; Mb of the run's territory, so target Mb on an exome, decision 0016), through the fraction
 of singleton heterozygotes that look like errors.
 
 ## Assumption

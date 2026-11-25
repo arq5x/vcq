@@ -1,0 +1,7 @@
+# md5 of each decompressed *.vcf.gz that `simulate(out, seed=3)` (all other arguments at their
+# defaults) wrote before the exome/genome --assay work, in sorted filename order.
+# tests/integration/test_simulate_exome.py checks the genome simulation still reproduces them.
+6ec94ec33cc372a3ee9a29541ef0b21d balanced.vcf.gz
+4e47b55b2081a0e3638aa003ff4869fd panel.vcf.gz
+b99593ccb68ae9957bab4f2f5a62b617 strict.vcf.gz
+7d8f95f9c8bc2b2fc4975842677a7560 unfiltered.vcf.gz

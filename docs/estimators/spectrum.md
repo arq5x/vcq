@@ -2,7 +2,7 @@
 
 ## What it estimates
 
-Both false-positive calls per sample per Mb (`fp_per_mb`) and sensitivity,
+Both false-positive calls per sample per Mb (`fp_per_mb`; Mb of the run's territory, so target Mb on an exome, decision 0016) and sensitivity,
 reported as a check: neither enters the pooled score
 (docs/decisions/0013-spectrum-not-pooled.md), but both enter the
 estimator-agreement statistics. It also reports two diagnostics that are not pooled: the spectrum's

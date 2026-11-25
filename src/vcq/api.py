@@ -206,6 +206,10 @@ def _run(
         declared = chroms if chroms is not None else reader.contig_names(vcf)
         if declared and not config.targets.covering(declared).intervals:
             raise UsageError(f"{targets}: targets share no contig with the VCF {vcf}")
+    provider = load_provider(bundle) if bundle else None
+    if provider is not None:
+        # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
+        check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
@@ -224,7 +228,6 @@ def _run(
     ped, spectrum = _spectrum(ped, check, ancestry)
     ped, relatives = _relatives(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
-    provider = load_provider(bundle) if bundle else None
     # Ancestry labels split the carrier spectrum and weight a gnomAD bundle.
     ped, provider, stratum, mix = _strata(ped, ancestry, provider)
     spectrum = {**spectrum, **mix}
@@ -266,8 +269,6 @@ def _run(
                 "check that the VCF's contigs match --build",
                 stacklevel=2,
             )
-    if provider is not None:
-        check_bundle(provider.meta, territory)
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
     off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
@@ -944,12 +945,12 @@ def _chromosome_table(
 
 
 def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float | None, float | None]:
-    """Off-target share (exome only, else None) and 1-kb bin occupancy; warns when either looks wrong."""
+    """Off-target share (None for a genome) and 1-kb bin occupancy (None for an exome); warns on oddities."""
     total = c.n_sites + c.n_off_target
     off = c.n_off_target / total if assay == "exome" and total else None
     # Territory bp includes PAR, matching the bins counted; whole contigs for a genome run.
     kb = sum(int((iv[:, 1] - iv[:, 0] + 1).sum()) for iv in territory.intervals.values()) / 1000
-    occupancy = c.occupied_kb() / kb if kb > 0 else None
+    occupancy = c.occupied_kb() / kb if kb > 0 and assay != "exome" else None
     if assay == "exome":
         if off is not None and off > OFF_TARGET_WARN:
             warnings.warn(

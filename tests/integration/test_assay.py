@@ -179,7 +179,7 @@ def test_off_target_warning(tiny, tmp_path):
         r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", pedigree=tiny["ped"], peddy=False,
                     window=200_000, assay="exome", targets=str(bed), padding=0)
     assert r.meta["off_target_fraction"] > 0.10
-    assert r.meta["kb_occupancy"] > 0
+    assert r.meta["kb_occupancy"] is None  # bins over target kb would exceed 1
 
 
 def test_assay_warning_needs_enough_sites(tmp_path):
@@ -239,3 +239,13 @@ def test_mismatched_bundle_is_an_error(tiny, tiny_kwargs, bed, tmp_path):
         with pytest.raises(UsageError, match="vcq bundle build"):
             vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": path},
                     assay="exome", targets=bed, padding=0)
+
+
+def test_mismatched_bundle_fails_before_the_scan(tiny, tiny_kwargs, bed, monkeypatch):
+    def no_scan(*args, **kwargs):
+        raise AssertionError("scan ran before the bundle was checked")
+
+    monkeypatch.setattr("vcq.api.scan", no_scan)
+    # tiny_kwargs carries a genome bundle; the run is an exome.
+    with pytest.raises(UsageError, match="expectations bundle"):
+        vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs, assay="exome", targets=bed, padding=0)
