@@ -19,6 +19,10 @@ from dataclasses import dataclass, field
 HUMAN_PRIMARY = frozenset([*(str(i) for i in range(1, 23)), "X"])
 
 
+class UsageError(ValueError):
+    """A mistake in the user's inputs or flags (reported without a traceback)."""
+
+
 def core_name(contig: str) -> str:
     """``contig`` without a leading ``chr`` (any case): ``chr7`` and ``7`` are both ``7``."""
     return contig[3:] if contig[:3].lower() == "chr" else contig
