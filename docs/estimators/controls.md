@@ -24,6 +24,16 @@ a Wilson interval. Each control is labelled:
 | `no-call` | Site present, genotype missing |
 | `site absent` | No matching record in the VCF |
 | `sample absent` | The sample is not in the VCF (excluded from recall) |
+| `outside targets` | Exome runs only: the site is not in the capture targets, so it was never scanned (excluded from recall) |
+
+On an exome run, controls outside the targets are counted separately instead
+of as misses, because the scan drops those sites before the caller's
+output is read. `details.n_outside_targets` is their number, and
+`details.recall_including_outside` is detected controls over all controls
+whose sample is in the VCF, with outside controls counted as missed. It
+shows how much of a control set the exome cannot reach. If every control is
+outside the targets, the estimator is skipped. Genome runs never use this
+label.
 
 ## Input format
 

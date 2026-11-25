@@ -1,0 +1,51 @@
+import numpy as np
+
+from vcq.config import SIMULATED, RunConfig
+from vcq.estimators.base import Context, wilson
+from vcq.estimators.controls import PositiveControls
+from vcq.scan.counters import ControlSet, Counters
+from vcq.scan.reader import HET
+from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
+
+
+def build(territory):
+    ped = Pedigree(
+        samples=("s0",), founders=np.array([True]), trios=np.zeros((0, 3), dtype=int),
+        sex=np.zeros(1, dtype=np.int8),
+    )
+    c = Counters(n_samples=1, n_founders=1, n_trios=0, ab_bins=10)
+    rows = [
+        {"sample": "s0", "chrom": "chr1", "pos": p, "ref": "A", "alt": "C"}
+        for p in (150, 160, 5000, 6000)
+    ]
+    c.control_obs[0] = (HET, 10, 10)
+    c.control_obs[2] = (HET, 10, 10)
+    controls = ControlSet(rows=rows, index={})
+    config = RunConfig(genome=SIMULATED)
+    return Context(c, ped, config, autosome_mb=10.0, x_mb=1.0, controls=controls,
+                   territory=territory)
+
+
+def test_controls_outside_exome_targets_are_reported_separately():
+    t = Territory.from_regions([("chr1", 101, 200)], SIMULATED, assay="exome")
+    est = PositiveControls().estimate(build(t))[0]
+    assert [r["status"] for r in est.details["table"]] == [
+        "detected", "site absent", "outside targets", "outside targets"]
+    assert est.n == 2
+    assert est.value == wilson(1, 2)[0]
+    assert est.details["n_outside_targets"] == 2
+    assert est.details["recall_including_outside"] == 0.25
+
+
+def test_controls_without_territory_have_no_outside_status():
+    est = PositiveControls().estimate(build(None))[0]
+    assert "outside targets" not in est.details["status_counts"]
+    assert est.n == 4
+    assert est.details["n_outside_targets"] == 0
+
+
+def test_every_control_outside_is_skipped():
+    t = Territory.from_regions([("chr1", 1, 50)], SIMULATED, assay="exome")
+    out = PositiveControls().estimate(build(t))
+    assert out.reason == "every positive control falls outside the targets"

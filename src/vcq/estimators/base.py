@@ -24,6 +24,7 @@ from vcq.config import RunConfig
 from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ALL, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
 
 #: Readings of an unknown genotype in merged input (``Estimate.missing_as``).
 MISSING_AS_REF, MISSING_AS_UNKNOWN = "ref", "unknown"
@@ -150,6 +151,9 @@ class Context:
         The pairs whose rare-variant sharing the counters hold, in the order
         of ``Counters.private_inf`` (rows of
         :func:`vcq.scan.sketch.relative_pairs` plus ``n_outside``).
+    territory
+        The run's :class:`~vcq.scan.territory.Territory`, or ``None`` when
+        the caller did not supply one (treated as the whole genome).
     """
 
     counters: Counters
@@ -166,6 +170,7 @@ class Context:
     pairs: tuple[dict, ...] = ()
     n_pruned: int = 0
     relatives: tuple[dict, ...] = ()
+    territory: Territory | None = None
 
     @property
     def n_spectrum(self) -> int:
