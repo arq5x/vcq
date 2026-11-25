@@ -10,6 +10,15 @@ import argparse
 import sys
 
 from vcq import __version__
+from vcq.config import UsageError
+
+
+def _add_assay(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--assay", choices=["genome", "exome"], default="genome",
+                   help="genome (default) or exome; exome needs --targets and --mode full")
+    p.add_argument("--targets", help="capture-target BED (required with --assay exome)")
+    p.add_argument("--padding", type=int, default=50,
+                   help="bp added to each target before merging (default 50)")
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
@@ -32,6 +41,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--input-type", choices=["auto", "joint", "merged"], default="auto",
                    help="joint-genotyped or merged from single-sample calls (default: detect); "
                         "merged input gets bounded estimates")
+    _add_assay(p)
     p.add_argument("--out", required=True, help="output directory")
 
 
@@ -64,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--panel", required=True, help="reference panel VCF")
     p.add_argument("--build", default="GRCh38")
     p.add_argument("--threads", type=int, default=1)
+    _add_assay(p)
     p.add_argument("--out", required=True, help="output bundle (JSON)")
 
     p = sub.add_parser("simulate", help="write a simulated example dataset with known error rates")
@@ -83,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return _dispatch(args)
+    except UsageError as err:
+        sys.exit(f"vcq {args.command}: {err}")
     except ValueError as err:
         # A bad --chroms is a usage error: report it without a traceback.
         if getattr(args, "chroms", None):
@@ -99,7 +112,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
                      max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
-                     peddy=args.peddy, input_type=args.input_type)
+                     peddy=args.peddy, input_type=args.input_type,
+                     assay=args.assay, targets=args.targets, padding=args.padding)
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
@@ -116,16 +130,22 @@ def _dispatch(args: argparse.Namespace) -> int:
                              threads=args.threads, window=args.window, mode=args.mode,
                              windows=args.windows, seed=args.seed, replicates=args.replicates,
                              max_related_samples=args.max_related_samples,
-                             chroms=_chroms(args.chroms), peddy=args.peddy, input_type=args.input_type)
+                             chroms=_chroms(args.chroms), peddy=args.peddy, input_type=args.input_type,
+                             assay=args.assay, targets=args.targets, padding=args.padding)
         comparison.write(args.out)
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
 
     elif args.command == "bundle":
+        from vcq.api import check_assay
         from vcq.config import BUILDS, RunConfig
         from vcq.expectations.empirical import build_bundle
+        from vcq.scan.territory import Territory
 
-        provider = build_bundle(args.panel, RunConfig(genome=BUILDS[args.build], threads=args.threads))
+        check_assay(args.assay, args.targets, args.padding, "full")
+        genome = BUILDS[args.build]
+        territory = Territory.from_bed(args.targets, args.padding, genome) if args.assay == "exome" else None
+        provider = build_bundle(args.panel, RunConfig(genome=genome, threads=args.threads), territory)
         provider.save(args.out)
         print(f"bundle written: {args.out}  (panel of {provider.max_n})")
 
