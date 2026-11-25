@@ -83,7 +83,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unrelated", type=int, default=80)
     p.add_argument("--families", type=int, default=20)
     p.add_argument("--panel", type=int, default=300)
-    p.add_argument("--chrom-length", type=int, default=3_000_000)
+    p.add_argument("--chrom-length", type=int, default=None,
+                   help="bp per chromosome (default 3,000,000; 20,000,000 with --assay exome)")
+    p.add_argument("--assay", choices=["genome", "exome"], default="genome",
+                   help="exome also writes targets.bed, with truth per target Mb")
+    p.add_argument("--target-fraction", type=float, default=0.02,
+                   help="exome: fraction of each chromosome in targets (default 0.02)")
+    p.add_argument("--padding", type=int, default=50,
+                   help="exome: bp added to each target before merging (default 50)")
     p.add_argument("--merged", choices=["missing", "ref"],
                    help="also write each callset as if merged from single-sample calls: "
                         "non-carriers as ./. (missing) or as 0/0 without depth (ref)")
@@ -150,11 +157,13 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(f"bundle written: {args.out}  (panel of {provider.max_n})")
 
     elif args.command == "simulate":
-        from vcq.simulate import simulate
+        from vcq.simulate import EXOME_CHROM_LENGTH, simulate
 
+        length = args.chrom_length or (EXOME_CHROM_LENGTH if args.assay == "exome" else 3_000_000)
         manifest = simulate(args.out, n_unrelated=args.unrelated, n_families=args.families,
-                            n_panel=args.panel, chrom_length=args.chrom_length, seed=args.seed,
-                            merged=args.merged)
+                            n_panel=args.panel, chrom_length=length, seed=args.seed,
+                            merged=args.merged, assay=args.assay,
+                            target_fraction=args.target_fraction, padding=args.padding)
         for label, info in manifest["modes"].items():
             print(f"{label:11s} true FP/Mb {info['fp_per_mb']:6.2f}  true sensitivity "
                   f"{info['sensitivity']:.3f}  true score {info['score']:.1f}")

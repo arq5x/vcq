@@ -27,6 +27,18 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from vcq.config import SIMULATED, core_name
+from vcq.scan.territory import Territory
+
+#: Chromosome length for ``vcq simulate --assay exome`` (the CLI default); an
+#: exome needs longer chromosomes than a genome for the same number of targets.
+EXOME_CHROM_LENGTH = 20_000_000
+#: Probability that a true variant outside the targets is still called, and
+#: the off-target error rate as a fraction of the on-target ``fp_per_mb``.
+OFF_TARGET_KEEP = 0.02
+#: Offset of the exome-only random generator from the cohort seed.
+_EXOME_SEED_OFFSET = 104_729
+
 #: Calling modes: false-positive genotype calls per sample per Mb, and the
 #: probability that a true heterozygous genotype is missed.
 MODES: dict[str, dict[str, float]] = {
@@ -191,11 +203,62 @@ def _depths(g, is_fp_row, half_depth, rng, mean_depth=30):
     return depth - alt, alt
 
 
-def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool):
+def _targets(length: int, fraction: float, rng) -> np.ndarray:
+    """Exon-like capture targets for one chromosome.
+
+    Genes start at uniform positions and have 4-12 exons of 100-300 bp
+    separated by 1,000-8,000 bp introns; genes are added until the exons
+    cover ``fraction * length`` bp, then overlapping spans are merged.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``(k, 2)`` of 1-based inclusive ``(start, end)``, sorted.
+    """
+    spans: list[tuple[int, int]] = []
+    exon_bp = 0
+    while exon_bp < fraction * length:
+        pos = int(rng.integers(1, length))
+        for _ in range(int(rng.integers(4, 13))):
+            size = int(rng.integers(100, 301))
+            end = min(pos + size - 1, length)
+            if pos > length:
+                break
+            spans.append((pos, end))
+            exon_bp += end - pos + 1
+            pos = end + int(rng.integers(1000, 8001)) + 1
+    spans.sort()
+    merged = [list(spans[0])]
+    for start, end in spans[1:]:
+        if start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return np.array(merged, dtype=np.int64)
+
+
+def _on_territory(iv: np.ndarray, rng, size: int) -> np.ndarray:
+    """Positions drawn uniformly over the bases of ``(k, 2)`` intervals."""
+    widths = iv[:, 1] - iv[:, 0] + 1
+    ends = np.cumsum(widths)
+    offset = rng.integers(0, ends[-1], size=size)
+    idx = np.searchsorted(ends, offset, side="right")
+    return iv[idx, 0] + offset - (ends[idx] - widths[idx])
+
+
+def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool,
+               territory: Territory | None = None, xrng=None):
     """Apply one calling mode's errors to a chromosome.
 
     Returns VCF rows and truth tallies (true, retained, and false-positive
     non-reference genotypes per sample).
+
+    With a ``territory`` (exome), every new draw comes from ``xrng`` so the
+    cohort generator ``rng`` is consumed as for a genome: true variants
+    outside the territory are kept with probability ``OFF_TARGET_KEEP``;
+    false positives are placed uniformly over the territory's bases, plus
+    off-target errors at ``OFF_TARGET_KEEP * fp_per_mb`` per Mb outside it.
+    The tallies count on-target sites only.
     """
     g_true = chrom.cohort
     n_sites, n = g_true.shape
@@ -209,6 +272,9 @@ def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool):
             window = (chrom.pos >= lo) & (chrom.pos < hi)
             dropped[window] |= (g_true[window] > 0) & (rng.random((window.sum(), n)) < 0.9)
     g_called = np.where(dropped, 0, g_true).astype(np.int8)
+
+    if territory is not None:
+        return _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropped)
 
     # False positives: mostly unique positions, a tenth at recurrent sites.
     mb = chrom.length / 1e6
@@ -245,6 +311,58 @@ def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool):
     return rows, tallies
 
 
+def _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropped):
+    """Exome half of :func:`_call_mode`; see there."""
+    n = g_true.shape[1]
+    iv = territory.intervals[core_name(chrom.name)]
+    on = territory.contains_many(chrom.name, chrom.pos)
+    keep = on | (xrng.random(len(chrom.pos)) < OFF_TARGET_KEEP)
+    terr_bp = int((iv[:, 1] - iv[:, 0] + 1).sum())
+    terr_mb = terr_bp / 1e6
+    off_mb = (chrom.length - terr_bp) / 1e6
+
+    pool = _on_territory(iv, xrng, max(1, int(50 * terr_mb)))
+    taken = set(chrom.pos.tolist())
+    fp_sites: dict[int, list[int]] = {}
+    off_sites: dict[int, list[int]] = {}
+    for s in range(n):
+        k = xrng.poisson(mode["fp_per_mb"] * terr_mb)
+        systematic = xrng.random(k) < 0.1
+        positions = np.where(systematic, xrng.choice(pool, size=k), _on_territory(iv, xrng, k))
+        for p in set(positions.tolist()) - taken:
+            fp_sites.setdefault(p, []).append(s)
+        k_off = xrng.poisson(OFF_TARGET_KEEP * mode["fp_per_mb"] * off_mb)
+        stray = xrng.integers(1, chrom.length, size=k_off)
+        stray = stray[~territory.contains_many(chrom.name, stray)]
+        for p in set(stray.tolist()) - taken:
+            off_sites.setdefault(p, []).append(s)
+
+    half = male if chrom.is_x else np.zeros(n, dtype=bool)
+    rows = []
+    for i in np.flatnonzero(g_called.any(axis=1) & keep):
+        ad_ref, ad_alt = _depths(g_called[i], False, half, rng)
+        rows.append((chrom.name, int(chrom.pos[i]), chrom.ref[i], chrom.alt[i], g_called[i], ad_ref, ad_alt))
+    fp_count = np.zeros(n, dtype=np.int64)
+    for sites, counted in ((fp_sites, True), (off_sites, False)):
+        pos = np.array(sorted(sites), dtype=np.int64)
+        ref, alt = _alleles(len(pos), xrng, ti_fraction=1 / 3)
+        for p, r, a in zip(pos, ref, alt):
+            g = np.zeros(n, dtype=np.int8)
+            g[sites[int(p)]] = 1
+            if counted:
+                fp_count += g
+            ad_ref, ad_alt = _depths(g, True, half, rng)
+            rows.append((chrom.name, int(p), r, a, g, ad_ref, ad_alt))
+    rows.sort(key=lambda row: row[1])
+    tallies = {
+        "true": (g_true[on] > 0).sum(axis=0),
+        "retained": ((g_true[on] > 0) & ~dropped[on]).sum(axis=0),
+        "fp": fp_count,
+        "n_off_errors": len(off_sites),
+    }
+    return rows, tallies
+
+
 def simulate(
     out_dir: str,
     n_unrelated: int = 80,
@@ -258,6 +376,9 @@ def simulate(
     modes: dict[str, dict[str, float]] | None = None,
     anomalies: bool = True,
     merged: str | None = None,
+    assay: str = "genome",
+    target_fraction: float = 0.02,
+    padding: int = 50,
 ) -> dict:
     """Simulate a cohort, call it in several modes, and write everything.
 
@@ -267,8 +388,22 @@ def simulate(
     ``"ref"``), also ``<mode>.merged.vcf.gz``: the same calls written as a
     merge of single-sample VCFs, recorded as ``merged_vcf`` in the manifest.
 
+    ``assay="exome"`` also writes ``targets.bed`` (0-based, exon-like
+    intervals covering about ``target_fraction`` of every chromosome, X
+    included). True variants are called on target (a ``OFF_TARGET_KEEP``
+    share of off-target ones too), errors are planted over the target bases
+    padded by ``padding`` bp, plus a few off-target errors, and the truth
+    (``fp_per_mb``, sensitivity, precision) counts on-target sites per
+    target Mb. ``panel.vcf.gz`` holds on-target sites only, so an exome
+    bundle built from it matches. The cohort generator is consumed exactly
+    as for a genome; every exome-only draw uses a second generator seeded
+    ``seed + 104729``. The manifest gains ``assay``, ``targets``,
+    ``padding`` and ``target_autosome_mb``.
+
     Returns a manifest dict with the file paths and the true rates.
     """
+    if assay not in ("genome", "exome"):
+        raise ValueError(f"assay must be 'genome' or 'exome', not {assay!r}")
     if merged not in (None, "missing", "ref"):
         raise ValueError(f"merged must be None, 'missing', or 'ref', not {merged!r}")
     modes = MODES if modes is None else modes
@@ -306,9 +441,22 @@ def simulate(
         for i, name in enumerate(chrom_names)
     ]
 
+    territory = xrng = targets_path = None
+    if assay == "exome":
+        xrng = np.random.default_rng(seed + _EXOME_SEED_OFFSET)
+        targets_path = os.path.join(out_dir, "targets.bed")
+        with open(targets_path, "w") as out:
+            for name in chrom_names:
+                for start, end in _targets(chrom_length, target_fraction, xrng):
+                    out.write(f"{name}\t{start - 1}\t{end}\n")
+        territory = Territory.from_bed(targets_path, padding, SIMULATED)
+
     panel_rows = []
     for c in chroms:
-        for i in np.flatnonzero(c.panel.any(axis=1)):
+        panel_keep = c.panel.any(axis=1)
+        if territory is not None:
+            panel_keep &= territory.contains_many(c.name, c.pos)
+        for i in np.flatnonzero(panel_keep):
             panel_rows.append((c.name, int(c.pos[i]), c.ref[i], c.alt[i], c.panel[i], None, None))
     panel_path = os.path.join(out_dir, "panel.vcf.gz")
     _write_vcf(panel_path, [f"P{i:03d}" for i in range(n_panel)], contigs, panel_rows, with_ad=False)
@@ -335,12 +483,17 @@ def simulate(
         "samples": names,
         "modes": {},
     }
-    autosome_mb = n_autosomes * chrom_length / 1e6
+    autosome_mb = territory.autosome_mb if territory is not None else n_autosomes * chrom_length / 1e6
+    if territory is not None:
+        manifest.update(assay="exome", targets=targets_path, padding=padding,
+                        target_autosome_mb=autosome_mb)
     for label, mode in modes.items():
         rows, total = [], {"true": 0, "retained": 0, "fp": 0}
+        n_off_errors = 0
         for c in chroms:
-            chrom_rows, tallies = _call_mode(c, mode, male, rng, anomalies)
+            chrom_rows, tallies = _call_mode(c, mode, male, rng, anomalies, territory, xrng)
             rows += chrom_rows
+            n_off_errors += tallies.get("n_off_errors", 0)
             if not c.is_x:
                 for key in total:
                     total[key] = total[key] + tallies[key]
@@ -361,6 +514,9 @@ def simulate(
             "score": 200 * precision * sensitivity / (precision + sensitivity),
             "settings": mode,
         }
+        if territory is not None:
+            truth.update(assay="exome", targets=targets_path, padding=padding,
+                         target_autosome_mb=autosome_mb, n_off_target_errors=n_off_errors)
         truth_path = os.path.join(out_dir, f"{label}.truth.json")
         with open(truth_path, "w") as out:
             json.dump(truth, out, indent=2)
