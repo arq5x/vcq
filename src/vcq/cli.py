@@ -12,10 +12,44 @@ import sys
 from vcq import __version__
 from vcq.config import UsageError
 
+BUNDLE_DESCRIPTION = """\
+Build an expectations bundle: the carrier spectrum per Mb (and mean
+non-reference genotypes per sample per Mb) that a reference panel of
+unrelated people from the cohort's population shows. 'vcq run --bundle'
+and 'vcq compare --bundle' use it for the spectrum and rarefaction
+estimators; without a bundle both are skipped.
 
-def _add_assay(p: argparse.ArgumentParser) -> None:
+The panel should be high quality, unrelated, and from the same population
+as the cohorts you will assess. The bundle supports cohorts of up to as
+many people as the panel has samples (larger cohorts are projected down).
+
+A bundle is tied to its territory. A genome bundle is built over whole
+contigs; an exome bundle over the capture targets, and a run can use it
+only with the same --assay exome, the same targets BED and the same
+--padding (vcq refuses a mismatch before scanning). For a gnomAD bundle
+weighted by ancestry, see docs/expectations/gnomad.md."""
+
+BUNDLE_EPILOG = """\
+examples:
+  # genome bundle from a GRCh38 panel, then use it
+  vcq bundle build --panel panel.vcf.gz --threads 8 --out panel.bundle.json
+  vcq run cohort.bcf --bundle panel.bundle.json --out report/
+
+  # exome bundle: same BED and padding as the runs that will use it
+  vcq bundle build --panel panel.vcf.gz --assay exome \\
+      --targets capture.bed --padding 50 --out panel.exome.bundle.json
+  vcq run cohort.bcf --assay exome --targets capture.bed \\
+      --bundle panel.exome.bundle.json --out report/
+
+  # the simulated example
+  vcq simulate --out example/
+  vcq bundle build --panel example/panel.vcf.gz --build sim --out example/bundle.json"""
+
+
+def _add_assay(p: argparse.ArgumentParser, modes: bool = True) -> None:
+    exome = "exome needs --targets and --mode full" if modes else "exome needs --targets"
     p.add_argument("--assay", choices=["genome", "exome"], default="genome",
-                   help="genome (default) or exome; exome needs --targets and --mode full")
+                   help=f"genome (default) or exome; {exome}")
     p.add_argument("--targets", help="capture-target BED (required with --assay exome)")
     p.add_argument("--padding", type=int, default=50,
                    help="bp added to each target before merging (default 50)")
@@ -69,13 +103,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help="bootstrap replicates for each pairwise score difference")
     _add_common(p)
 
-    p = sub.add_parser("bundle", help="build an expectations bundle from a reference panel")
-    p.add_argument("action", choices=["build"])
-    p.add_argument("--panel", required=True, help="reference panel VCF")
-    p.add_argument("--build", default="GRCh38")
-    p.add_argument("--threads", type=int, default=1)
-    _add_assay(p)
-    p.add_argument("--out", required=True, help="output bundle (JSON)")
+    p = sub.add_parser("bundle", help="build an expectations bundle from a reference panel",
+                       description=BUNDLE_DESCRIPTION, epilog=BUNDLE_EPILOG,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("action", choices=["build"], metavar="build",
+                   help="build a bundle (the only action)")
+    p.add_argument("--panel", required=True,
+                   help="reference panel VCF/BCF of unrelated samples "
+                        "(indexed, so --threads can scan contigs in parallel)")
+    p.add_argument("--build", default="GRCh38",
+                   help="genome build of the panel: GRCh38 (default), GRCh37, b37, or sim; "
+                        "must match the runs that use the bundle")
+    p.add_argument("--threads", type=int, default=1, help="worker processes for the scan (default 1)")
+    _add_assay(p, modes=False)
+    p.add_argument("--out", required=True, help="output bundle file (JSON)")
 
     p = sub.add_parser("simulate", help="write a simulated example dataset with known error rates")
     p.add_argument("--out", required=True, help="output directory")
