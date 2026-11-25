@@ -12,16 +12,19 @@ Build a bundle with ``vcq bundle build`` or :func:`build_bundle`.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.stats import binom, hypergeom
 
 from vcq.config import RunConfig
+from vcq.expectations.base import territory_meta
 from vcq.scan.reader import sample_names
 from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
+LOADABLE_VERSIONS = (1, 2)
 
 
 def subsample_pmf(n_total: int, n_sub: int) -> np.ndarray:
@@ -118,27 +121,41 @@ class EmpiricalProvider:
     def load(cls, path: str) -> "EmpiricalProvider":
         with open(path) as handle:
             data = json.load(handle)
-        if data["meta"].get("bundle_version") != BUNDLE_VERSION:
+        if data["meta"].get("bundle_version") not in LOADABLE_VERSIONS:
             raise ValueError(f"{path}: unsupported bundle version")
         return cls(np.array(data["hist_per_mb"]), data["nonref_per_mb"], data["meta"])
 
 
-def build_bundle(panel_vcf: str, config: RunConfig) -> EmpiricalProvider:
+def build_bundle(
+    panel_vcf: str, config: RunConfig, targets: Territory | None = None
+) -> EmpiricalProvider:
     """Scan a reference panel VCF and derive an expectations bundle.
 
     The panel should be high-quality, unrelated, and from the same
     population as the cohorts it will be compared with.
+
+    Parameters
+    ----------
+    targets
+        Capture territory for an exome bundle (``Territory.from_bed``). Sites
+        outside it are dropped and the rates divide by the targets on the
+        contigs scanned. ``None`` builds a genome bundle over whole contigs.
     """
-    # Local imports: api and scan depend on this package's siblings.
+    # Local import: api depends on this package's siblings.
     from vcq.api import _whole_contigs
     from vcq.scan import scan
-    from vcq.scan.territory import Territory
 
     samples = sample_names(panel_vcf)
-    result = scan(panel_vcf, Pedigree.unrelated(samples), config)
+    result = scan(panel_vcf, Pedigree.unrelated(samples), replace(config, targets=targets))
     counters = result.counters
-    spans, _ = _whole_contigs(set(counters.chrom_nonref), result.contigs, config.genome)
-    autosome_mb = Territory.from_regions(spans, config.genome).autosome_mb
+    scanned = set(counters.chrom_nonref)
+    if targets is not None:
+        autosome_mb = targets.covering(scanned).autosome_mb
+        recorded = targets
+    else:
+        spans, _ = _whole_contigs(scanned, result.contigs, config.genome)
+        recorded = Territory.from_regions(spans, config.genome)
+        autosome_mb = recorded.autosome_mb
     hist = counters.total_carrier_hist().astype(float) / autosome_mb
     nonref = float((counters.het + counters.homalt).mean() / autosome_mb)
     meta = {
@@ -147,5 +164,6 @@ def build_bundle(panel_vcf: str, config: RunConfig) -> EmpiricalProvider:
         "panel": panel_vcf,
         "n_panel": len(samples),
         "autosome_mb": autosome_mb,
+        **territory_meta(recorded),
     }
     return EmpiricalProvider(hist, nonref, meta)

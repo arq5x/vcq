@@ -5,13 +5,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from vcq.config import BUILDS, RunConfig
+from vcq.config import BUILDS, SIMULATED, RunConfig
 from vcq.estimators.base import Context, Quantity
 from vcq.estimators.rarefaction import Rarefaction
 from vcq.expectations.base import load_provider
 from vcq.expectations.gnomad import GnomadProvider, build_provider
 from vcq.scan.counters import Counters
 from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
+
+_T2 = Territory.from_regions([("chr1", 1, 2_000_000)], SIMULATED)
 
 PEOPLE, N, MB = 5000, 60, 20.0
 
@@ -24,7 +27,7 @@ def provider() -> GnomadProvider:
         p = min(0.9, 10 ** rng.uniform(-4, 0))
         geno = rng.multinomial(PEOPLE, [(1 - p) ** 2, 2 * p * (1 - p), p * p])
         sites.append({"nfe": (int(geno[1] + 2 * geno[2]), 2 * PEOPLE, int(geno[2]))})
-    return build_provider(sites, {"nfe": 1.0}, callable_mb=2.0)
+    return build_provider(sites, {"nfe": 1.0}, territory=_T2)
 
 
 def context(provider, fp_per_mb: float, miss: float) -> Context:

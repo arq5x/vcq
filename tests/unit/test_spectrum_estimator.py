@@ -6,13 +6,16 @@ import numpy as np
 import pytest
 from scipy.stats import hypergeom
 
-from vcq.config import BUILDS, RunConfig
+from vcq.config import BUILDS, SIMULATED, RunConfig
 from vcq.estimators.base import Context, Quantity, Skipped
 from vcq.estimators.spectrum import SpectrumFit, project
 from vcq.expectations.empirical import EmpiricalProvider
 from vcq.expectations.gnomad import build_provider
 from vcq.scan.counters import Counters
 from vcq.scan.sketch import Pedigree
+from vcq.scan.territory import Territory
+
+_T2 = Territory.from_regions([("chr1", 1, 2_000_000)], SIMULATED)
 
 MB, WINDOWS = 30.0, 30
 
@@ -31,7 +34,7 @@ def gnomad_sites(rng, groups=("afr", "nfe"), people=5000, n=6000):
 
 @pytest.fixture(scope="module")
 def provider():
-    return build_provider(gnomad_sites(np.random.default_rng(3)), {"afr": 0.5, "nfe": 0.5}, callable_mb=2.0)
+    return build_provider(gnomad_sites(np.random.default_rng(3)), {"afr": 0.5, "nfe": 0.5}, territory=_T2)
 
 
 def context(provider, n, fp, miss, strata=None, point_only=False):

@@ -40,7 +40,11 @@ import numpy as np
 from scipy.signal import fftconvolve
 from scipy.stats import binom
 
-BUNDLE_VERSION = 2
+from vcq.expectations.base import territory_meta
+from vcq.scan.territory import Territory
+
+BUNDLE_VERSION = 3
+LOADABLE_VERSIONS = (2, 3)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -262,7 +266,7 @@ class GnomadProvider:
         with open(path) as handle:
             data = json.load(handle)
         meta = data["meta"]
-        if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") != BUNDLE_VERSION:
+        if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") not in LOADABLE_VERSIONS:
             raise ValueError(f"{path}: not a gnomAD bundle of version {BUNDLE_VERSION}")
         groups = tuple(data["groups"])
         return cls(
@@ -315,7 +319,7 @@ def ancestry_mix(labels: Iterable[str], groups: Iterable[str] | None = None) -> 
 def build_provider(
     sites: Iterable[SiteCounts],
     weights: Mapping[str, float],
-    callable_mb: float,
+    territory: Territory,
     min_people: int = 100,
     source: str = "",
 ) -> GnomadProvider:
@@ -333,15 +337,17 @@ def build_provider(
         so that :meth:`GnomadProvider.with_weights` can use them later. A
         bundle meant for ancestry-derived weights names all four of
         ``afr``, ``eas``, ``nfe`` and ``sas``.
-    callable_mb
-        Megabases over which ``sites`` were collected (the same callable
-        regions the cohort VCF will be scanned on).
+    territory
+        The regions ``sites`` were collected over, which the cohort VCF is
+        scanned over too. Its autosomal Mb is the denominator; its assay and
+        fingerprint are recorded so ``run`` can refuse a mismatched bundle.
     min_people
         Sites where any named group has fewer than this many genotyped
         people are skipped and counted in ``meta["n_skipped"]``.
     source
         Free-text provenance stored in the bundle.
     """
+    callable_mb = territory.autosome_mb
     groups = list(weights)
     w = np.array([weights[g] for g in groups], dtype=float)
     if not groups or not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
@@ -405,6 +411,7 @@ def build_provider(
         "panel_people": dict(zip(groups, mean_people.tolist())),
         "min_panel_people": float(mean_people.min()),
         "callable_mb": callable_mb,
+        **territory_meta(territory),
         "has_total": saw_total,
         "n_sites": n_used,
         "n_skipped": n_skipped,

@@ -14,6 +14,9 @@ from typing import Protocol
 
 import numpy as np
 
+from vcq.config import UsageError
+from vcq.scan.territory import Territory
+
 
 class ExpectationProvider(Protocol):
     """What a population of error-free genomes is expected to look like."""
@@ -62,3 +65,51 @@ def load_provider(path: str) -> ExpectationProvider:
     with open(path) as handle:
         kind = json.load(handle).get("meta", {}).get("bundle_kind")
     return GnomadProvider.load(path) if kind == BUNDLE_KIND else EmpiricalProvider.load(path)
+
+
+def territory_meta(territory: Territory) -> dict:
+    """The part of a bundle's metadata that says which territory it describes.
+
+    ``territory_fingerprint`` is the full target set's, so a bundle matches a
+    run restricted to some contigs.
+    """
+    source = territory.source
+    return {
+        "assay": territory.assay,
+        "territory_fingerprint": territory.full_fingerprint or territory.fingerprint(),
+        "territory_autosome_mb": territory.autosome_mb,
+        "padding": source.get("padding"),
+        "targets": source.get("targets"),
+    }
+
+
+def _describe(assay: str, targets: str | None, padding: int | None) -> str:
+    if assay != "exome":
+        return "genome"
+    return f"exome (targets {targets or '?'}, padding {padding if padding is not None else '?'})"
+
+
+def check_bundle(meta: dict, territory: Territory) -> None:
+    """Refuse an expectations bundle built over a different territory than the run's.
+
+    A bundle without ``assay`` predates exomes and is a genome bundle. Genome
+    bundles are accepted on genome runs without comparing fingerprints.
+
+    Raises
+    ------
+    UsageError
+        If the assays differ, or both are exomes with different targets.
+    """
+    bundle_assay = meta.get("assay", "genome")
+    run_assay = territory.assay
+    if bundle_assay == "genome" and run_assay == "genome":
+        return
+    if bundle_assay == "exome" and run_assay == "exome":
+        if meta.get("territory_fingerprint") == (territory.full_fingerprint or territory.fingerprint()):
+            return
+    run = _describe(run_assay, territory.source.get("targets"), territory.source.get("padding"))
+    bundle = _describe(bundle_assay, meta.get("targets"), meta.get("padding"))
+    raise UsageError(
+        f"the expectations bundle was built for {bundle} but this run is {run}; "
+        "rebuild it with: vcq bundle build --panel PANEL --assay exome --targets BED --padding N"
+    )

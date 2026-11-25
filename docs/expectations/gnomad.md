@@ -61,18 +61,42 @@ spectrum set is compared.
 ## Build a bundle
 
 ```python
+from vcq.config import BUILDS
 from vcq.scan.reader import gnomad_sites
+from vcq.scan.territory import Territory
 from vcq.expectations.gnomad import build_provider
 
+# The territory is the denominator and the regions the sites are read from;
+# it must be the one the cohort is scanned over.
+territory = Territory.from_regions([("chr20", 1, 64_444_167)], BUILDS["GRCh38"])
 sites = gnomad_sites("gnomad.sites.chr20.vcf.bgz", ["afr", "eas", "nfe", "sas"],
                      regions=["chr20:1-64444167"])
 # Name every group that ancestry may ask for; the weights here are only the
 # fallback for runs without ancestry.
-exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, callable_mb=59.0)
+exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, territory=territory)
 exp.save("chr20.gnomad.json")
 ```
 
 For the v4 joint release pass `field_format="{stat}_joint_{group}"`.
+
+## Exomes
+
+Build an exome bundle from gnomAD **exomes** (or the v4 joint file), not
+from genomes: the exome release has the depth and the calling that exome
+callsets resemble. Read sites over the padded capture BED and pass the same
+territory to `build_provider`, so the denominator and the sites agree:
+
+```python
+territory = Territory.from_bed("capture.bed", padding=50, genome=BUILDS["GRCh38"])
+contigs = [f"chr{c}" for c in [*range(1, 23), "X"]]
+sites = gnomad_sites("gnomad.exomes.vcf.bgz", ["afr", "eas", "nfe", "sas"],
+                     regions=[f"{c}:{s}-{e}" for c, s, e in territory.spans(contigs)])
+exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, territory=territory)
+```
+
+`vcq run --assay exome --targets capture.bed --padding 50` then accepts the
+bundle only if the BED and padding give the same fingerprint, even when
+`--chroms` restricts the run to some contigs.
 
 ## Assumptions and limits
 
@@ -80,7 +104,7 @@ For the v4 joint release pass `field_format="{stat}_joint_{group}"`.
   structure within a group shifts rare-variant counts.
 - `n` per group is at most 2% of the group's panel size (`max_n`); the binomial
   limit has relative error of about `n / panel`. Subsample larger cohorts.
-- `callable_mb` must describe the same regions the cohort is scanned on.
+- `territory` must describe the same regions the cohort is scanned on. The bundle records its assay and fingerprint, and `run` refuses an exome bundle on a genome run (or the reverse), or one built over other targets.
 - gnomAD's own errors and filters are part of the expectation.
 - Multiallelic records are skipped; split them first.
 

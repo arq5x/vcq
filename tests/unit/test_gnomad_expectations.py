@@ -4,7 +4,12 @@ import numpy as np
 import pytest
 from scipy.stats import hypergeom
 
+from vcq.config import SIMULATED
 from vcq.expectations.gnomad import GnomadProvider, allocate, ancestry_mix, build_provider, frequency_bins
+from vcq.scan.territory import Territory
+
+_T1 = Territory.from_regions([("chr1", 1, 1_000_000)], SIMULATED)
+_T2 = Territory.from_regions([("chr1", 1, 2_000_000)], SIMULATED)
 
 
 def panel_sites(rng, people, n_sites, groups=("a",)):
@@ -26,7 +31,7 @@ def panel_sites(rng, people, n_sites, groups=("a",)):
 @pytest.fixture(scope="module")
 def one_group():
     sites = panel_sites(np.random.default_rng(1), 5000, 4000)
-    return sites, build_provider(sites, {"a": 1.0}, callable_mb=2.0)
+    return sites, build_provider(sites, {"a": 1.0}, territory=_T2)
 
 
 def test_allocate_sums_and_is_proportional():
@@ -79,7 +84,7 @@ def test_genotype_expectations_follow_panel_counts(one_group):
 
 def test_wahlund_term_is_twice_the_frequency_variance():
     site = {"a": (200, 2000, 10), "b": (1000, 2000, 250)}  # p = 0.1 and 0.5
-    exp = build_provider([site], {"a": 0.5, "b": 0.5}, callable_mb=1.0)
+    exp = build_provider([site], {"a": 0.5, "b": 0.5}, territory=_T1)
     assert exp.genotypes["wahlund"] == pytest.approx(2 * 0.04)  # Var of (0.1, 0.5) is 0.04
     assert exp.genotypes["het_admixed"] == pytest.approx(2 * 0.3 * 0.7)
 
@@ -87,7 +92,7 @@ def test_wahlund_term_is_twice_the_frequency_variance():
 def test_two_group_spectrum_respects_fixed_composition():
     """A variant fixed in one group and absent from the other has exactly n/2 carriers."""
     site = {"a": (2000, 2000, 1000), "b": (0, 2000, 0)}
-    exp = build_provider([site], {"a": 0.5, "b": 0.5}, callable_mb=1.0)
+    exp = build_provider([site], {"a": 0.5, "b": 0.5}, territory=_T1)
     spectrum = exp.carrier_spectrum(10)
     assert spectrum[5] == pytest.approx(1.0)
     assert np.delete(spectrum, 5).sum() == pytest.approx(0.0, abs=1e-9)
@@ -99,21 +104,21 @@ def test_novelty_counts_panel_private_variants():
         {"a": (1, 2000, 0), "total": (2, 4000, 0)},  # also seen in another group
         {"a": (0, 2000, 0), "total": (1, 4000, 0)},  # private to someone outside group a
     ]
-    exp = build_provider(sites, {"a": 1.0}, callable_mb=1.0)
+    exp = build_provider(sites, {"a": 1.0}, territory=_T1)
     assert exp.novel_per_mb == pytest.approx(1 / 1000)
-    without_total = build_provider([{"a": (1, 2000, 0)}], {"a": 1.0}, callable_mb=1.0)
+    without_total = build_provider([{"a": (1, 2000, 0)}], {"a": 1.0}, territory=_T1)
     assert without_total.novel_per_mb is None
 
 
 def test_low_an_sites_are_skipped_and_counted():
     sites = [{"a": (1, 100, 0)}, {"a": (5, 2000, 0)}]
-    exp = build_provider(sites, {"a": 1.0}, callable_mb=1.0, min_people=100)
+    exp = build_provider(sites, {"a": 1.0}, territory=_T1, min_people=100)
     assert exp.meta["n_skipped"] == 1 and exp.meta["n_sites"] == 1
 
 
 def test_bad_weights_are_rejected():
     with pytest.raises(ValueError):
-        build_provider([{"a": (1, 2000, 0)}], {"a": 0.0}, callable_mb=1.0)
+        build_provider([{"a": (1, 2000, 0)}], {"a": 0.0}, territory=_T1)
 
 
 def test_save_load_round_trip(tmp_path, one_group):
@@ -162,8 +167,8 @@ def two_groups():
 @pytest.mark.parametrize("w", [{"afr": 1.0, "nfe": 0.0}, {"afr": 0.3, "nfe": 0.7}, {"afr": 0.0, "nfe": 1.0}])
 def test_reweighting_equals_building_with_those_weights(two_groups, w):
     """A bundle keeps per-group sums, so weights set after the build give the same expectations."""
-    built = build_provider(two_groups, w, callable_mb=2.0)
-    later = build_provider(two_groups, {"afr": 0.5, "nfe": 0.5}, callable_mb=2.0).with_weights(w)
+    built = build_provider(two_groups, w, territory=_T2)
+    later = build_provider(two_groups, {"afr": 0.5, "nfe": 0.5}, territory=_T2).with_weights(w)
     for key, value in built.genotypes.items():
         assert later.genotypes[key] == pytest.approx(value, abs=1e-9), key
     assert later.novel_per_mb == pytest.approx(built.novel_per_mb)
@@ -173,7 +178,7 @@ def test_reweighting_equals_building_with_those_weights(two_groups, w):
 
 
 def test_zero_weight_groups_stay_in_the_bundle(two_groups, tmp_path):
-    exp = build_provider(two_groups, {"afr": 0.0, "nfe": 1.0}, callable_mb=2.0)
+    exp = build_provider(two_groups, {"afr": 0.0, "nfe": 1.0}, territory=_T2)
     assert exp.groups == ("afr", "nfe")
     path = str(tmp_path / "b.json")
     exp.save(path)

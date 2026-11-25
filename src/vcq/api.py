@@ -27,7 +27,7 @@ import numpy as np
 from vcq import __version__
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
-from vcq.expectations.base import load_provider
+from vcq.expectations.base import check_bundle, load_provider
 from vcq.results import Comparison, RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
@@ -266,6 +266,8 @@ def _run(
                 "check that the VCF's contigs match --build",
                 stacklevel=2,
             )
+    if provider is not None:
+        check_bundle(provider.meta, territory)
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
     off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.

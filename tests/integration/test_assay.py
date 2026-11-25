@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -199,3 +201,38 @@ def test_tiny_genome_run_has_no_assay_warning(tiny, tiny_kwargs):
         r = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": None})
     assert not _assay_warnings(caught)
     assert r.meta["off_target_fraction"] is None
+
+
+def test_exome_bundle_accepted_under_chroms(tiny, tiny_kwargs, bed, tmp_path):
+    from vcq.config import BUILDS, RunConfig
+    from vcq.expectations.empirical import build_bundle
+    from vcq.scan.territory import Territory
+
+    path = str(tmp_path / "exome.json")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        build_bundle(tiny["panel"], RunConfig(genome=BUILDS["sim"]),
+                     Territory.from_bed(bed, 0, BUILDS["sim"])).save(path)
+        result = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": path},
+                         assay="exome", targets=bed, padding=0, chroms=["chr1"])
+    assert result.meta["assay"] == "exome"
+
+
+def test_mismatched_bundle_is_an_error(tiny, tiny_kwargs, bed, tmp_path):
+    other = tmp_path / "other.bed"
+    other.write_text("chr1\t100000\t400000\nchr2\t100000\t300000\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(UsageError, match="vcq bundle build"):
+            vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs,  # genome bundle in tiny_kwargs
+                    assay="exome", targets=bed, padding=0)
+        from vcq.config import BUILDS, RunConfig
+        from vcq.expectations.empirical import build_bundle
+        from vcq.scan.territory import Territory
+
+        path = str(tmp_path / "exome.json")
+        build_bundle(tiny["panel"], RunConfig(genome=BUILDS["sim"]),
+                     Territory.from_bed(str(other), 0, BUILDS["sim"])).save(path)
+        with pytest.raises(UsageError, match="vcq bundle build"):
+            vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs | {"bundle": path},
+                    assay="exome", targets=bed, padding=0)
