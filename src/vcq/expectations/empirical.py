@@ -122,7 +122,7 @@ class EmpiricalProvider:
         with open(path) as handle:
             data = json.load(handle)
         if data["meta"].get("bundle_version") not in LOADABLE_VERSIONS:
-            raise ValueError(f"{path}: unsupported bundle version")
+            raise ValueError(f"{path}: unsupported bundle version (loadable: {LOADABLE_VERSIONS})")
         return cls(np.array(data["hist_per_mb"]), data["nonref_per_mb"], data["meta"])
 
 

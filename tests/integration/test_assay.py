@@ -223,6 +223,9 @@ def test_mismatched_bundle_is_an_error(tiny, tiny_kwargs, bed, tmp_path):
     other.write_text("chr1\t100000\t400000\nchr2\t100000\t300000\n")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        from vcq.expectations.base import load_provider
+
+        assert load_provider(tiny_kwargs["bundle"]).meta.get("assay", "genome") == "genome"
         with pytest.raises(UsageError, match="vcq bundle build"):
             vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs,  # genome bundle in tiny_kwargs
                     assay="exome", targets=bed, padding=0)

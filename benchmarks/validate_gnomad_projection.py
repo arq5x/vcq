@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from simulate_panel import inject_errors, simulate  # noqa: E402
 
+from vcq.config import SIMULATED  # noqa: E402
 from vcq.expectations.gnomad import build_provider  # noqa: E402
+from vcq.scan.territory import Territory  # noqa: E402
 from vcq.stats.sfs_fit import (  # noqa: E402
     bin_spectrum,
     block_bootstrap,
@@ -29,7 +31,7 @@ WINDOWS, WINDOW_MB = 24, 1.0
 def report(label, panel, cohort, weights, seed):
     n, mb = sum(cohort.values()), WINDOWS * WINDOW_MB
     sites, spectra, (het, hom, novel), carriers = simulate(panel, cohort, WINDOWS, WINDOW_MB, seed)
-    exp = build_provider(sites, weights, mb)
+    exp = build_provider(sites, weights, Territory.from_regions([("chr1", 1, round(mb * 1e6))], SIMULATED))
     bins = default_bins(n)
     expected = exp.carrier_spectrum(n)
     obs = spectra.sum(axis=0)

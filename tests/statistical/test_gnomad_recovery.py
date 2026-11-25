@@ -11,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "benchmarks"))
 
 from simulate_panel import inject_errors, simulate  # noqa: E402
 
+from vcq.config import SIMULATED  # noqa: E402
 from vcq.expectations.gnomad import build_provider  # noqa: E402
+from vcq.scan.territory import Territory  # noqa: E402
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit  # noqa: E402
 
 pytestmark = pytest.mark.slow
@@ -27,7 +29,8 @@ def case(request):
         panel, cohort = {"A": 2000, "B": 2000}, {"A": 20, "B": 20}
     n = sum(cohort.values())
     sites, spectra, genotypes, carriers = simulate(panel, cohort, WINDOWS, WINDOW_MB, seed=21)
-    exp = build_provider(sites, {g: c / n for g, c in cohort.items()}, MB)
+    exp = build_provider(sites, {g: c / n for g, c in cohort.items()},
+                         Territory.from_regions([("chr1", 1, round(MB * 1e6))], SIMULATED))
     return n, exp, spectra, genotypes, carriers
 
 

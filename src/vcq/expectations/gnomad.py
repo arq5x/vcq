@@ -267,7 +267,7 @@ class GnomadProvider:
             data = json.load(handle)
         meta = data["meta"]
         if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") not in LOADABLE_VERSIONS:
-            raise ValueError(f"{path}: not a gnomAD bundle of version {BUNDLE_VERSION}")
+            raise ValueError(f"{path}: not a gnomAD bundle of a loadable version {LOADABLE_VERSIONS}")
         groups = tuple(data["groups"])
         return cls(
             groups,
