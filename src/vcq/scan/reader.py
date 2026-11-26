@@ -284,6 +284,7 @@ def gnomad_sites(
     regions: Sequence[str] | None = None,
     field_format: str = "{stat}_{group}",
     with_total: bool = True,
+    filtered: bool = False,
 ) -> Iterator[dict]:
     """Yield ``{group: (AC, AN, nhomalt)}`` for biallelic PASS sites of a sites VCF.
 
@@ -310,6 +311,11 @@ def gnomad_sites(
         expectation needs. Their INFO keys are ``field_format`` with the
         group left out: ``AC``, ``AN``, ``nhomalt`` for the default, and
         ``AC_joint``, ``AN_joint``, ``nhomalt_joint`` for the joint release.
+    filtered
+        Also yield ``{"variant": ..., "filtered": True}`` for biallelic
+        records that failed a filter but have carriers (all-of-gnomAD AC
+        above zero). They mark variants gnomAD has seen, so a cohort's call
+        there is not novel; they do not enter the expected spectrum.
 
     Notes
     -----
@@ -325,10 +331,16 @@ def gnomad_sites(
             vcf.close()
             raise ValueError(f"{path}: no INFO field {missing} for the all-of-gnomAD total; "
                              "check field_format, or pass with_total=False")
+    ac_key = total_field(field_format, "AC")
+    check_ac = vcf.contains(ac_key)
     records = _records_in(vcf, regions) if regions else vcf
     try:
         for record in records:
-            if len(record.ALT) != 1 or record.FILTER is not None:
+            if len(record.ALT) != 1:
+                continue
+            if record.FILTER is not None:
+                if filtered and (not check_ac or (record.INFO.get(ac_key) or 0) > 0):
+                    yield {"variant": (record.CHROM, record.POS, record.REF, record.ALT[0]), "filtered": True}
                 continue
             site: dict = {}
             for group, (ac, an, hom) in keys.items():

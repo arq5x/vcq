@@ -25,7 +25,7 @@ from itertools import islice
 import numpy as np
 
 from vcq import __version__
-from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError
+from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import check_bundle, load_provider
 from vcq.results import Comparison, RunResult
@@ -591,6 +591,125 @@ def check_assay(assay: str, targets: str | None, padding: int, mode: str) -> Non
         raise UsageError(f"--padding must be >= 0, got {padding}")
     if assay == "exome" and mode in ("sketch", "quick"):
         raise UsageError(f"--mode {mode} samples whole-genome windows; use --mode full with --assay exome")
+
+
+GNOMAD_GROUPS = ("afr", "eas", "nfe", "sas")
+
+
+def gnomad_bundle(
+    sites: list[str],
+    build: str = "GRCh38",
+    assay: str = "genome",
+    targets: str | None = None,
+    padding: int = 50,
+    groups: tuple[str, ...] = GNOMAD_GROUPS,
+    field_format: str = "{stat}_{group}",
+    min_people: int = 100,
+    weights: dict[str, float] | None = None,
+):
+    """Build a gnomAD expectations bundle from one or more sites VCFs.
+
+    Each file's contigs are found from its index, so per-chromosome files
+    can be passed together. The bundle's territory is the analysed contigs
+    the files cover: whole contigs for a genome, the padded targets on
+    those contigs for an exome. Its fingerprint is still the whole BED's,
+    so a run with the same targets and ``--chroms`` limited to the covered
+    contigs accepts it.
+
+    Parameters
+    ----------
+    sites
+        Indexed gnomAD sites VCFs (bgzipped, ``.tbi`` or ``.csi``), local
+        paths or URLs htslib can read.
+    build, assay, targets, padding
+        As for :func:`run`; the bundle is used only by runs with the same.
+    groups
+        gnomAD groups to keep (INFO key suffixes). The default four are the
+        ones vcq's ancestry labels map to.
+    field_format
+        INFO key spelling, see :func:`vcq.scan.reader.gnomad_sites`.
+    min_people
+        Sites where any group has fewer genotyped people are not used for
+        the spectrum (they still count as known variants).
+    weights
+        Group to share of the cohort, used only by runs that cannot infer
+        ancestry (a single chromosome, ``--no-peddy``, other builds); runs
+        that infer it re-weight the bundle by their own samples. Replaces
+        ``groups`` when given. Default: equal weights over ``groups``.
+
+    Returns
+    -------
+    GnomadProvider
+        ``meta["contigs"]`` lists the covered contigs and
+        ``meta["missing_contigs"]`` the analysed ones no file covered.
+
+    Raises
+    ------
+    UsageError
+        Bad assay options, a contig found in two files, or no file holding
+        a record on any analysed contig.
+    """
+    from vcq.expectations.gnomad import build_provider
+
+    check_assay(assay, targets, padding, "full")
+    if build not in BUILDS:
+        raise UsageError(f"unknown build {build!r}; use one of {', '.join(BUILDS)}")
+    genome = BUILDS[build]
+    if weights is not None:
+        groups = tuple(weights)
+    if not groups:
+        raise UsageError("name at least one gnomAD group")
+    full = Territory.from_bed(targets, padding, genome) if assay == "exome" else None
+    def contig_order(core: str) -> tuple[int, str]:
+        return (int(core), "") if core.isdigit() else (10**6, core)
+
+    if full is not None:
+        wanted = sorted(full.intervals, key=contig_order)
+    elif genome.primary is not None:
+        wanted = sorted(genome.primary, key=contig_order)
+    else:
+        raise UsageError(f"build {build} lists no primary contigs; a gnomAD genome bundle needs GRCh37 or GRCh38")
+
+    owner: dict[str, tuple[str, str]] = {}  # core -> (path, contig as the file spells it)
+    for path in sites:
+        candidates = [n for n in reader.contig_names(path) if core_name(n) in wanted]
+        for name in reader.contigs_with_records(path, candidates):
+            core = core_name(name)
+            if core in owner:
+                raise UsageError(f"contig {name} has records in both {owner[core][0]} and {path}")
+            owner[core] = (path, name)
+    if not owner:
+        raise UsageError("no sites file has records on the territory's contigs "
+                         f"({', '.join(wanted[:5])}{'...' if len(wanted) > 5 else ''}); "
+                         "check the files are indexed and match the build")
+    names = [owner[c][1] for c in wanted if c in owner]
+    if full is not None:
+        territory = full.covering(names)
+    else:
+        lengths = genome.reference_lengths
+        spans = []
+        for name in names:
+            core = core_name(name)
+            length = lengths.get(name) or lengths.get(f"chr{core}") or lengths.get(core)
+            if length is None:
+                raise UsageError(f"no reference length for {name} in build {build}")
+            spans.append((name, 1, length))
+        territory = Territory.from_regions(spans, genome)
+
+    def all_sites():
+        for path in sites:
+            mine = [name for core, (p, name) in owner.items() if p == path]
+            regions = [f"{c}:{s}-{e}" for c, s, e in territory.spans(mine)]
+            if regions:
+                yield from reader.gnomad_sites(path, list(groups), regions=regions, field_format=field_format,
+                                               filtered=True)
+
+    provider = build_provider(all_sites(), weights=weights or {g: 1.0 for g in groups}, territory=territory,
+                              min_people=min_people,
+                              source="gnomAD sites: " + ", ".join(os.path.basename(p) for p in sites))
+    provider.meta["contigs"] = names
+    provider.meta["missing_contigs"] = [c for c in wanted if c not in owner]
+    return provider
 
 
 def _check_chroms(chroms: list[str], declared: list[str], genome: GenomeConfig) -> list[str]:

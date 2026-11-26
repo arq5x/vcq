@@ -91,9 +91,9 @@ samples, to measure recall directly:
 
     vcq run cohort.vcf.gz --controls controls.tsv --out report/
 
-**Add an expectations bundle** (an empirical panel or a gnomAD projection,
-[docs/expectations/gnomad.md](docs/expectations/gnomad.md)) to unlock the
-rarefaction and spectrum estimators:
+**Add an expectations bundle** to unlock the rarefaction and spectrum
+estimators. Build one from gnomAD (next section) or from your own panel
+of unrelated samples (`vcq bundle build -h`):
 
     vcq run cohort.vcf.gz --bundle bundle.json --out report/
 
@@ -104,6 +104,208 @@ rarefaction and spectrum estimators:
     print(result.summary())
     result.estimates_table      # list of dicts, one per estimate
     result.to_html("report.html")
+
+## Build a gnomAD exome bundle
+
+A gnomAD bundle tells vcq what an error-free cohort of your size and
+ancestry mix should look like inside your capture targets. It switches on
+the `spectrum` and `rarefaction` estimators. It also records every gnomAD
+variant in the targets, so each run reports how many of each sample's calls
+gnomAD has never seen (`novel_per_mb` in `samples.tsv`, the list in
+`novel_sites.tsv`). Details are in
+[docs/expectations/gnomad.md](docs/expectations/gnomad.md).
+
+The bundle is tied to one capture BED and one padding. Build it once per
+capture kit, then use the same `--targets` and `--padding` in every run.
+
+### What you need
+
+| Input | Notes |
+|-------|-------|
+| Capture BED | GRCh38, uncompressed, the kit's targets (not its probes). Contig names with `chr`, as gnomAD uses. |
+| Reference FASTA | The GRCh38 FASTA your cohort was called against, indexed (`samtools faidx`). |
+| Cohort VCF/BCF | Multi-sample, indexed. |
+| gnomAD v4.1 exome sites VCFs | One per chromosome, read straight from Google Cloud: `https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/vcf/exomes/gnomad.exomes.v4.1.sites.chr{1..22,X}.vcf.bgz` (198 GB in all, each with a `.tbi`). |
+| bcftools, tabix | Tested with bcftools 1.23. |
+
+### Step 1: turn the targets into padded regions
+
+vcq pads each target by `--padding` bp (default 50) itself. The regions
+file below only limits what bcftools pulls out of gnomAD, so pad it the
+same way:
+
+```bash
+BED=capture.bed
+grep -vE '^(track|browser|#)' $BED \
+  | awk -v OFS='\t' '{s = $2 - 50; if (s < 0) s = 0; print $1, s, $3 + 50}' \
+  | sort -k1,1 -k2,2n \
+  | awk -v OFS='\t' '$1 == c && $2 <= e {if ($3 > e) e = $3; next}
+                     {if (c != "") print c, s, e; c = $1; s = $2; e = $3}
+                     END {print c, s, e}' \
+  > regions.bed
+```
+
+If your BED names contigs `1, 2, ...`, add `sed 's/^/chr/'` after the
+`grep` so the names match gnomAD's.
+
+### Step 2: extract the targets from gnomAD
+
+Each gnomAD file has over 400 INFO fields. Keep the records in the padded
+targets that someone in gnomAD carries (`AC > 0`), and only the counts vcq
+reads: `AC`, `AN` and `nhomalt` in total and for each genetic ancestry
+group. Keep the non-PASS records too: vcq builds the expected spectrum
+from PASS sites only, but counts a variant gnomAD saw and filtered as
+known, not novel. (On chr22, gnomAD carries common variants such as
+chr22:22376266 T>C, 98% in NFE, that fail `AS_VQSR`; a PASS-only subset
+reports them as novel in every sample.)
+
+```bash
+GNOMAD=https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/vcf/exomes
+FIELDS=INFO/AC,INFO/AN,INFO/nhomalt
+for g in afr amr asj eas fin mid nfe sas remaining; do
+  FIELDS=$FIELDS,INFO/AC_$g,INFO/AN_$g,INFO/nhomalt_$g
+done
+
+subset() {
+  c=chr$1
+  awk -v c=$c '$1 == c' regions.bed > regions.$c.bed
+  [ -s regions.$c.bed ] || return 0            # no targets on this chromosome
+  bcftools view -i 'INFO/AC>0' -R regions.$c.bed --regions-overlap pos \
+      $GNOMAD/gnomad.exomes.v4.1.sites.$c.vcf.bgz -Ou \
+    | bcftools annotate -x "^$FIELDS" -Oz -o gnomad.exomes.v4.1.targets.$c.vcf.bgz
+  tabix -f -p vcf gnomad.exomes.v4.1.targets.$c.vcf.bgz
+}
+export -f subset; export GNOMAD FIELDS
+printf '%s\n' $(seq 1 22) X | xargs -P 8 -I{} bash -c 'subset {}'
+```
+
+`--regions-overlap pos` keeps a record only if its position is inside a
+region, which is how vcq decides what is on target. bcftools reads the
+remote files over HTTPS, fetching only the indexed blocks it needs, and
+saves each remote `.tbi` in the current directory. This is quick on a
+cloud VM or a cluster with a fast link. On a slow link the many small
+requests add up: chr22 below took about 45 minutes on a 2 MB/s link.
+There, download the 23 files first (`gcloud storage cp` or `curl -O`, with
+their `.tbi`) and point `GNOMAD` at the local directory. The output is small: about
+36 MB (1.0 million records) for chr22's targets.
+
+### Step 3: build the bundle
+
+```bash
+vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
+    --assay exome --targets $BED --padding 50 --out gnomad.exome.bundle.json
+```
+
+This writes `gnomad.exome.bundle.json` and `gnomad.exome.bundle.json.variants.npy`.
+Keep the two files together. Pass the original BED, not `regions.bed`:
+the bundle records the BED's fingerprint and a run accepts the bundle only
+with the same targets and padding. The defaults keep gnomAD's `afr`, `eas`,
+`nfe` and `sas` groups, the ones vcq's ancestry labels map to; each run
+weights them by its own samples' inferred ancestry. For the v4.1 joint
+(exomes + genomes) files, add `--field-format '{stat}_joint_{group}'`, and
+in step 2 filter on `INFO/AC_joint>0` and keep the `_joint_` fields
+(`AC_joint`, `AC_joint_nfe`, ...) instead.
+
+### Step 4: normalise the cohort
+
+vcq matches a cohort variant to gnomAD only when chromosome, position, REF
+and ALT are written the same way. gnomAD's VCFs are split to one ALT per
+record and left-aligned; do the same to the cohort:
+
+```bash
+bcftools norm -m- -f GRCh38.fa cohort.vcf.gz -Ob -o cohort.norm.bcf
+bcftools index cohort.norm.bcf
+```
+
+Without this, multi-allelic records are skipped, and an indel written
+differently from gnomAD's version counts as novel. `bcftools norm` stops
+if the cohort's REF alleles disagree with the FASTA, which is a sign the
+wrong reference was given.
+
+### Step 5: run
+
+```bash
+vcq run cohort.norm.bcf --assay exome --targets $BED --padding 50 \
+    --bundle gnomad.exome.bundle.json --threads 8 --out report/
+```
+
+### A complete example on chr22
+
+The same steps, end to end on one chromosome. Here the cohort is a
+2,924-sample GLnexus exome callset and the targets are Agilent SureSelect
+V7 (`agilent_v7_covered_hg38.bed`).
+
+```bash
+BED=agilent_v7_covered_hg38.bed
+
+# 1. padded regions (as in step 1), then chr22 only
+grep -vE '^(track|browser|#)' $BED \
+  | awk -v OFS='\t' '{s = $2 - 50; if (s < 0) s = 0; print $1, s, $3 + 50}' \
+  | sort -k1,1 -k2,2n \
+  | awk -v OFS='\t' '$1 == c && $2 <= e {if ($3 > e) e = $3; next}
+                     {if (c != "") print c, s, e; c = $1; s = $2; e = $3}
+                     END {print c, s, e}' \
+  > regions.bed
+awk '$1 == "chr22"' regions.bed > regions.chr22.bed      # 4,193 regions, 1.52 Mb
+
+# 2. gnomAD chr22 targets, streamed from Google Cloud (about 45 min here)
+GNOMAD=https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/vcf/exomes
+FIELDS=INFO/AC,INFO/AN,INFO/nhomalt
+for g in afr amr asj eas fin mid nfe sas remaining; do
+  FIELDS=$FIELDS,INFO/AC_$g,INFO/AN_$g,INFO/nhomalt_$g
+done
+bcftools view -i 'INFO/AC>0' -R regions.chr22.bed --regions-overlap pos \
+    $GNOMAD/gnomad.exomes.v4.1.sites.chr22.vcf.bgz -Ou \
+  | bcftools annotate -x "^$FIELDS" -Oz -o gnomad.exomes.v4.1.targets.chr22.vcf.bgz
+tabix -p vcf gnomad.exomes.v4.1.targets.chr22.vcf.bgz
+
+# 3. the bundle (35 s). --weights: see below
+vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr22.vcf.bgz \
+    --assay exome --targets $BED --padding 50 \
+    --weights afr=130,eas=106,nfe=2492,sas=11 --out gnomad.exome.chr22.bundle.json
+
+# 4. the cohort's chr22, split and left-aligned (7 s; the chr22 FASTA is
+#    hgdownload.soe.ucsc.edu/goldenPath/hg38/chromosomes/chr22.fa.gz, gunzipped
+#    and indexed with samtools faidx)
+bcftools norm -r chr22 -m- -f chr22.fa joint.bcf -Ob -o cohort.chr22.norm.bcf
+bcftools index cohort.chr22.norm.bcf
+
+# 5. the run (2 min, one process)
+vcq run cohort.chr22.norm.bcf --assay exome --targets $BED --padding 50 \
+    --chroms chr22 --bundle gnomad.exome.chr22.bundle.json --out report/
+```
+
+`vcq bundle gnomad` reports what it read:
+
+    bundle written: gnomad.exome.chr22.bundle.json
+      930,168 PASS sites in the spectrum, 336 skipped (a group under --min-people)
+      1,029,384 variants recorded as known, 98,880 of them non-PASS
+      1.52 Mb of autosomal territory on chr22
+      no sites for 1, 2, 3, ..., 21, X: use this bundle with --chroms chr22
+
+`bcftools norm` split 177 multi-allelic records and left-aligned 129
+indels out of 11,408, so step 4 matters even for DeepVariant and GLnexus
+output.
+
+Two things are specific to running on one chromosome:
+
+- **`--chroms chr22`.** The bundle covers only chr22, so the run must be
+  restricted to it. The bundle still carries the whole BED's fingerprint,
+  so the full `$BED` is passed, not a chr22 subset.
+- **`--weights`.** vcq infers ancestry from about 24,000 sites across the
+  genome; chr22 alone has 612, too few. The run then uses the bundle's
+  fallback mix, which defaults to equal shares of `afr`, `eas`, `nfe` and
+  `sas`. Here the mix was taken from a whole-exome run of the same cohort
+  (AFR 130, EAS 106, EUR 2,492, SAS 11 samples). A whole-exome run infers
+  ancestry itself and needs neither option.
+
+In `report/`, `novel_sites.tsv` lists the cohort's variants that gnomAD
+has never seen, with their carrier counts. `samples.tsv` gives each
+sample's `novel_per_mb`, and `report.json` (`meta.novelty`) compares the
+median with what gnomAD predicts for a new person. Variants carried by
+most of the cohort but absent from gnomAD are worth a look: here they sit
+in regions gnomAD cannot call (chr22 near 10.7 Mb, where gnomAD has no
+records).
 
 ## How it works
 

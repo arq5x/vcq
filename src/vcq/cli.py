@@ -26,8 +26,8 @@ many people as the panel has samples (larger cohorts are projected down).
 A bundle is tied to its territory. A genome bundle is built over whole
 contigs; an exome bundle over the capture targets, and a run can use it
 only with the same --assay exome, the same targets BED and the same
---padding (vcq refuses a mismatch before scanning). For a gnomAD bundle
-weighted by ancestry, see docs/expectations/gnomad.md."""
+--padding (vcq refuses a mismatch before scanning). For a gnomAD bundle,
+weighted by ancestry at run time, use 'vcq bundle gnomad'."""
 
 BUNDLE_EPILOG = """\
 examples:
@@ -44,6 +44,37 @@ examples:
   # the simulated example
   vcq simulate --out example/
   vcq bundle build --panel example/panel.vcf.gz --build sim --out example/bundle.json"""
+
+
+GNOMAD_DESCRIPTION = """\
+Build an expectations bundle from gnomAD sites VCFs (per-group AC, AN and
+nhomalt). The bundle keeps each group separately, so 'vcq run' weights it
+by the cohort's inferred ancestry; it also records every PASS variant read,
+so a run can mark each cohort variant as in gnomAD or novel.
+
+Reads only biallelic PASS records inside the territory: the padded
+targets for --assay exome, whole contigs for a genome. Files may be whole
+releases, per-chromosome files, or local subsets made with bcftools; each
+file's contigs are found from its index. Analysed contigs (1-22, X) that
+no file covers are left out of the bundle, and it should then be used
+with --chroms limited to the contigs it covers.
+
+The same --assay, --targets and --padding must be given to the runs that
+use the bundle. Pre-processing steps and a complete example are in the
+README ('Build a gnomAD exome bundle')."""
+
+GNOMAD_EPILOG = """\
+examples:
+  # exome bundle from a local subset of gnomAD v4.1 exomes (see README)
+  vcq bundle gnomad --sites gnomad.exomes.targets.chr*.vcf.bgz \\
+      --assay exome --targets capture.bed --padding 50 --out gnomad.exome.bundle.json
+  vcq run cohort.norm.bcf --assay exome --targets capture.bed \\
+      --bundle gnomad.exome.bundle.json --out report/
+
+  # from the v4.1 joint (exomes + genomes) file
+  vcq bundle gnomad --sites gnomad.joint.v4.1.sites.chr22.vcf.bgz \\
+      --field-format '{stat}_joint_{group}' --assay exome --targets capture.bed \\
+      --out joint.chr22.bundle.json"""
 
 
 def _add_assay(p: argparse.ArgumentParser, modes: bool = True) -> None:
@@ -142,6 +173,20 @@ def _chroms(value: str | None) -> list[str] | None:
     return value.split(",") if value else None
 
 
+def _weights(value: str) -> dict[str, float]:
+    """Parse ``--weights nfe=0.8,afr=0.2``."""
+    out = {}
+    for item in value.split(","):
+        group, sep, weight = item.partition("=")
+        try:
+            out[group.strip()] = float(weight)
+        except ValueError:
+            sep = ""
+        if not sep or not group.strip():
+            raise UsageError(f"--weights: expected GROUP=WEIGHT, got {item!r}")
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vcq", description=__doc__.splitlines()[0])
     parser.add_argument("--version", action="version", version=f"vcq {__version__}")
@@ -163,11 +208,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="bootstrap replicates for each pairwise score difference")
     _add_common(p)
 
-    p = sub.add_parser("bundle", help="build an expectations bundle from a reference panel",
-                       description=BUNDLE_DESCRIPTION, epilog=BUNDLE_EPILOG,
-                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("action", choices=["build"], metavar="build",
-                   help="build a bundle (the only action)")
+    bundle = sub.add_parser("bundle", help="build an expectations bundle (from a panel, or from gnomAD)",
+                            description="Build an expectations bundle. 'build' reads a panel of "
+                                        "genotyped samples; 'gnomad' reads gnomAD sites VCFs. "
+                                        "See 'vcq bundle build -h' and 'vcq bundle gnomad -h'.")
+    actions = bundle.add_subparsers(dest="action", required=True, metavar="{build,gnomad}")
+
+    p = actions.add_parser("build", help="bundle from a reference panel of genotyped, unrelated samples",
+                           description=BUNDLE_DESCRIPTION, epilog=BUNDLE_EPILOG,
+                           formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--panel", required=True,
                    help="reference panel VCF/BCF of unrelated samples "
                         "(indexed, so --threads can scan contigs in parallel)")
@@ -177,6 +226,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan (default 1)")
     _add_assay(p, modes=False)
     p.add_argument("--out", required=True, help="output bundle file (JSON)")
+
+    p = actions.add_parser("gnomad", help="bundle from gnomAD sites VCFs, weighted by ancestry at run time",
+                           description=GNOMAD_DESCRIPTION, epilog=GNOMAD_EPILOG,
+                           formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--sites", nargs="+", required=True, metavar="VCF",
+                   help="gnomAD sites VCFs, bgzipped and indexed (one per chromosome is fine); "
+                        "local paths or https:// / gs:// URLs")
+    p.add_argument("--build", default="GRCh38", help="genome build: GRCh38 (default) or GRCh37")
+    _add_assay(p, modes=False)
+    p.add_argument("--groups", default="afr,eas,nfe,sas",
+                   help="comma-separated gnomAD groups to keep (default afr,eas,nfe,sas, the ones "
+                        "vcq's ancestry labels map to)")
+    p.add_argument("--weights", metavar="GROUP=W,...",
+                   help="fallback ancestry mix for runs that cannot infer ancestry (one chromosome, "
+                        "--no-peddy), e.g. nfe=0.85,afr=0.05,eas=0.05,sas=0.05; replaces --groups. "
+                        "Default: equal weights. Runs that infer ancestry re-weight the bundle anyway")
+    p.add_argument("--field-format", default="{stat}_{group}",
+                   help="INFO key spelling: '{stat}_{group}' (default; exomes and genomes files) or "
+                        "'{stat}_joint_{group}' (v4 joint file)")
+    p.add_argument("--min-people", type=int, default=100,
+                   help="skip sites where any group has fewer genotyped people (default 100)")
+    p.add_argument("--out", required=True,
+                   help="output bundle file (JSON); the variant keys go beside it as OUT.variants.npy")
 
     p = sub.add_parser("simulate", help="write a simulated example dataset with known error rates")
     p.add_argument("--out", required=True, help="output directory")
@@ -244,7 +316,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
 
-    elif args.command == "bundle":
+    elif args.command == "bundle" and args.action == "build":
         from vcq.api import check_assay
         from vcq.config import BUILDS, RunConfig
         from vcq.expectations.empirical import build_bundle
@@ -256,6 +328,29 @@ def _dispatch(args: argparse.Namespace) -> int:
         provider = build_bundle(args.panel, RunConfig(genome=genome, threads=args.threads), territory)
         provider.save(args.out)
         print(f"bundle written: {args.out}  (panel of {provider.max_n})")
+
+    elif args.command == "bundle" and args.action == "gnomad":
+        from vcq.api import gnomad_bundle
+
+        groups = tuple(g for g in args.groups.split(",") if g)
+        weights = _weights(args.weights) if args.weights else None
+        provider = gnomad_bundle(args.sites, build=args.build, assay=args.assay, targets=args.targets,
+                                 padding=args.padding, groups=groups, field_format=args.field_format,
+                                 min_people=args.min_people, weights=weights)
+        provider.save(args.out)
+        meta = provider.meta
+        print(f"bundle written: {args.out}")
+        print(f"  {meta.get('n_sites', 0):,} PASS sites in the spectrum, {meta.get('n_skipped', 0):,} skipped "
+              f"(a group under --min-people)")
+        print(f"  {len(provider.known or []):,} variants recorded as known, "
+              f"{meta.get('n_filtered', 0):,} of them non-PASS")
+        print(f"  {meta['territory_autosome_mb']:.2f} Mb of autosomal territory on "
+              f"{', '.join(meta['contigs'])}")
+        if meta["missing_contigs"]:
+            print(f"  no sites for {', '.join(meta['missing_contigs'])}: use this bundle with "
+                  f"--chroms {','.join(meta['contigs'])}")
+        if not meta.get("has_total"):
+            print("  no all-of-gnomAD totals: novelty is not available")
 
     elif args.command == "simulate":
         from vcq.simulate import EXOME_CHROM_LENGTH, simulate

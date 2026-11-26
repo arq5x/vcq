@@ -58,6 +58,12 @@ N_BINS = int(-LOG10_FLOOR * BINS_PER_DECADE) + 1
 #: Cells convolved at a time in :meth:`GnomadProvider.carrier_spectrum`.
 CHUNK = 2048
 
+#: Each group's carrier count is computed up to mean + TAIL_SD standard
+#: deviations + TAIL_SD (at most n). The mass dropped is far below double
+#: precision, and rare cells, most of an exome bundle, need a few terms
+#: instead of n + 1.
+TAIL_SD = 12.0
+
 #: Largest cohort size as a fraction of the smallest contributing panel.
 MAX_N_FRACTION = 0.02
 
@@ -66,6 +72,9 @@ TOTAL = "total"
 
 #: Key under which a site's ``(chrom, pos, ref, alt)`` is passed (optional).
 VARIANT = "variant"
+
+#: Key marking a variant that failed gnomAD's filters: known, but not in the spectrum.
+FILTERED = "filtered"
 
 #: Suffix of the file, next to the bundle's JSON, that holds its variant keys.
 VARIANTS_SUFFIX = ".variants.npy"
@@ -132,7 +141,7 @@ class GnomadProvider:
         ``has_total`` says whether all-of-gnomAD counts were supplied;
         ``n_variants`` and ``variants_file`` describe ``known``.
     known
-        Every PASS variant the panel holds in the territory
+        Every variant the panel holds in the territory, PASS or filtered
         (:class:`vcq.expectations.known.KnownVariants`), so a run can mark its
         own variants as in gnomAD or novel. ``None`` for bundles built without
         variant positions (versions 2 and 3).
@@ -171,16 +180,22 @@ class GnomadProvider:
         """
         parts = allocate(n, self.weights)
         out = np.zeros(n + 1)
-        for start in range(0, len(self.cells_per_mb), CHUNK):
-            rows = slice(start, start + CHUNK)
-            pmf = np.ones((len(self.cells_per_mb[rows]), 1))
+        # Cells sorted by their largest carrier frequency, so each chunk's
+        # carrier counts can be cut off at a similar, mostly small, width.
+        order = np.argsort(self.q.max(axis=1), kind="stable")
+        for start in range(0, len(order), CHUNK):
+            rows = order[start : start + CHUNK]
+            pmf = np.ones((len(rows), 1))
             for g, n_g in enumerate(parts):
                 if n_g == 0:
                     continue
-                k = np.arange(n_g + 1)[None, :]
-                group = binom.pmf(k, n_g, self.q[rows, g, None] * (1.0 - miss))
+                p = self.q[rows, g] * (1.0 - miss)
+                mean = n_g * p
+                top = float((mean + TAIL_SD * np.sqrt(mean * (1.0 - p)) + TAIL_SD).max())
+                k = np.arange(min(n_g, int(np.ceil(top))) + 1)[None, :]
+                group = binom.pmf(k, n_g, p[:, None])
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
-            out += self.cells_per_mb[rows] @ np.clip(pmf, 0.0, None)
+            out[: pmf.shape[1]] += self.cells_per_mb[rows] @ np.clip(pmf, 0.0, None)
         return out
 
     def sites_per_mb(self, n: np.ndarray, miss: float = 0.0) -> np.ndarray:
@@ -369,7 +384,9 @@ def build_provider(
         counts to enable the novelty expectation, and ``"variant"`` with
         ``(chrom, pos, ref, alt)`` to record the site in ``known`` (every
         site is recorded, including those skipped for ``min_people``), as
-        :func:`vcq.scan.reader.gnomad_sites` yields them.
+        :func:`vcq.scan.reader.gnomad_sites` yields them. A site marked
+        ``"filtered": True`` (a non-PASS variant) is only recorded in
+        ``known`` and counted in ``meta["n_filtered"]``.
     weights
         Group name to fraction of samples; normalized to sum to one. Every
         group named is kept in the bundle, including those with weight zero,
@@ -399,13 +416,16 @@ def build_provider(
     pp = np.zeros((k, k))
     people_sum = np.zeros(k)
     private = np.zeros(k)
-    n_used = n_skipped = 0
+    n_used = n_skipped = n_filtered = 0
     saw_total = False
     collector = KeyCollector()
 
     for site in sites:
         if VARIANT in site:
             collector.add(*site[VARIANT])
+        if site.get(FILTERED):
+            n_filtered += 1
+            continue
         counts = np.array([site[g] for g in groups], dtype=float)  # (groups, 3)
         ac, people, hom = counts[:, 0], counts[:, 1] / 2.0, counts[:, 2]
         if (people < min_people).any():
@@ -457,6 +477,7 @@ def build_provider(
         "has_total": saw_total,
         "n_sites": n_used,
         "n_skipped": n_skipped,
+        "n_filtered": n_filtered,
         "n_cells": len(cells),
     }
     known = collector.finish() if len(collector) else None

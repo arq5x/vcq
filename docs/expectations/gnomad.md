@@ -33,10 +33,16 @@ many variants absent from the panel as one panel member carries privately.
 ## Marking a cohort's variants as in gnomAD or novel
 
 A version 4 bundle also records which variants gnomAD holds in its territory:
-every biallelic PASS site read, as a 64-bit key of `chrom:pos:ref:alt`
+every biallelic site read, as a 64-bit key of `chrom:pos:ref:alt`
 (`chr` ignored), in a sorted array saved next to the JSON as
 `<bundle>.variants.npy`. Keep the two files together; loading a bundle whose
 key file is missing is an error. About 8 bytes per variant.
+
+`vcq bundle gnomad` (and `gnomad_sites(..., filtered=True)`) also records
+variants that failed gnomAD's filters but have carriers (`AC > 0`): gnomAD
+saw them, so a cohort call there is not novel. Common variants in
+repetitive regions often fail `AS_VQSR`, and left out they look novel in
+almost every sample. Only PASS sites enter the expected spectrum.
 
 With such a bundle, `vcq run` looks up every scanned variant and reports:
 
@@ -88,6 +94,19 @@ spectrum set is compared.
 `genotypes_by_group()` gives each group's expected het and hom-alt counts.
 
 ## Build a bundle
+
+From the command line (the README's "Build a gnomAD exome bundle" has the
+pre-processing steps):
+
+```bash
+vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
+    --assay exome --targets capture.bed --padding 50 --out gnomad.exome.bundle.json
+```
+
+It reads each file's contigs from its index, keeps the analysed contigs
+(1-22, X) that some file covers, and reads PASS sites inside the territory
+only. `vcq.api.gnomad_bundle` does the same from Python. The building
+blocks, for other layouts:
 
 ```python
 from vcq.config import BUILDS

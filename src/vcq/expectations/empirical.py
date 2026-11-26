@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from scipy.stats import binom, hypergeom
@@ -27,16 +28,22 @@ BUNDLE_VERSION = 2
 LOADABLE_VERSIONS = (1, 2)
 
 
+@lru_cache(maxsize=8)
 def subsample_pmf(n_total: int, n_sub: int) -> np.ndarray:
     """Hypergeometric table for subsampling people.
 
     Returns ``P`` with shape ``(n_sub + 1, n_total + 1)`` where ``P[k, c]``
     is the probability that a site with ``c`` carriers among ``n_total``
     people has exactly ``k`` carriers in a random subsample of ``n_sub``.
+    Cached and read-only: a run projects every stratum and bootstrap
+    replicate with the same table, and for thousands of people it takes
+    seconds to build.
     """
     k = np.arange(n_sub + 1)[:, None]
     c = np.arange(n_total + 1)[None, :]
-    return hypergeom.pmf(k, n_total, c, n_sub)
+    table = hypergeom.pmf(k, n_total, c, n_sub)
+    table.flags.writeable = False
+    return table
 
 
 def observed_sites(hist: np.ndarray, n: np.ndarray) -> np.ndarray:

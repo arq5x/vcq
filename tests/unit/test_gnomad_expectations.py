@@ -277,3 +277,38 @@ def test_ancestry_mix_maps_labels_and_counts_the_rest():
     assert mix["not_covered"] == {"AMR": 3, "SAS": 1, "UNKNOWN": 1}
     assert ancestry_mix(["AMR", "UNKNOWN"])["weights"] == {}
     assert ancestry_mix(["SAS"])["weights"] == {"sas": 1.0}
+
+
+@pytest.mark.parametrize("miss", [0.0, 0.3])
+def test_truncated_spectrum_equals_the_full_convolution(miss):
+    """carrier_spectrum cuts each group's carrier count off far in the tail; nothing measurable is lost."""
+    from scipy.signal import fftconvolve
+    from scipy.stats import binom
+
+    rng = np.random.default_rng(3)
+    exp = build_provider(panel_sites(rng, 5000, 3000, groups=("a", "b")), {"a": 0.7, "b": 0.3}, territory=_T1)
+    n = 150
+    full = np.zeros(n + 1)
+    for cell, q in zip(exp.cells_per_mb, exp.q):
+        pmf = np.ones(1)
+        for g, n_g in enumerate(allocate(n, exp.weights)):
+            pmf = fftconvolve(pmf, binom.pmf(np.arange(n_g + 1), n_g, q[g] * (1 - miss)))
+        full += cell * np.clip(pmf, 0, None)
+    assert np.allclose(exp.carrier_spectrum(n, miss), full, rtol=1e-9, atol=1e-12 * full.max())
+
+
+def test_filtered_variants_are_known_but_not_in_the_spectrum(tmp_path):
+    """A variant gnomAD saw but filtered (e.g. AS_VQSR) is not novel; one nobody carries (AC0) is not seen."""
+    from vcq.scan.reader import gnomad_sites
+
+    keys = ("AC", "AN", "nhomalt", "AC_nfe", "AN_nfe", "nhomalt_nfe")
+    info = ";".join(f"{k}={v}" for k, v in zip(keys, (5, 4000, 1, 3, 2000, 1)))
+    rows = [f"chr1\t10\t.\tA\tG\t.\tPASS\t{info}", f"chr1\t20\t.\tA\tG\t.\tAS_VQSR\t{info}",
+            "chr1\t30\t.\tA\tG\t.\tAC0\tAC=0;AN=4000;nhomalt=0;AC_nfe=0;AN_nfe=2000;nhomalt_nfe=0"]
+    path = _write_vcf(tmp_path / "f.vcf", keys, rows)
+    assert len(list(gnomad_sites(path, ["nfe"]))) == 1
+    sites = list(gnomad_sites(path, ["nfe"], filtered=True))
+    assert sites[1] == {"variant": ("chr1", 20, "A", "G"), "filtered": True} and len(sites) == 2
+    exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
+    assert exp.meta["n_sites"] == 1 and exp.meta["n_filtered"] == 1
+    assert exp.known.contains("chr1", 20, "A", "G") and not exp.known.contains("chr1", 30, "A", "G")

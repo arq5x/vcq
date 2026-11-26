@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **`vcq bundle gnomad`** builds a gnomAD bundle from sites VCFs (local or
+  over HTTPS), with `--assay exome --targets --padding` like `bundle build`.
+  Per-chromosome files can be passed together; each file's contigs come
+  from its index. Contigs no file covers are left out (the denominator is
+  the covered territory, the fingerprint the whole BED's), so a chr22-only
+  bundle matches `--chroms chr22`. `vcq bundle` now has two actions,
+  `build` and `gnomad`; `vcq bundle build` is unchanged. The README has
+  the pre-processing steps and a chr22 example. `--weights` sets the
+  fallback ancestry mix for runs that cannot infer ancestry.
+- gnomAD bundles built by `vcq bundle gnomad` record non-PASS variants with
+  carriers as known (`gnomad_sites(filtered=True)`, `meta.n_filtered`);
+  only PASS sites enter the spectrum. A PASS-only bundle called common
+  `AS_VQSR`-filtered variants novel in nearly every sample.
+- `GnomadProvider.carrier_spectrum` stops each group's binomial far in its
+  tail (mean + 12 SD + 12) instead of summing to `n`; results match the
+  full sum to machine precision. With the cached hypergeometric table
+  (`empirical.subsample_pmf`), a chr22 exome run with a real gnomAD
+  bundle (56,149 frequency cells, 2,924 samples) took 110 s, where the
+  old code ran past 10 minutes before it was stopped.
+- The spectrum diagnostics write `null` for an observed/expected ratio
+  where the expectation is zero (it was `Infinity`, which is not JSON).
+
 - **Novelty against gnomAD.** gnomAD bundles (version 4) record which
   variants gnomAD holds (`<bundle>.variants.npy`, 64-bit keys of
   chrom:pos:ref:alt). A run with such a bundle reports each sample's

@@ -61,10 +61,15 @@ def diagnostics(observed: np.ndarray, expected_per_mb: np.ndarray, n: int, mb: f
         "bins": [f"{a}" if a == b else f"{a}-{b}" for a, b in bins],
         "observed_per_mb": np.round(obs / mb, 3).tolist(),
         "expected_per_mb": np.round(exp, 3).tolist(),
-        "ratio": np.round(shape.ratio, 4).tolist(),
-        "shape_kl_bits": float(shape.kl_bits),
-        "scale_ratio": float(scale.ratio),
+        "ratio": [_finite(r) for r in np.round(shape.ratio, 4)],
+        "shape_kl_bits": _finite(shape.kl_bits),
+        "scale_ratio": _finite(scale.ratio),
     }
+
+
+def _finite(x: float) -> float | None:
+    """``None`` (JSON null) where a ratio is undefined: observed sites in a bin the expectation calls empty."""
+    return float(x) if np.isfinite(x) else None
 
 
 @register
