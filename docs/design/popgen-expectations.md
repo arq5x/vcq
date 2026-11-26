@@ -4,7 +4,7 @@ Nov 24, 2026 · @Aaron
 
 ## Purpose and scope
 
-This section gives vcq an ancestry-aware expectation for heterozygote counts, homozygote counts and the site-frequency spectrum, and a goodness-of-fit score against it. The expectation comes from gnomAD allele and genotype counts projected to the cohort's size and ancestry mix, so no demographic model is assumed.
+This section gives vcq an ancestry-aware expectation for heterozygote counts, homozygote counts and the site-frequency spectrum, and a goodness-of-fit score against it. The expectation comes from gnomAD allele and genotype counts projected to the cohort's size and ancestry mix, so no demographic model is assumed. vcq ships that expectation as prebuilt bundles; a user supplies only the VCF.
 
 It answers four questions about a call set:
 
@@ -121,6 +121,38 @@ E[\mathrm{novel}_g] = \frac{1}{L}\cdot\frac{\#\{\text{gnomAD singletons carried 
 - Mixed cohorts must be handled per site. Averaging frequencies across groups first gave a 13% error in the 11 to 20 carrier bin in simulation; the per-site sum removed it.
 - The two heterozygosity models differ by the Wahlund term. A cohort of people who each belong to one group uses gnomAD genotype counts; a cohort of admixed people uses random mating at the mixed allele frequency.
 
+### Shipped bundles
+
+Decided 2026-11-25: vcq ships prebuilt bundles, so a run needs no gnomAD files. The expectation is computed from the number of samples, their ancestries, the assay and the callable length; the bundle supplies the constants.
+
+| Input to the expectation | Where it comes from at run time |
+| --- | --- |
+| Number of samples | The spectrum set after pruning |
+| Ancestry of each sample | vcq's ancestry step |
+| Assay | A flag, `genome` or `exome`, which selects the bundle |
+| Callable length | The bundle's own region set, intersected with the user's regions when given |
+| Per-group frequencies and genotype counts | The shipped bundle |
+
+**Why a panel is behind the constants.** Theory gives the form of the expectation but not its numbers.
+
+- Heterozygosity is 4Nₑμ, and neither term is known to better than about 10%. That error would pass straight into the expected count and hide a 5% miss rate.
+- The spectrum depends on each population's history, and fitted demographic models are least reliable for rare variants, where calling errors concentrate.
+- Exomes are under purifying selection, which no neutral model predicts.
+
+gnomAD is chosen for its size. Predicting singletons in a cohort of n people needs a panel much larger than n.
+
+**What a bundle holds.** One bundle per assay and genome build. It covers every mapped group at once: the joint carrier-frequency cells, het and hom-alt per Mb per group, novelty per group, panel sizes, the region set as a BED file, and provenance (gnomAD release, build, bundle version). Cohort weights are applied when the bundle is loaded, so one bundle serves any ancestry mix.
+
+**How bundles are built.** Maintainers build them once per gnomAD release with the bundle command. The genome bundle uses sampled 1 Mb windows in high-confidence regions. The exome bundle uses gnomAD exomes over a fixed set of coding intervals. The fit is evaluated only inside the bundle's regions, so the bundle and the cohort share one denominator.
+
+**Not yet done.** No bundle has been built from real gnomAD files. Field names, group sizes and file size are unverified.
+
+**Beyond the shipped bundles.**
+
+- Cohorts above 2% of a group's panel size are subsampled down before the fit.
+- A custom capture kit or an uncovered population needs a user-built bundle, made with the same command.
+- The 1000 Genomes `EmpiricalProvider` stays as an independent check for cohorts up to about 50 people per group.
+
 ## Ancestry and relatedness as inputs
 
 vcq runs ancestry and relatedness on every human-build VCF before any estimator (decision 0011), and the goodness-of-fit measure takes both as inputs. Ancestry labels choose each sample's expectation and the cohort mix. Relatedness prunes close relatives from the spectrum fit and supplies a check that needs no reference panel.
@@ -141,12 +173,12 @@ Ancestry proportions and an inbreeding estimate from runs of homozygosity are no
 
 | vcq label | gnomAD group | Note |
 | --- | --- | --- |
-| AFR | afr | |
-| EAS | eas | |
-| SAS | sas | |
+| AFR | afr |  |
+| EAS | eas |  |
+| SAS | sas |  |
 | EUR | nfe | The EUR label includes Finnish samples, which gnomAD keeps in a separate group |
 | AMR | Not covered | Admixed; a single group frequency does not describe these samples |
-| UNKNOWN | Not covered | |
+| UNKNOWN | Not covered |  |
 
 **Cohort weights.** The ancestry mix is no longer typed in by the user. It is the share of each covered label among the samples that enter the spectrum.
 
@@ -210,7 +242,7 @@ The estimator uses the nominal r of the named relationship, because the observed
 | `scan/sketch.py` | Pure function that turns judged pairs and missingness into the spectrum-set mask | Proposed |
 | `scan/counters.py` | `carrier_hist` counted over the spectrum set and keyed by ancestry label as well as window | Proposed |
 | `Context` | Exposes ancestry labels, judged pairs, the spectrum set and the pruned count to estimators | Proposed |
-| `expectations/gnomad.py` | Weights from label counts through the mapping table | Provider built; mapping proposed |
+| `expectations/gnomad.py` | One bundle holds all groups; weights from label counts are applied at load through the mapping table | Provider takes weights at build today; load-time weights and mapping proposed |
 | `scan/ancestry.py` | Supervised ancestry proportions | Proposed, second step |
 | `estimators/sharing.py` | Rare-variant sharing between related pairs; returns `FP_PER_MB` and `SENSITIVITY`; demography dependence none | Proposed |
 | `docs/decisions/` | Record pruning for the spectrum fit as a narrowing of 0011 | To write |
@@ -289,7 +321,7 @@ The projection has been validated only on simulations; it has not yet read a rea
 - **gnomAD is not truth.** Its filters shape the singleton class, so a cleaner call set than gnomAD can look like it has missed variants.
 - **Coarse groups.** A Utah cohort is not a random draw from the non-Finnish European group; fine-scale structure shifts rare-variant counts.
 - **Relatedness.** Relatives deplete singletons. The spectrum fit prunes duplicates and first- and second-degree relatives; more distant relatives are not detected.
-- **Callable length.** Scale and novelty need the same callable regions in the bundle and the cohort scan.
+- **Callable length.** Scale and novelty need one denominator, so the fit is restricted to the regions shipped with the bundle.
 - **Exomes.** Build exome bundles from gnomAD exomes over the same capture intervals; selection and capture both change the spectrum.
 - **Recurrent errors.** The error model places every false positive in one person. Systematic errors shared across samples are invisible to it.
 - **Panel noise.** Bootstrap intervals cover sampling of the genome, not sampling noise in gnomAD.
@@ -298,9 +330,9 @@ The projection has been validated only on simulations; it has not yet read a rea
 
 - [ ] Add supervised ancestry proportions (recommended), so AMR and other admixed samples enter the fit?
 - [ ] Which gnomAD release, and genomes, exomes or joint? INFO key spelling differs by release and is configurable in the reader.
-- [ ] Ship prebuilt bundles for common mixes, or build on demand from sampled windows?
-- [x] Should a `spectrum` estimator enter the pooled score, given its dependence on the panel? No: reported, not pooled (docs/decisions/0013, 2026-11-24).
-- [ ] Add an inbreeding estimate from runs of homozygosity, or keep reporting inbreeding as a pattern?
+- [ ] Which regions define the genome and exome bundles? (Shipping prebuilt bundles was decided 2026-11-25.)
+- [ ] Should a `spectrum` estimator enter the pooled score, given its dependence on the panel?
+  - [ ] Add an inbreeding estimate from runs of homozygosity, or keep reporting inbreeding as a pattern?
 
 ### Validation plan
 

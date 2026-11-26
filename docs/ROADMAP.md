@@ -43,9 +43,11 @@ tested, and documented in this repository.
    left, so do it before adding more estimators.
 4. **Human bundle.** A gnomAD bundle can now be weighted by the cohort's
    inferred ancestry labels and the carrier spectrum is stratified by label
-   (docs/expectations/gnomad.md). Still to do: build and ship real bundles
-   (`vcq bundle build-gnomad`; no real gnomAD file has been read; who builds
-   what, genomes versus exomes: decision 0017, proposed), supervised
+   (docs/expectations/gnomad.md). `vcq bundle gnomad` builds a bundle from
+   gnomAD sites VCFs; one has been built from real gnomAD sites VCFs
+   for chr22 exomes and run on a 2,924-sample exome cohort. Still to do:
+   build and ship whole-genome and whole-exome bundles (who builds what,
+   genomes versus exomes: decision 0017, proposed), supervised
    ancestry proportions so AMR and admixed samples enter the fit
    (docs/design/popgen-expectations.md, "Ancestry: proportions next"), and
    common-variant recall, frequency concordance, mutation spectrum and
@@ -72,7 +74,8 @@ tested, and documented in this repository.
    browser tests (tabs are smoke-tested in Node with the DOM stubbed, not
    looked at in a browser). Population-genetic panels: Spectrum and Sharing
    tabs exist; per-sample novelty (observed variants absent from gnomAD)
-   needs a gnomAD site lookup during the scan and is not built.
+   is computed with a version-4 gnomAD bundle (`novel_per_mb`,
+   `meta.novelty`, `novel_sites.tsv`).
 9. **Performance.** Compute modes exist (`--mode sketch|quick|full`): sampled
    modes scan a seeded subset of genomic windows and lower the evidence grade
    (see docs/superpowers/specs/2026-11-23-compute-modes-design.md). Sketch
