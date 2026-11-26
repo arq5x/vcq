@@ -44,7 +44,8 @@ tested, and documented in this repository.
 4. **Human bundle.** A gnomAD bundle can now be weighted by the cohort's
    inferred ancestry labels and the carrier spectrum is stratified by label
    (docs/expectations/gnomad.md). Still to do: build and ship real bundles
-   (`vcq bundle build-gnomad`; no real gnomAD file has been read), supervised
+   (`vcq bundle build-gnomad`; no real gnomAD file has been read; who builds
+   what, genomes versus exomes: decision 0017, proposed), supervised
    ancestry proportions so AMR and admixed samples enter the fit
    (docs/design/popgen-expectations.md, "Ancestry: proportions next"), and
    common-variant recall, frequency concordance, mutation spectrum and
