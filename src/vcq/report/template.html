@@ -242,6 +242,8 @@ function overview() {
   const sp = r.spectrum;
   if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the carrier spectrum as close relatives (see the Spectrum tab).`);
   if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
+  const nv = m.novelty;
+  if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants are listed in novel_sites.tsv. Not part of the score.`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
   $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
   agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
@@ -250,7 +252,9 @@ function overview() {
   $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2>' + r.skipped.map(k => `<div class="verdict" style="border-color:${GREY}"><b>${k.estimator}</b>: ${k.reason}</div>`).join('') : '';
 }
 
-const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt', 'het_residual_z', 'homalt_residual_z'];
+// novel_per_mb is offered only when a callset has it (a gnomAD bundle with variant positions).
+const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt', 'het_residual_z', 'homalt_residual_z', 'novel_per_mb']
+  .filter(k => k !== 'novel_per_mb' || (DATA || []).some(r => r.samples.some(s => s.novel_per_mb != null)));
 function samples() {
   const r = R(), xs = $('sx').value, ys = $('sy').value, cby = $('sc').value;
   const groups = {}; r.samples.forEach(s => { const g = cby === 'ancestry' ? (s.ancestry || 'not estimated') : cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });

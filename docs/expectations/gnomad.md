@@ -30,6 +30,35 @@ including the random-mating and Wahlund terms, is exact for any weights.
 Novelty uses a leave-one-out (Good-Turing) argument: a new person carries as
 many variants absent from the panel as one panel member carries privately.
 
+## Marking a cohort's variants as in gnomAD or novel
+
+A version 4 bundle also records which variants gnomAD holds in its territory:
+every biallelic PASS site read, as a 64-bit key of `chrom:pos:ref:alt`
+(`chr` ignored), in a sorted array saved next to the JSON as
+`<bundle>.variants.npy`. Keep the two files together; loading a bundle whose
+key file is missing is an error. About 8 bytes per variant.
+
+With such a bundle, `vcq run` looks up every scanned variant and reports:
+
+- `novel_per_mb` per sample in `samples.tsv`: autosomal non-reference calls
+  per Mb at variants absent from gnomAD, flagged `novel` when far from the
+  sample's ancestry group.
+- `meta.novelty` in `report.json`: the bundle's expected novel calls per Mb
+  (`expected_per_mb`, for the ancestry-weighted mix), the median observed
+  over the samples that mix covers, their difference (`excess_per_mb`),
+  medians by ancestry label, and counts.
+- `novel_sites.tsv`: every novel variant with its carrier count (autosomes
+  and X).
+
+False positives are mostly novel, so observed above expected points at
+them; so does ancestry that gnomAD does not represent. It is a diagnostic,
+not an estimator, and does not enter the score.
+
+Variants match only when written the same way. Split multi-allelic records
+and left-align indels (`bcftools norm -m- -f ref.fa`) as gnomAD's VCFs are;
+a cohort variant written differently from gnomAD's counts as novel.
+Bundles of versions 2 and 3 hold no variants and mark nothing.
+
 ## Ancestry sets the weights
 
 A bundle stores per-group sums, not a weighted total, so its ancestry mix is
@@ -77,7 +106,11 @@ exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, te
 exp.save("chr20.gnomad.json")
 ```
 
-For the v4 joint release pass `field_format="{stat}_joint_{group}"`.
+For the v4 joint release pass `field_format="{stat}_joint_{group}"`; the
+all-of-gnomAD totals are then read from `AC_joint`, `AN_joint` and
+`nhomalt_joint`. `gnomad_sites` stops with an error if a file lacks the
+total fields it expects (pass `with_total=False` to build without novelty).
+`exp.save(path)` writes `path` and `path.variants.npy`.
 
 ## Exomes
 

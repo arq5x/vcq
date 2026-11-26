@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from vcq.expectations.known import KnownVariants
     from vcq.scan.territory import Territory
 
 #: Contigs vcq analyses on human builds: the autosomes and X, without the
@@ -196,6 +197,10 @@ class RunConfig:
         Capture territory of an exome run: the scan keeps only sites inside
         it and counts the rest as off-target. ``None`` (genome) keeps every
         site on an analysed contig.
+    known
+        Variants a gnomAD bundle holds. With it, the scan counts each
+        sample's non-reference calls at variants absent from it (novel) and
+        lists those variants. ``None`` skips the lookup.
     """
 
     genome: GenomeConfig = GRCH38
@@ -206,4 +211,5 @@ class RunConfig:
     check_pedigree: bool = True
     input_type: str = "joint"
     targets: "Territory | None" = None
+    known: "KnownVariants | None" = None
     extra: dict = field(default_factory=dict)

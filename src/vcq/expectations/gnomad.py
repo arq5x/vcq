@@ -33,6 +33,7 @@ with it unchanged. See docs/expectations/gnomad.md.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
@@ -41,10 +42,11 @@ from scipy.signal import fftconvolve
 from scipy.stats import binom
 
 from vcq.expectations.base import territory_meta
+from vcq.expectations.known import KeyCollector, KnownVariants
 from vcq.scan.territory import Territory
 
-BUNDLE_VERSION = 3
-LOADABLE_VERSIONS = (2, 3)
+BUNDLE_VERSION = 4
+LOADABLE_VERSIONS = (2, 3, 4)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -61,6 +63,12 @@ MAX_N_FRACTION = 0.02
 
 #: Key under which a site's all-of-gnomAD counts are passed (optional).
 TOTAL = "total"
+
+#: Key under which a site's ``(chrom, pos, ref, alt)`` is passed (optional).
+VARIANT = "variant"
+
+#: Suffix of the file, next to the bundle's JSON, that holds its variant keys.
+VARIANTS_SUFFIX = ".variants.npy"
 
 #: One site: group name to ``(AC, AN, nhomalt)``.
 SiteCounts = Mapping[str, tuple[int, int, int]]
@@ -121,7 +129,13 @@ class GnomadProvider:
         ``people`` (mean genotyped people), shape ``(groups,)``.
     meta
         Provenance: weights, panel sizes, callable length, bundle version.
-        ``has_total`` says whether all-of-gnomAD counts were supplied.
+        ``has_total`` says whether all-of-gnomAD counts were supplied;
+        ``n_variants`` and ``variants_file`` describe ``known``.
+    known
+        Every PASS variant the panel holds in the territory
+        (:class:`vcq.expectations.known.KnownVariants`), so a run can mark its
+        own variants as in gnomAD or novel. ``None`` for bundles built without
+        variant positions (versions 2 and 3).
     """
 
     groups: tuple[str, ...]
@@ -130,6 +144,7 @@ class GnomadProvider:
     weights: np.ndarray
     sums: dict[str, np.ndarray]
     meta: dict
+    known: KnownVariants | None = None
 
     # -------------------------------------------------- ExpectationProvider
     @property
@@ -249,10 +264,20 @@ class GnomadProvider:
 
     # ----------------------------------------------------------------- files
     def save(self, path: str) -> None:
+        """Write the bundle to ``path`` (JSON) and its variant keys beside it.
+
+        With ``known``, the keys go to ``path + ".variants.npy"`` and the
+        JSON names that file; keep the two files together.
+        """
+        meta = dict(self.meta)
+        if self.known is not None:
+            keys_path = path + VARIANTS_SUFFIX
+            self.known.save(keys_path)
+            meta.update(variants_file=os.path.basename(keys_path), n_variants=len(self.known))
         with open(path, "w") as out:
             json.dump(
                 {
-                    "meta": self.meta,
+                    "meta": meta,
                     "groups": list(self.groups),
                     "sums": {k: v.tolist() for k, v in self.sums.items()},
                     "cells_per_mb": self.cells_per_mb.tolist(),
@@ -269,6 +294,16 @@ class GnomadProvider:
         if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") not in LOADABLE_VERSIONS:
             raise ValueError(f"{path}: not a gnomAD bundle of a loadable version {LOADABLE_VERSIONS}")
         groups = tuple(data["groups"])
+        known = None
+        if meta.get("variants_file"):
+            keys_path = os.path.join(os.path.dirname(os.path.abspath(path)), meta["variants_file"])
+            if not os.path.exists(keys_path):
+                raise ValueError(f"{path}: its variant keys {meta['variants_file']} are missing; "
+                                 "keep the .variants.npy file next to the bundle")
+            known = KnownVariants.load(keys_path)
+            if len(known) != meta.get("n_variants"):
+                raise ValueError(f"{keys_path}: holds {len(known)} variants, the bundle expects "
+                                 f"{meta.get('n_variants')}")
         return cls(
             groups,
             np.array(data["cells_per_mb"]),
@@ -276,6 +311,7 @@ class GnomadProvider:
             np.array([meta["weights"][g] for g in groups]),
             {k: np.array(v) for k, v in data["sums"].items()},
             meta,
+            known,
         )
 
 
@@ -330,7 +366,10 @@ def build_provider(
     sites
         One mapping per biallelic PASS site: group name to
         ``(AC, AN, nhomalt)``. Include the key ``"total"`` with all-of-gnomAD
-        counts to enable the novelty expectation.
+        counts to enable the novelty expectation, and ``"variant"`` with
+        ``(chrom, pos, ref, alt)`` to record the site in ``known`` (every
+        site is recorded, including those skipped for ``min_people``), as
+        :func:`vcq.scan.reader.gnomad_sites` yields them.
     weights
         Group name to fraction of samples; normalized to sum to one. Every
         group named is kept in the bundle, including those with weight zero,
@@ -362,8 +401,11 @@ def build_provider(
     private = np.zeros(k)
     n_used = n_skipped = 0
     saw_total = False
+    collector = KeyCollector()
 
     for site in sites:
+        if VARIANT in site:
+            collector.add(*site[VARIANT])
         counts = np.array([site[g] for g in groups], dtype=float)  # (groups, 3)
         ac, people, hom = counts[:, 0], counts[:, 1] / 2.0, counts[:, 2]
         if (people < min_people).any():
@@ -417,4 +459,7 @@ def build_provider(
         "n_skipped": n_skipped,
         "n_cells": len(cells),
     }
-    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta)
+    known = collector.finish() if len(collector) else None
+    if known is not None:
+        meta["n_variants"] = len(known)
+    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta, known)

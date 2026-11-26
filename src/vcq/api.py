@@ -210,6 +210,9 @@ def _run(
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
+        if getattr(provider, "known", None) is not None:
+            # The scan marks each variant as in the bundle's panel or novel.
+            config = replace(config, known=provider.known)
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
@@ -313,7 +316,7 @@ def _run(
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
     overall, pooled = score(estimates, calls_per_mb, sampled=sampled, input_type=detection.input_type)
-    extra = {}
+    extra = {"novel_sites": counters.novel_sites} if config.known is not None else {}
     if result.blocks is not None:
         extra["bootstrap"] = BootstrapInput(
             blocks=result.blocks,
@@ -329,8 +332,8 @@ def _run(
         skipped=skipped,
         pooled=pooled,
         samples=_with_expectations(
-            _sample_table(counters, ped, autosome_mb, ancestry), counters, lengths, config.genome,
-            provider, ancestry,
+            _sample_table(counters, ped, autosome_mb, ancestry, novelty=config.known is not None),
+            counters, lengths, config.genome, provider, ancestry,
         ),
         chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry),
         windows=_window_table(counters, config, provider, territory),
@@ -350,6 +353,8 @@ def _run(
             "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
             "input_type": detection.input_type,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
+            "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
+            else None,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__, "score_version": SCORE_VERSION,
         },
@@ -769,7 +774,8 @@ def _strata(
 
 
 def _sample_table(
-    c: Counters, ped: Pedigree, autosome_mb: float, ancestry: anc.AncestryResult | None = None
+    c: Counters, ped: Pedigree, autosome_mb: float, ancestry: anc.AncestryResult | None = None,
+    novelty: bool = False,
 ) -> list[dict]:
     """Per-sample metrics with outlier flags (robust |z| above 4).
 
@@ -781,6 +787,10 @@ def _sample_table(
     sample is scored against others of its predicted super-population when
     that group has at least :data:`_MIN_OUTLIER_SAMPLES` members, and
     against the whole cohort otherwise (``outlier_reference``).
+
+    With ``novelty`` (a gnomAD bundle with variant positions), each row also
+    has ``novel_per_mb``, autosomal non-reference calls per Mb at variants
+    absent from gnomAD, and a sample far from its group is flagged ``novel``.
     """
     flag_outliers = len(ped.samples) >= _MIN_OUTLIER_SAMPLES
     nonref = c.het + c.homalt
@@ -792,6 +802,9 @@ def _sample_table(
     group, group_names = anc.groups(ancestry, len(ped.samples), _MIN_OUTLIER_SAMPLES)
     z = {"nonref": _grouped_z(nonref_per_mb, group), "het_hom": _grouped_z(het_hom, group),
          "titv": _grouped_z(titv, group)}
+    novel_per_mb = c.novel / autosome_mb if autosome_mb > 0 else np.zeros_like(c.novel, dtype=float)
+    if novelty:
+        z["novel"] = _grouped_z(novel_per_mb, group)
     labels = ancestry.label if ancestry is not None and ancestry.status == "ok" else None
     rows = []
     for i, name in enumerate(ped.samples):
@@ -813,7 +826,46 @@ def _sample_table(
             "ancestry_probability": round(float(ancestry.probability[i]), 3) if labels else None,
             "outlier_reference": group_names[group[i]],
         })
+        if novelty:
+            rows[-1]["novel_per_mb"] = round(float(novel_per_mb[i]), 3)
     return rows
+
+
+def _novelty(c: Counters, ped: Pedigree, autosome_mb: float, provider, ancestry: anc.AncestryResult) -> dict:
+    """Observed against expected calls at variants absent from the gnomAD bundle.
+
+    ``expected_per_mb`` is the bundle's leave-one-out expectation for one
+    person of its (ancestry-weighted) mix; ``observed_median_per_mb`` is the
+    median over the samples that mix describes: those whose ancestry label
+    maps to a bundle group, or every sample when ancestry is unknown.
+    Observed above expected points at false positives, which are mostly
+    novel, or at ancestry gnomAD does not represent. A diagnostic, not an
+    estimate: it does not enter the score.
+    """
+    from vcq.expectations.gnomad import LABEL_TO_GROUP
+
+    per_mb = c.novel / autosome_mb if autosome_mb > 0 else np.zeros(len(ped.samples))
+    labels = np.asarray(ancestry.label) if ancestry.status == "ok" else None
+    if labels is not None:
+        covered = np.array([LABEL_TO_GROUP.get(str(x)) in provider.groups for x in labels])
+    else:
+        covered = np.ones(len(ped.samples), dtype=bool)
+    expected = provider.novel_per_mb
+    observed = float(np.median(per_mb[covered])) if covered.any() else None
+    by_label = {}
+    if labels is not None:
+        for label in sorted(set(labels.tolist())):
+            by_label[label] = round(float(np.median(per_mb[labels == label])), 3)
+    return {
+        "expected_per_mb": expected,
+        "observed_median_per_mb": observed,
+        "excess_per_mb": observed - expected if observed is not None and expected is not None else None,
+        "observed_median_by_label": by_label,
+        "n_samples_compared": int(covered.sum()),
+        "n_novel_sites": len(c.novel_sites),
+        "n_novel_calls": int(c.novel.sum()),
+        "n_known_variants": len(provider.known),
+    }
 
 
 def jackknife_rate(counts: dict[str, np.ndarray], lengths_mb: dict[str, float]) -> tuple[np.ndarray, np.ndarray]:

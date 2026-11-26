@@ -72,8 +72,9 @@ Exomes: pass --assay exome --targets capture.bed. Sites outside the padded
 targets are dropped and counted, and every rate is per target Mb.
 
 Outputs in --out: vcq.html (the report), report.json (everything in it),
-estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers), and
-controls.tsv when --controls is given."""
+estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers),
+controls.tsv when --controls is given, and novel_sites.tsv (variants absent
+from gnomAD) with a gnomAD bundle that records variants."""
 
 RUN_EPILOG = """\
 examples:
@@ -108,7 +109,8 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                    help="positive controls: tab-separated with header columns sample, chrom, pos, "
                         "ref, alt (variants known to be real in that sample); enables direct recall")
     p.add_argument("--bundle", help="expectations bundle (JSON) from 'vcq bundle build', or a gnomAD "
-                                    "bundle; enables spectrum and rarefaction. Must match --assay, "
+                                    "bundle; enables spectrum and rarefaction, and with a gnomAD bundle "
+                                    "that records variants, per-sample novelty. Must match --assay, "
                                     "--targets and --padding")
     p.add_argument("--threads", type=int, default=1,
                    help="worker processes for the scan, one contig at a time (default 1; "

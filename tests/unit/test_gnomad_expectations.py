@@ -146,7 +146,87 @@ def test_reader_parses_gnomad_style_info(tmp_path):
     path = tmp_path / "gnomad.vcf"
     path.write_text(header + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n" + "\n".join(rows) + "\n")
     sites = list(gnomad_sites(str(path), ["nfe"]))
-    assert sites == [{"nfe": (3, 2000, 1), "total": (5, 4000, 1)}]
+    assert sites == [{"nfe": (3, 2000, 1), "total": (5, 4000, 1), "variant": ("chr1", 10, "A", "G")}]
+
+
+def _write_vcf(path, info_keys, rows):
+    header = '##fileformat=VCFv4.2\n##contig=<ID=chr1,length=1000>\n' + "".join(
+        f'##INFO=<ID={k},Number={"A" if k.startswith(("AC", "nhomalt")) else 1},Type=Integer,Description="x">\n'
+        for k in info_keys
+    )
+    path.write_text(header + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n" + "\n".join(rows) + "\n")
+    return str(path)
+
+
+def test_reader_reads_the_joint_release_total(tmp_path):
+    """The v4 joint file spells its totals AC_joint/AN_joint/nhomalt_joint, with no plain AC."""
+    from vcq.scan.reader import gnomad_sites, total_field
+
+    assert total_field("{stat}_{group}", "AC") == "AC"
+    assert total_field("{stat}_joint_{group}", "nhomalt") == "nhomalt_joint"
+    assert total_field("{group}_{stat}", "AN") == "AN"
+    keys = ("AC_joint", "AN_joint", "nhomalt_joint", "AC_joint_nfe", "AN_joint_nfe", "nhomalt_joint_nfe")
+    row = "chr1\t10\t.\tA\tG\t.\tPASS\t" + ";".join(f"{k}={v}" for k, v in zip(keys, (5, 4000, 1, 3, 2000, 1)))
+    path = _write_vcf(tmp_path / "joint.vcf", keys, [row])
+    sites = list(gnomad_sites(path, ["nfe"], field_format="{stat}_joint_{group}"))
+    assert sites == [{"nfe": (3, 2000, 1), "total": (5, 4000, 1), "variant": ("chr1", 10, "A", "G")}]
+
+
+def test_reader_refuses_a_total_the_file_lacks(tmp_path):
+    from vcq.scan.reader import gnomad_sites
+
+    keys = ("AC_nfe", "AN_nfe", "nhomalt_nfe")
+    path = _write_vcf(tmp_path / "g.vcf", keys, ["chr1\t10\t.\tA\tG\t.\tPASS\tAC_nfe=3;AN_nfe=2000;nhomalt_nfe=1"])
+    with pytest.raises(ValueError, match="all-of-gnomAD total"):
+        list(gnomad_sites(path, ["nfe"]))
+    assert len(list(gnomad_sites(path, ["nfe"], with_total=False))) == 1
+
+
+def test_reader_yields_a_record_spanning_two_regions_once(tmp_path):
+    """An index query returns overlapping records; a deletion reaching into the next region is read once."""
+    import pysam
+
+    from vcq.scan.reader import gnomad_sites
+
+    keys = ("AC", "AN", "nhomalt", "AC_nfe", "AN_nfe", "nhomalt_nfe")
+    info = ";".join(f"{k}={v}" for k, v in zip(keys, (5, 4000, 1, 3, 2000, 1)))
+    rows = [f"chr1\t98\t.\tACGTACGT\tA\t.\tPASS\t{info}", f"chr1\t150\t.\tC\tT\t.\tPASS\t{info}"]
+    plain = _write_vcf(tmp_path / "g.vcf", keys, rows)
+    path = plain + ".gz"
+    pysam.tabix_compress(plain, path, force=True)
+    pysam.tabix_index(path, preset="vcf", force=True)
+    sites = list(gnomad_sites(path, ["nfe"], regions=["chr1:1-100", "chr1:101-200"]))
+    assert [s["variant"][1] for s in sites] == [98, 150]
+
+
+def test_bundle_keeps_its_variants_and_finds_them_after_loading(tmp_path):
+    from vcq.expectations.gnomad import VARIANTS_SUFFIX
+
+    rng = np.random.default_rng(5)
+    sites = panel_sites(rng, 3000, 500)
+    for i, site in enumerate(sites):
+        site["variant"] = ("chr1", 100 + 10 * i, "A", "G")
+    exp = build_provider(sites, {"a": 1.0}, territory=_T2)
+    assert len(exp.known) == 500 and exp.meta["n_variants"] == 500
+    assert exp.known.contains("chr1", 100, "A", "G") and exp.known.contains("1", 100, "A", "G")
+    assert not exp.known.contains("chr1", 100, "A", "T") and not exp.known.contains("chr1", 101, "A", "G")
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    back = GnomadProvider.load(path)
+    assert back.meta["variants_file"] == "bundle.json" + VARIANTS_SUFFIX
+    assert back.known.contains("chr1", 100 + 10 * 499, "A", "G") and len(back.known) == 500
+    assert back.with_weights({"a": 1.0}).known is back.known
+    (tmp_path / ("bundle.json" + VARIANTS_SUFFIX)).unlink()
+    with pytest.raises(ValueError, match="variant keys"):
+        GnomadProvider.load(path)
+
+
+def test_bundle_without_variants_has_no_known_set(one_group, tmp_path):
+    _, exp = one_group
+    assert exp.known is None and "n_variants" not in exp.meta
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    assert GnomadProvider.load(path).known is None
 
 
 # ---------------------------------------------- ancestry-derived weights

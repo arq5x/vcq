@@ -1,0 +1,97 @@
+"""Marking a cohort's variants as in gnomAD or novel, end to end on simulated data."""
+
+from __future__ import annotations
+
+import csv
+
+import numpy as np
+import pytest
+
+import vcq
+from vcq.config import SIMULATED
+from vcq.expectations.gnomad import build_provider
+from vcq.scan.reader import iter_sites
+from vcq.scan.territory import Territory
+
+#: tiny's two 800-kb autosomes.
+TERRITORY = Territory.from_regions([("chr1", 1, 800_000), ("chr2", 1, 800_000)], SIMULATED)
+
+
+def _cohort_sites(vcf):
+    return [s for s in iter_sites(vcf) if s is not None]
+
+
+@pytest.fixture(scope="module")
+def novelty(tiny, tmp_path_factory):
+    """A gnomAD-style bundle holding every cohort variant at an even position."""
+    vcf = tiny["modes"]["balanced"]["vcf"]
+    sites = _cohort_sites(vcf)
+    rng = np.random.default_rng(2)
+    panel = []
+    for s in sites:
+        if s.pos % 2 == 0:
+            ac = int(rng.integers(1, 50))
+            panel.append({"nfe": (ac, 20_000, 0), "total": (ac, 20_000, 0),
+                          "variant": (s.chrom, s.pos, s.ref, s.alt)})
+    out = tmp_path_factory.mktemp("novelty")
+    bundle = str(out / "gnomad.json")
+    build_provider(panel, {"nfe": 1.0}, territory=TERRITORY).save(bundle)
+    return vcf, sites, bundle, out
+
+
+def _expected(sites, n_samples):
+    per_sample = np.zeros(n_samples, dtype=np.int64)
+    listed = []
+    for s in sites:
+        if s.pos % 2 == 0:
+            continue
+        nonref = (s.gt == 1) | (s.gt == 2)
+        if nonref.any():
+            listed.append((s.chrom, s.pos, s.ref, s.alt, int(nonref.sum())))
+        if s.chrom != "chrX":
+            per_sample += nonref
+    return per_sample, listed
+
+
+@pytest.mark.parametrize("threads", [1, 2])
+def test_novel_calls_and_sites_match_a_direct_count(novelty, tiny, threads):
+    vcf, sites, bundle, out = novelty
+    result = vcq.run(vcf, build="sim", bundle=bundle, threads=threads, window=200_000)
+    per_sample, listed = _expected(sites, len(tiny["samples"]))
+    autosome_mb = result.meta["autosome_mb"]
+    observed = np.array([row["novel_per_mb"] for row in result.samples])
+    assert np.allclose(observed, per_sample / autosome_mb, atol=5e-4)
+    nov = result.meta["novelty"]
+    assert nov["n_novel_sites"] == len(listed)
+    assert nov["n_novel_calls"] == int(per_sample.sum())
+    assert nov["n_known_variants"] == sum(1 for s in sites if s.pos % 2 == 0)
+    assert nov["expected_per_mb"] is not None
+    assert nov["excess_per_mb"] == pytest.approx(nov["observed_median_per_mb"] - nov["expected_per_mb"])
+
+    result.write(str(out / f"run{threads}"))
+    with open(out / f"run{threads}" / "novel_sites.tsv") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert [(r["chrom"], int(r["pos"]), r["ref"], r["alt"], int(r["carriers"])) for r in rows] == listed
+
+
+def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):
+    result = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", bundle=tiny["bundle"], window=200_000)
+    assert result.meta["novelty"] is None
+    assert "novel_per_mb" not in result.samples[0]
+    result.write(str(tmp_path / "run"))
+    assert not (tmp_path / "run" / "novel_sites.tsv").exists()
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_every_report_tab_renders_with_novelty(novelty, tmp_path):
+    import os
+    import subprocess
+
+    vcf, _, bundle, _ = novelty
+    result = vcq.run(vcf, build="sim", bundle=bundle, window=200_000)
+    result.write(str(tmp_path))
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    done = subprocess.run(["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "report.json")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

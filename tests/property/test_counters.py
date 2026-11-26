@@ -14,6 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from vcq.config import SIMULATED, RunConfig
+from vcq.expectations.known import KnownVariants
 from vcq.scan.counters import Accumulator, BlockAccumulator, Counters
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
@@ -39,6 +40,10 @@ RELATED = replace(
 )
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
+#: gnomAD holds every variant at an even position, with either chr naming.
+KNOWN = replace(CONFIG, known=KnownVariants.from_variants(
+    (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(2, 5001, 2) for alt in "CGT"
+))
 TARGETED = replace(
     CONFIG,
     targets=Territory.from_regions([("chr1", 1, 2000), ("chrX", 3000, 4000)], SIMULATED, assay="exome"),
@@ -73,6 +78,7 @@ def assert_equal(a: Counters, b: Counters) -> None:
     assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
     assert a.n_off_target == b.n_off_target
+    assert a.novel_sites == b.novel_sites
     assert a.n_spectrum == b.n_spectrum and a.strata == b.strata
 
 
@@ -276,3 +282,24 @@ def test_occupied_kb_counts_bins_with_a_site():
     c = counters_of([mk(10), mk(999), mk(1000), mk(1_000_500)])
     assert c.occupied_kb() == 3
     assert set(c.kb_sites) == {("chr1", 0), ("chr1", 1)}
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_known_variants(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], KNOWN).merge(counters_of(stream[cut:], KNOWN))
+    assert_equal(merged, counters_of(stream, KNOWN))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_novel_counts_are_consistent(stream):
+    c = counters_of(stream, KNOWN)
+    novel = [s for s in stream if s.pos % 2 == 1]
+    autosomal = [s for s in novel if s.chrom != "chrX"]
+    expected = sum(((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in autosomal) if autosomal else 0
+    assert np.array_equal(c.novel, np.zeros(N, dtype=np.int64) + expected)
+    carried = [s for s in novel if ((s.gt == 1) | (s.gt == 2)).any()]
+    assert c.novel_sites == [(s.chrom, s.pos, s.ref, s.alt, int(((s.gt == 1) | (s.gt == 2)).sum())) for s in carried]
+    assert counters_of(stream).novel.sum() == 0 and counters_of(stream).novel_sites == []

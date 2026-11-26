@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Novelty against gnomAD.** gnomAD bundles (version 4) record which
+  variants gnomAD holds (`<bundle>.variants.npy`, 64-bit keys of
+  chrom:pos:ref:alt). A run with such a bundle reports each sample's
+  `novel_per_mb`, a `meta.novelty` summary against the bundle's expected
+  novel calls, and `novel_sites.tsv` (docs/expectations/gnomad.md). JSON
+  schema 6. A diagnostic; the score is unchanged.
+- `reader.gnomad_sites` reads the all-of-gnomAD totals in the format's own
+  spelling (`AC_joint` for the v4 joint release; before, it looked for `AC`
+  and skipped every joint site), errors when a file lacks them, and yields
+  each site's `(chrom, pos, ref, alt)`. A record that overlaps two
+  neighbouring regions is read once.
 - Parallel scans make one job per contig that holds records
   (`reader.contigs_with_records`, one index lookup per contig) instead of
   one per contig in the header. A GRCh38 header declaring 3,367 contigs,

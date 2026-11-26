@@ -130,6 +130,9 @@ class Counters:
         Per founder: founder-singleton sites carried, and their Ti and Tv.
     x_het, x_homalt
         Genotype counts on the non-PAR X (hets are impossible in males).
+    novel
+        Per sample: autosomal non-reference genotypes at variants absent
+        from ``RunConfig.known`` (zero without it).
     common_ab, single_ab, x_ab
         Allele-fraction histograms per sample, shape ``(samples, ab_bins)``,
         for hets at common sites, at founder singletons, and on non-PAR X.
@@ -173,6 +176,10 @@ class Counters:
         estimator (docs/decisions/0009-merged-input-bounds.md).
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
+    novel_sites
+        ``(chrom, pos, ref, alt, carriers)`` for every analysed site absent
+        from ``RunConfig.known`` with at least one non-reference genotype,
+        on the autosomes and X. A list, not a count: merging concatenates.
     private_inf, private_shared, rare_shared_inf, rare_shared, rare_alt, rare_alt_sq
         Rare-variant sharing per relative pair (``Pedigree.relatives``) and
         direction, shape ``(n_pairs, 2)``; direction 0 reads the pair as
@@ -234,6 +241,7 @@ class Counters:
     class_tv: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     class_sites: dict[str, int] = field(default_factory=lambda: dict.fromkeys(VARIANT_CLASSES, 0))
     control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    novel_sites: list[tuple[str, int, str, str, int]] = field(default_factory=list)
     n_sites: int = 0
     n_skipped: int = 0
     n_off_target: int = 0
@@ -241,7 +249,7 @@ class Counters:
 
     _PER_SAMPLE = (
         "het", "homalt", "missing", "homref", "homref_nodepth", "ti", "tv",
-        "single", "single_ti", "single_tv", "x_het", "x_homalt",
+        "single", "single_ti", "single_tv", "x_het", "x_homalt", "novel",
     )
     _PER_SAMPLE_AB = ("common_ab", "single_ab", "x_ab")
     _PER_TRIO = (
@@ -287,6 +295,7 @@ class Counters:
         for vc in VARIANT_CLASSES:
             self.class_sites[vc] += other.class_sites[vc]
         self.control_obs.update(other.control_obs)
+        self.novel_sites.extend(other.novel_sites)
         self.n_sites += other.n_sites
         self.n_skipped += other.n_skipped
         self.n_off_target += other.n_off_target
@@ -314,6 +323,7 @@ class Counters:
         -----
         ``control_obs`` maps control numbers to observations and is not a
         count; it is the union over parts with a positive weight.
+        ``novel_sites`` is likewise each such part's list once, not ``k`` times.
         """
         if not parts:
             raise ValueError("weighted_sum needs at least one part")
@@ -338,6 +348,7 @@ class Counters:
             for vc in VARIANT_CLASSES:
                 out.class_sites[vc] += k * p.class_sites[vc]
             out.control_obs.update(p.control_obs)
+            out.novel_sites.extend(p.novel_sites)
             out.n_sites += k * p.n_sites
             out.n_skipped += k * p.n_skipped
             out.n_off_target += k * p.n_off_target
@@ -380,6 +391,7 @@ class Counters:
         out.class_ti, out.class_tv = dict(self.class_ti), dict(self.class_tv)
         out.class_sites = dict(self.class_sites)
         out.control_obs = dict(self.control_obs)
+        out.novel_sites = list(self.novel_sites)
         out.n_sites, out.n_skipped, out.has_ad = self.n_sites, self.n_skipped, self.has_ad
         out.n_off_target = self.n_off_target
         return out
@@ -500,6 +512,13 @@ class Accumulator:
             c.chrom_nonref[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
         c.chrom_nonref[site.chrom] += nonref
 
+        known = self.config.known
+        novel = known is not None and not known.contains(site.chrom, site.pos, site.ref, site.alt)
+        if novel:
+            n_carriers = int(nonref.sum())
+            if n_carriers:
+                c.novel_sites.append((site.chrom, site.pos, site.ref, site.alt, n_carriers))
+
         # Non-PAR X is kept apart: its hets feed the hemizygous estimator and
         # its frequencies are not comparable with the autosomes.
         if self.config.genome.is_hemizygous_x(site.chrom, site.pos):
@@ -512,6 +531,9 @@ class Accumulator:
 
         c.het += het
         c.homalt += g == HOM_ALT
+        if novel:
+            # Autosomal only, as the bundle's expected novel_per_mb is.
+            c.novel += nonref
         if site.chrom not in c.chrom_het:
             c.chrom_het[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
             c.chrom_homalt[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)

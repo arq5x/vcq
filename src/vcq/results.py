@@ -27,8 +27,10 @@ from vcq.scoring import Score
 #: for relatedness (docs/decisions/0014). 5: ``meta.assay``, ``meta.territory``
 #: (the territory rates are measured over, ``Territory.to_dict()``) and
 #: ``meta.n_off_target``; for an exome, ``autosome_mb``/``x_mb`` and the
-#: chromosome table are over target bases.
-SCHEMA_VERSION = 5
+#: chromosome table are over target bases. 6: ``meta.novelty`` and the
+#: samples' ``novel_per_mb`` (``None``/absent unless the bundle holds variant
+#: positions).
+SCHEMA_VERSION = 6
 
 
 @dataclass
@@ -142,6 +144,8 @@ class RunResult:
         for e in self.estimates:
             if e.estimator == "controls":
                 _write_tsv(os.path.join(out_dir, "controls.tsv"), e.details["table"])
+        if "novel_sites" in self._extra:
+            write_novel_sites(os.path.join(out_dir, "novel_sites.tsv"), self._extra["novel_sites"])
 
     def summary(self) -> str:
         """A short plain-text summary for the terminal."""
@@ -323,6 +327,8 @@ class Comparison:
         self.to_html(os.path.join(out_dir, "vcq.html"))
         for r in self.results:
             r.to_json(os.path.join(out_dir, f"{r.label}.report.json"))
+            if "novel_sites" in r._extra:
+                write_novel_sites(os.path.join(out_dir, f"{r.label}.novel_sites.tsv"), r._extra["novel_sites"])
         with open(os.path.join(out_dir, "comparison.json"), "w") as out:
             json.dump(self.to_dict(), out)
         rows = [{"callset": r.label, **row} for r in self.results for row in r.estimates_table]
@@ -351,3 +357,16 @@ def _write_tsv(path: str, rows: list[dict]) -> None:
         writer = csv.DictWriter(out, fieldnames=list(rows[0]), delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_novel_sites(path: str, sites: list[tuple[str, int, str, str, int]]) -> None:
+    """Write variants absent from the gnomAD bundle, one per line, with a header.
+
+    Columns: ``chrom``, ``pos``, ``ref``, ``alt``, ``carriers`` (samples with
+    a non-reference genotype). The header is written even when the list is
+    empty, so an empty file means "none", not "not checked".
+    """
+    with open(path, "w") as out:
+        out.write("chrom\tpos\tref\talt\tcarriers\n")
+        for chrom, pos, ref, alt, carriers in sites:
+            out.write(f"{chrom}\t{pos}\t{ref}\t{alt}\t{carriers}\n")

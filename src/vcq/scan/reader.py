@@ -284,10 +284,12 @@ def gnomad_sites(
     regions: Sequence[str] | None = None,
     field_format: str = "{stat}_{group}",
     with_total: bool = True,
-) -> Iterator[dict[str, tuple[int, int, int]]]:
+) -> Iterator[dict]:
     """Yield ``{group: (AC, AN, nhomalt)}`` for biallelic PASS sites of a sites VCF.
 
-    Feeds :func:`vcq.expectations.gnomad.build_provider`.
+    Feeds :func:`vcq.expectations.gnomad.build_provider`. Each site also
+    carries ``"variant": (chrom, pos, ref, alt)``, so the bundle can record
+    which variants the panel holds.
 
     Parameters
     ----------
@@ -296,13 +298,18 @@ def gnomad_sites(
     groups
         Group labels as they appear in INFO keys, for example ``["nfe", "afr"]``.
     regions
-        Optional region strings (``"chr20:1-5000000"``); needs an index.
+        Optional region strings (``"chr20:1-5000000"``); needs an index. A
+        record is yielded only from the region its POS lies in, so one that
+        overlaps two neighbouring regions is not counted twice.
     field_format
         How INFO keys are spelled. ``"{stat}_{group}"`` gives ``AC_nfe``; use
-        ``"{stat}_joint_{group}"`` for the v4 joint release.
+        ``"{stat}_joint_{group}"`` for the v4 joint release, or
+        ``"{stat}_exomes_{group}"`` for its exome counts.
     with_total
-        Also yield all-of-gnomAD counts under ``"total"`` (INFO ``AC``, ``AN``,
-        ``nhomalt``), which the novelty expectation needs.
+        Also yield all-of-gnomAD counts under ``"total"``, which the novelty
+        expectation needs. Their INFO keys are ``field_format`` with the
+        group left out: ``AC``, ``AN``, ``nhomalt`` for the default, and
+        ``AC_joint``, ``AN_joint``, ``nhomalt_joint`` for the joint release.
 
     Notes
     -----
@@ -312,19 +319,45 @@ def gnomad_sites(
     vcf = VCF(path)
     keys = {g: tuple(field_format.format(stat=s, group=g) for s in ("AC", "AN", "nhomalt")) for g in groups}
     if with_total:
-        keys["total"] = ("AC", "AN", "nhomalt")
-    records = (r for region in regions for r in _query(vcf, region)) if regions else vcf
+        keys["total"] = tuple(total_field(field_format, s) for s in ("AC", "AN", "nhomalt"))
+        missing = [k for k in keys["total"] if not vcf.contains(k)]
+        if missing:
+            vcf.close()
+            raise ValueError(f"{path}: no INFO field {missing} for the all-of-gnomAD total; "
+                             "check field_format, or pass with_total=False")
+    records = _records_in(vcf, regions) if regions else vcf
     try:
         for record in records:
             if len(record.ALT) != 1 or record.FILTER is not None:
                 continue
-            site = {}
+            site: dict = {}
             for group, (ac, an, hom) in keys.items():
                 values = (record.INFO.get(ac), record.INFO.get(an), record.INFO.get(hom))
                 if None in values:
                     break
                 site[group] = tuple(int(v) for v in values)
             else:
+                site["variant"] = (record.CHROM, record.POS, record.REF, record.ALT[0])
                 yield site
     finally:
         vcf.close()
+
+
+def total_field(field_format: str, stat: str) -> str:
+    """The all-groups INFO key for ``stat``: ``field_format`` with the group left out.
+
+    ``"{stat}_{group}"`` gives ``AC``; ``"{stat}_joint_{group}"`` gives ``AC_joint``.
+    """
+    name = field_format.format(stat=stat, group="")
+    while "__" in name:
+        name = name.replace("__", "_")
+    return name.strip("_")
+
+
+def _records_in(vcf, regions: Sequence[str]):
+    """Records of each region whose POS lies in it (an index query also returns overlaps)."""
+    for region in regions:
+        start = int(region.rsplit(":", 1)[1].split("-")[0]) if ":" in region else None
+        for record in _query(vcf, region):
+            if start is None or record.POS >= start:
+                yield record
