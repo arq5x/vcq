@@ -55,28 +55,84 @@ def _add_assay(p: argparse.ArgumentParser, modes: bool = True) -> None:
                    help="bp added to each target before merging (default 50)")
 
 
+RUN_DESCRIPTION = """\
+Assess one multi-sample VCF/BCF without a truth set. vcq estimates false-
+positive non-reference genotype calls per sample per Mb and sensitivity
+with several independent estimators, pools them into an overall score and
+grade, and writes an interactive HTML report.
+
+Only autosomes 1-22 and X are analysed (named with or without 'chr').
+On GRCh37/GRCh38 every run first checks relatedness and projects ancestry
+from ~24,000 reference sites (turn off with --no-peddy). Optional inputs
+switch on more estimators: --ped (transmission), --controls (direct
+recall), --bundle (spectrum and rarefaction). Estimators whose inputs are
+missing are reported as skipped, not as errors.
+
+Exomes: pass --assay exome --targets capture.bed. Sites outside the padded
+targets are dropped and counted, and every rate is per target Mb.
+
+Outputs in --out: vcq.html (the report), report.json (everything in it),
+estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers), and
+controls.tsv when --controls is given."""
+
+RUN_EPILOG = """\
+examples:
+  # whole genome, 8 workers
+  vcq run cohort.bcf --threads 8 --out report/
+
+  # exome with a pedigree and an exome bundle built over the same targets
+  vcq run cohort.bcf --assay exome --targets capture.bed --ped cohort.ped \\
+      --bundle panel.exome.bundle.json --threads 8 --out report/
+
+  # fast look at a large genome: 300 sampled 1-Mb windows
+  vcq run cohort.bcf --mode quick --threads 8 --out quick/
+
+  # one chromosome only
+  vcq run cohort.bcf --chroms chr22 --out chr22/
+
+  # the simulated example, checked against its known error rates
+  vcq simulate --out example/
+  vcq run example/balanced.vcf.gz --build sim --ped example/cohort.ped \\
+      --controls example/controls.tsv --truth example/balanced.truth.json --out example/run/"""
+
+
 def _add_common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--build", default="GRCh38", help="genome build: GRCh38, GRCh37, b37, or sim")
-    p.add_argument("--ped", help="pedigree file (PED); enables transmission estimates")
+    p.add_argument("--build", default="GRCh38",
+                   help="genome build: GRCh38 (default), GRCh37, b37 (GRCh37 without 'chr'), or sim; "
+                        "relatedness and ancestry need GRCh37 or GRCh38")
+    p.add_argument("--ped", help="pedigree (PED file); enables the transmission estimators. "
+                                 "Optional: relatedness is checked either way")
     p.add_argument("--no-peddy", dest="peddy", action="store_false",
-                   help="skip the relatedness/pedigree check and ancestry estimation")
-    p.add_argument("--controls", help="positive-control variants (TSV); enables direct recall")
-    p.add_argument("--bundle", help="expectations bundle from 'vcq bundle build'")
-    p.add_argument("--threads", type=int, default=1, help="worker processes for the scan")
-    p.add_argument("--window", type=int, default=1_000_000, help="window size in bp for density and jackknife")
+                   help="skip the relatedness check, pedigree validation and ancestry projection")
+    p.add_argument("--controls",
+                   help="positive controls: tab-separated with header columns sample, chrom, pos, "
+                        "ref, alt (variants known to be real in that sample); enables direct recall")
+    p.add_argument("--bundle", help="expectations bundle (JSON) from 'vcq bundle build', or a gnomAD "
+                                    "bundle; enables spectrum and rarefaction. Must match --assay, "
+                                    "--targets and --padding")
+    p.add_argument("--threads", type=int, default=1,
+                   help="worker processes for the scan, one contig at a time (default 1; "
+                        "needs an indexed VCF)")
+    p.add_argument("--window", type=int, default=1_000_000,
+                   help="window size in bp for the density track and the jackknife (default 1,000,000)")
     p.add_argument("--mode", choices=["sketch", "quick", "full"], default="full",
-                   help="compute mode: sketch (triage), quick (sampled), full (default)")
-    p.add_argument("--windows", type=int, help="window budget for sketch/quick modes")
+                   help="full (default) scans everything; quick scans a seeded sample of windows "
+                        "(300) and runs the estimators; sketch scans 30 windows and skips the "
+                        "estimators (a sample and contig sanity check). quick and sketch are "
+                        "genome-only")
+    p.add_argument("--windows", type=int, help="number of windows for --mode quick or sketch "
+                                               "(default 300 or 30)")
     p.add_argument("--seed", type=int, default=0,
-                   help="seed for window sampling and the comparison bootstrap")
+                   help="random seed for window sampling and the comparison bootstrap (default 0)")
     p.add_argument("--max-related-samples", type=int, default=1000,
-                   help="cap on samples used for relatedness (when implemented)")
-    p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or chr1,chr2)")
+                   help="cap on samples used for relatedness (accepted but not used yet)")
+    p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or "
+                                    "chr1,chr2); rates are then per Mb of these contigs")
     p.add_argument("--input-type", choices=["auto", "joint", "merged"], default="auto",
-                   help="joint-genotyped or merged from single-sample calls (default: detect); "
-                        "merged input gets bounded estimates")
+                   help="joint-genotyped, or merged from single-sample calls (e.g. bcftools merge); "
+                        "default auto-detects. Merged input gets bounded estimates and a score range")
     _add_assay(p)
-    p.add_argument("--out", required=True, help="output directory")
+    p.add_argument("--out", required=True, help="output directory (created if needed)")
 
 
 def _chroms(value: str | None) -> list[str] | None:
@@ -89,10 +145,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"vcq {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("run", help="assess one VCF")
-    p.add_argument("vcf")
-    p.add_argument("--label", help="name for this callset")
-    p.add_argument("--truth", help="truth JSON from 'vcq simulate' (validation only)")
+    p = sub.add_parser("run", help="assess one VCF", description=RUN_DESCRIPTION, epilog=RUN_EPILOG,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("vcf", help="multi-sample VCF or BCF (indexed, so --threads can scan contigs in parallel)")
+    p.add_argument("--label", help="name for this callset in the report (default: the file name)")
+    p.add_argument("--truth", help="truth JSON from 'vcq simulate', shown beside the estimates "
+                                   "(validation only)")
     _add_common(p)
 
     p = sub.add_parser("compare", help="assess and compare several VCFs of the same samples")
