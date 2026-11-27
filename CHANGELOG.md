@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Faster comparisons.** The paired bootstrap no longer reruns estimators
+  with no pooled estimate (`spectrum`, and the singleton estimators of a
+  flagged callset): they never entered a replicate's score, and the
+  spectrum fit was most of each replicate's time. Results are unchanged.
+- **The report documents itself.** Every plot, table and the score summary
+  has an "About this plot" control: hover or focus shows, and a click
+  pins, how it is made, how to read it, the theory behind it, its limits,
+  and the docs page it comes from. The text restates
+  `docs/estimators/*.md` and `docs/score.md`; `tests/report_docs.js`
+  fails if a plot or table has no entry.
 - **Report exports.** Every plot has buttons to download its data as CSV
   (one row per point: trace, x, y, error-bar bounds, hover text; heatmaps
   one row per cell) and the image as PNG or SVG; the plot toolbar is now

@@ -261,3 +261,15 @@ def test_every_plot_and_table_can_be_exported(result, tmp_path):
     done = subprocess.run(["node", os.path.join(root, "report_export.js"), template, str(tmp_path / "report.json")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_every_plot_and_table_is_documented(result, tmp_path):
+    """Each plot and table explains how it is made and how to read it (tests/report_docs.js)."""
+    import subprocess
+
+    result.write(str(tmp_path))
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    done = subprocess.run(["node", os.path.join(root, "report_docs.js"), template, str(tmp_path / "report.json")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

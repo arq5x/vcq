@@ -70,6 +70,20 @@ def test_compare_keeps_blocks_whose_lengths_sum_to_the_scanned_length(comparison
         assert sum(v[1] for v in inp.block_mb.values()) == pytest.approx(result.meta["x_mb"])
 
 
+def test_replicate_skips_estimators_that_are_not_pooled(comparison, monkeypatch):
+    """An estimate left out of the score cannot move the score difference, so it is not refitted."""
+    from vcq.estimators.spectrum import SpectrumFit
+
+    calls = []
+    monkeypatch.setattr(SpectrumFit, "estimate", lambda self, ctx: calls.append(1) or [])
+    for result in comparison.results:
+        assert not any(e.pooled for e in result.estimates if e.estimator == "spectrum")
+        inp = result._extra["bootstrap"]
+        value, _, _ = replicate(inp, np.arange(len(inp.pedigree.samples)), dict.fromkeys(inp.blocks, 1))
+        assert value == pytest.approx(result.score.value)
+    assert calls == []
+
+
 def test_replicate_of_the_full_data_reproduces_the_score(comparison):
     for result in comparison.results:
         inp = result._extra["bootstrap"]

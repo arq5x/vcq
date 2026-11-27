@@ -35,7 +35,9 @@ Each replicate pools its estimates with the random-effects weights of the
 full-data run, held fixed. At the full data that reproduces the reported
 pooled value exactly, so the replicate statistic is the reported score
 statistic, and each estimator's own interval need not be recomputed inside
-every replicate (``Context.point_only``).
+every replicate (``Context.point_only``). Estimators with no pooled estimate
+in the full run (``spectrum``; the singleton estimators of a callset flagged
+for missing singletons) cannot move the score and are not rerun.
 """
 
 from __future__ import annotations
@@ -261,7 +263,13 @@ def replicate(
         **inp.context,
     )
     values: dict[tuple[str, str], float] = {}
+    # Only pooled estimates enter the replicate's score (the weights below are
+    # the full run's), so an estimator with none is not refitted: spectrum's
+    # fit alone is most of a replicate's time.
+    pooled_names = {e.estimator for e in inp.estimates if e.pooled}
     for estimator in all_estimators():
+        if estimator.name not in pooled_names:
+            continue
         outcome = estimator.estimate(ctx)
         if isinstance(outcome, Skipped):
             continue

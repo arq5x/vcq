@@ -45,6 +45,23 @@
   .export { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:6px 0 4px; font-size:12.5px; color:var(--muted); }
   .export button, header .dl { font:inherit; font-size:12.5px; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer; color:var(--ink); }
   .export button:hover, header .dl:hover { border-color:var(--accent); }
+  /* "About this plot": hover or focus shows the explanation, a click pins it. */
+  .docwrap { position:relative; min-width:0; }
+  .dochead { position:relative; display:flex; justify-content:flex-end; margin:0 0 4px; }
+  .docwrap.tbl > .dochead { position:absolute; left:0; top:0; margin:6px 0 0; z-index:5; }
+  .docwrap.tbl > .export { min-height:26px; }
+  .info { font:inherit; font-size:12.5px; background:none; border:1px solid transparent; border-radius:6px; padding:2px 8px; cursor:help; color:var(--accent); }
+  .info:hover, .dochead.pinned .info { border-color:var(--line); background:var(--card); }
+  .doc { display:none; position:absolute; top:100%; right:0; z-index:30; width:min(600px, 92vw); max-height:72vh; overflow:auto;
+         background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.14);
+         padding:12px 16px; font-size:13.5px; line-height:1.5; color:var(--ink); text-align:left; }
+  .docwrap.tbl .doc { left:0; right:auto; }
+  .dochead:hover .doc, .dochead:focus-within .doc, .dochead.pinned .doc { display:block; }
+  .doc h4 { margin:0 0 6px; font-size:14.5px; }
+  .doc p { margin:6px 0; }
+  .doc .lbl { font-weight:600; }
+  .doc code { font-size:12.5px; background:var(--tint); padding:0 4px; border-radius:4px; }
+  .doc .src { color:var(--muted); font-size:12.5px; border-top:1px solid var(--line); padding-top:6px; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -244,7 +261,215 @@ const plotConfig = id => Object.assign({}, CFG, {
      click: gd => Plotly.downloadImage(gd, {format: 'svg', filename: `${fileStem()}_${id}`, width: gd.offsetWidth, height: gd.offsetHeight})},
   ],
 });
-const draw = (id, traces, layout) => Plotly.react(id, traces, layout, plotConfig(id));
+// Documentation: every plot and table says how it is made, how to read it,
+// the theory behind it and where it fails. tests/report_docs.js fails if an
+// id that is drawn or tabulated has no entry. Keep this in step with
+// docs/estimators/*.md and docs/score.md; it restates them, it is not a
+// second source of truth.
+const DOCS = {
+  cards: {title: 'Overall score, precision, sensitivity and false positives',
+    how: 'Estimators of the same quantity are pooled by random-effects meta-analysis (DerSimonian-Laird): each estimate gets a standard error from its 95% interval (floored at 2% of its value), a between-estimator variance τ² is estimated from how much they disagree, and the weights are 1/(se² + τ²). Precision is 1 − pooled false positives per Mb ÷ non-reference calls per sample per Mb. The score is the F-score of pooled precision P and sensitivity S: 100 × 2PS / (P + S). Its interval is computed from the low and high ends of both components.',
+    read: 'A high score with a narrow interval and grade A is well supported. Always read the two components: the same score can hide a trade between precision and sensitivity. The grade measures how much independent evidence stands behind the number (A: at least three false-positive and two sensitivity estimators, with a model-free one on each side; B: two and one; C: less), not how good the callset is. False positives are per sample per Mb of analysed territory (target Mb on an exome).',
+    theory: 'When estimators disagree, τ grows, the weights even out and the pooled interval widens: disagreement becomes uncertainty instead of being averaged away. Estimates marked "not pooled" are left out of the score and grade but still count toward agreement.',
+    limits: 'Every estimator counts some errors and not others (most count only singleton errors; recurrent artifacts look real to them). Scores are comparable only within one score version.',
+    src: 'docs/score.md'},
+  agree_fp: {title: 'Do the false-positive estimators agree?',
+    how: 'Each row is one estimator of false-positive non-reference genotype calls per sample per Mb, with its 95% interval. The shaded band and line are the pooled estimate and its interval. Blue markers are model-free estimators (no population model); orange ones depend on a demographic or reference-panel model. Hollow markers are reported as checks and not pooled.',
+    read: 'Overlapping intervals mean independent methods, each with different assumptions, reach the same answer: trust it. A lone estimator outside the rest points to one of its assumptions failing on this callset, which is itself informative (see that estimator\'s note in the table below). The agreement statistic (Cochran\'s Q, I²) is in report.json under fit.',
+    theory: 'The estimators use unrelated evidence: impossible male X hets (hemizygous), allele-fraction shape (allele_fraction), Ti/Tv of singletons (titv), transmission to children (transmission), sharing between relatives (sharing) and the population discovery curve and carrier spectrum (rarefaction, spectrum). A failure mode that fools one rarely fools all of them.',
+    limits: 'Most estimators count only errors private to one sample. Errors that recur at the same site in many samples look like real variants to all of them except hemizygous.',
+    src: 'docs/score.md, docs/estimators/'},
+  agree_sens: {title: 'Do the sensitivity estimators agree?',
+    how: 'Each row is one estimator of sensitivity: the fraction of real non-reference genotypes the callset detects. Error bars are 95% intervals; the shaded band and line are the pooled estimate. Blue markers are model-free, orange depend on a population model; hollow markers are not pooled.',
+    read: 'Overlapping intervals mean a trustworthy answer. Sensitivity from relatives (sharing, transmission) conditions on one relative\'s call and so cannot see dropout both relatives share; sensitivity from the spectrum or rarefaction depends on the reference panel matching the cohort. A spread between the two families of estimators is a hint about which kind of miss dominates.',
+    theory: 'Sensitivity is estimated as 1 − miss, where miss is the per-genotype probability that a real non-reference genotype is not called. Positive controls (controls), when supplied, measure it directly.',
+    limits: 'An estimate pinned at 1.000 or at a grid edge (0.5) means the fit hit the edge of what it can represent, not that the value is exact.',
+    src: 'docs/score.md, docs/estimators/'},
+  est_table: {title: 'Every estimate',
+    how: 'One row per estimate from every estimator that ran: value, 95% interval (low, high), n (the units the estimate rests on: samples, trios, pairs or sites, depending on the estimator), model dependence (none, low, high: how much the estimate relies on a population model) and whether it is pooled into the score. Click a column header to sort. The CSV export contains every field.',
+    read: 'Read the note column: each estimator says what it assumed and when it is not trustworthy. "pooled: no" marks checks reported beside the score (spectrum always; rarefaction, spectrum and titv when the callset has lost its singletons).',
+    src: 'docs/estimators/'},
+  sample_scatter: {title: 'Per-sample metrics, plotted against each other',
+    how: 'Each point is one sample; choose any two metrics for the axes and a colouring. Metrics are counted over the autosomes of the analysed territory: non-reference calls per Mb, het/hom-alt ratio, Ti/Tv, singletons (calls seen in no other sample), X hets (used for sex), mean allele fraction of hets at common sites, missing genotypes, residuals against gnomAD for the sample\'s ancestry, and novel calls per Mb (absent from gnomAD) when a gnomAD bundle was used.',
+    read: 'Samples far from the cloud are worth a look. A sample with many singletons and a low allele fraction suggests contamination or many false calls; low non-reference calls with many missing genotypes suggests low coverage; high het/hom ratio with high heterozygosity can mean contamination; low het/hom suggests inbreeding or a sample of different ancestry. Colour by ancestry first: many metrics differ between ancestries for real biological reasons.',
+    theory: 'Outlier flags use robust z-scores (median and 1.4826 × MAD) of non-reference calls per Mb, het/hom ratio, Ti/Tv and novel calls per Mb; |z| > 4 flags a sample. Each sample is compared with its predicted ancestry group when that group has at least 10 samples, else with the whole cohort. Flags need at least 10 samples.',
+    src: 'docs/architecture.md'},
+  sample_table: {title: 'Per-sample metrics',
+    how: 'One row per sample with every metric in the scatter plot, its sex (from X heterozygosity, or the pedigree), whether it is a founder, its ancestry, and its outlier flags with the reference group it was compared against. Click a row to select the sample in every view.',
+    read: 'The outlier column lists which metrics are more than 4 robust standard deviations from the sample\'s reference group. Sort by a column to find the extremes.',
+    src: 'docs/architecture.md'},
+  rare_curve: {title: 'Discovery curve (rarefaction)',
+    how: 'For n unrelated samples drawn from the spectrum set, the observed curve is the expected number of distinct variant sites per Mb, computed exactly from the carrier histogram: a site carried by c of N people is variable among n of them with probability 1 − C(N−c, n)/C(N, n). No resampling is involved. The dashed line is the reference panel\'s curve (the expectations bundle); the grey line is the fit: the panel\'s curve thinned by a per-genotype miss rate, plus e new false sites per person.',
+    read: 'Observed points above the expected line at large n indicate independent errors (a constant number of new sites per person). Points below at small n indicate missed genotypes: a single genome loses a share "miss" of everything. The fitted false-positive rate and sensitivity are the rarefaction rows in the estimates table.',
+    theory: 'Real variants are shared, so distinct sites grow sublinearly with sample size (roughly logarithmically under a constant population size, faster under growth). Independent errors are never shared, so they add a linear term e × n. Small n pins the miss rate, large n pins e. S_obs(n) = S_exp(n, miss) + e·n, fitted by weighted least squares over a grid of miss; interval from a block jackknife over genomic windows.',
+    limits: 'The most model-dependent estimator: a panel from a different ancestry or demography shifts the expected curve. Unresolved relatives (third degree or beyond) lower the observed curve. Recurrent artifacts look like shared variants. A callset without singletons cannot be fitted meaningfully, so the estimate is then not pooled.',
+    src: 'docs/estimators/rarefaction.md'},
+  rare_private: {title: 'Private variants per sample',
+    how: 'For each subsample size n, the expected number of sites carried by exactly one of n unrelated samples, divided by n and by the Mb of territory: private sites per sample per Mb. Observed is computed from the cohort\'s carrier histogram by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people.',
+    read: 'Real private variants fall as n grows (a sample\'s rare variants are increasingly found in someone else). Independent errors stay private at any n, so they form a floor: an observed line that flattens above the expected one at large n is the signature of false positives. An observed line below the expected one at every n means singletons are missing (missed calls, or a filter on singletons).',
+    theory: 'With c carriers among N people, a site is private in a subsample of n with hypergeometric probability P(1 carrier | N, c, n). Under a constant population size the expected number of singleton sites in a sample is about θ whatever its size, so per person it falls as 1/n; recent growth slows the fall. Errors add a constant per person at every n.',
+    src: 'docs/estimators/rarefaction.md'},
+  sfs: {title: 'Site frequency spectrum, observed over expected',
+    how: 'Sites per Mb in each carrier class (1, 2, 3–5, 6–10, 11 or more carriers among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange.',
+    read: 'A bar above 1 in the singleton class suggests false positives; bars below 1 in the low classes with a ratio near 1 at common sites suggest missed genotypes (rare variants lose more to misses). All bars shifted together point to a reference panel that does not match the cohort or a different territory size.',
+    theory: 'False positives are almost all singletons. Missing each genotype with probability m moves sites from k carriers to fewer, and a singleton is lost entirely with probability m, so misses deplete the left of the spectrum.',
+    limits: 'Only drawn when the cohort is no larger than the bundle supports. Ancestry or demography mismatch with the panel bends the whole spectrum.',
+    src: 'docs/estimators/rarefaction.md'},
+  titv: {title: 'Transition/transversion ratio by class',
+    how: 'Ti/Tv of SNVs carried by one founder (singletons) and of common SNVs, counted over the territory, beside 0.5, the ratio for random errors (one transition for every two transversions).',
+    read: 'Real singletons have about the same Ti/Tv as common variants (around 2.0–2.1 genome-wide, about 3 in coding exons). A singleton bar lower than the common bar means some singletons are errors; the share is f = (p_c − p_s) / (p_c − 1/3), with p the transition fractions.',
+    theory: 'Of the three possible substitutions at a base, one is a transition. Random errors therefore have a transition fraction of 1/3 (Ti/Tv 0.5), while mutation favours transitions (CpG deamination, polymerase biases). The false-positive rate is f times singletons per founder per Mb; interval from the binomial variance of both fractions.',
+    limits: 'Some artifacts are themselves transitions (C>T deamination), which hides them. Context (CpG, coding) changes the real ratio. Says nothing about indels. Needs enough SNVs in both classes: a callset that has lost its singletons usually skips.',
+    src: 'docs/estimators/titv.md'},
+  ab: {title: 'Allele fraction of singleton heterozygotes',
+    how: 'The histogram of alternate-allele fraction (AD alt / total) at heterozygous singleton calls (bars), against two shapes: the cohort\'s own hets at common sites, which are nearly all real (blue), and the shape of errors (orange): male non-PAR X hets when at least 200 exist, otherwise an assumed Beta(2, 6). The singleton histogram is fitted by EM as f × error + (1 − f) × real.',
+    read: 'Real hets centre on 0.5. Mass toward low allele fractions that the real curve cannot explain is assigned to the error shape; the title gives f, the share of singleton hets that look like errors. f times het singletons per founder per Mb is the allele_fraction false-positive rate; interval from a bootstrap over founders.',
+    theory: 'A false het usually rests on a few misread or mismapped reads, so it has a low alt fraction; a real het draws reads from two equally likely haplotypes. Using the cohort\'s own common-site hets as the real shape absorbs this caller\'s and this depth\'s reference bias.',
+    limits: 'Needs AD. Callers or filters that remove low-fraction hets truncate the error shape and hide errors. Errors with balanced fractions (paralogous mapping, duplications) are invisible. Counts singleton errors only.',
+    src: 'docs/estimators/allele_fraction.md'},
+  chrom_heat: {title: 'Observed over expected genotypes per chromosome',
+    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by an expectation. Autosomes: the bundle\'s non-reference density per Mb, or without a bundle the median density of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The colour runs from 0.4 (blue) through 1 (neutral) to 1.6 (red).',
+    read: 'A cold column is a chromosome lost or thinned in calling (for every sample). A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. Click a cell to select the sample.',
+    limits: 'On an exome the density depends on how much of each chromosome is targeted, so compare cells within a column rather than across columns.',
+    src: 'docs/architecture.md'},
+  windows: {title: 'Genotype density per genomic window',
+    how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red).',
+    read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
+    theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss.',
+    src: 'docs/architecture.md'},
+  anc_pc12: {title: 'Ancestry: principal components 1 and 2',
+    how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN. Outlined points have probability below 0.8.',
+    read: 'Clusters correspond to super-populations; samples between clusters are admixed or from populations the panel lacks, and get lower probabilities. Ancestry matters here because heterozygosity, variant density and the gnomAD expectation all differ by ancestry, so outlier flags and the spectrum expectation use these labels. Click a point to select the sample.',
+    limits: 'Needs at least 5,000 of the reference sites in the VCF. The panel has five continental groups only; fine-scale structure is invisible.',
+    src: 'docs/decisions/0011'},
+  anc_pc34: {title: 'Ancestry: principal components 3 and 4',
+    how: 'The same projection as PC1 and PC2: the third and fourth whitened principal components of the 1000 Genomes reference genotypes, with the cohort projected onto them.',
+    read: 'The first two components carry most of the continental separation; the third and fourth separate groups that overlap on them. Samples that sit apart from every cluster on all four axes are the ones most likely to be mislabelled or to come from a population the panel lacks.',
+    src: 'docs/decisions/0011'},
+  anc_table: {title: 'Samples by ancestry',
+    how: 'One row per sample: predicted super-population, its calibrated probability, the group the sample was compared against for outlier flags, any flags, and its first two principal components.',
+    read: 'Probability below 0.65 gives UNKNOWN; the sample is then compared with the whole cohort and left out of a gnomAD spectrum fit.',
+    src: 'docs/decisions/0011'},
+  rel_scatter: {title: 'Relatedness between pairs of samples',
+    how: 'Every pair of samples is compared at the ~24,000 reference sites (genotypes with depth below 5 are not used) with the KING-robust estimator: relatedness = 2 × kinship, 1 for the same person, 0.5 for first-degree, 0.25 for second-degree relatives. The x axis is IBS0: the share of sites where the two are opposite homozygotes. Only pairs that are related, listed in the pedigree, or that contradict it are stored. Crosses mark pairs that contradict the pedigree or, without one, were not expected.',
+    read: 'Relationships are named by thresholds: above 0.85 duplicate; above 0.35 first-degree, split by IBS0 (below 0.003: parent-child, otherwise siblings); above 0.17 second-degree. Duplicates are the same person sequenced twice (or a sample swap). Without a pedigree any related pair is "unexpected", but nobody is excluded for it; relatives are pruned from the carrier spectrum and used by the sharing estimator.',
+    theory: 'A parent and child share one allele identical by descent at every site, so they are never opposite homozygotes: IBS0 ≈ 0 apart from genotyping error. Full siblings share no allele by descent at a quarter of sites, so their IBS0 is about a quarter of an unrelated pair\'s. KING-robust divides by heterozygosity, which keeps it unbiased under population structure.',
+    limits: 'Samples with excess heterozygosity (more than 1.10 × their group\'s median) that also look related to most of their group are likely contaminated and are not judged: contamination makes a sample look related to everyone. Needs at least 5,000 sites shared by the pair.',
+    src: 'docs/decisions/0014'},
+  rel_table: {title: 'Related pairs',
+    how: 'One row per stored pair: the two samples, the named relationship, KING-robust relatedness, the relatedness the pedigree expects (with a pedigree), IBS0 sites, sites compared, and the problem when the pair contradicts the pedigree or is unexpected.',
+    read: 'Duplicates first: they inflate apparent sharing and should usually be removed. Unexpected first-degree pairs in a cohort meant to be unrelated are worth confirming with the study before analysis.',
+    src: 'docs/decisions/0014'},
+  rel_trio_table: {title: 'Trios excluded from transmission',
+    how: 'Trios from the pedigree whose genotypes contradict it (a parent who is not related to the child as a parent, or a duplicate) are removed before the transmission estimator runs. One row per excluded trio with the reason.',
+    read: 'A trio listed here is usually a sample swap or a pedigree error. Fixing the pedigree recovers it for transmission.',
+    src: 'docs/decisions/0014'},
+  spec_pruned: {title: 'Samples left out of the carrier spectrum',
+    how: 'Starting from the founders, duplicates and first- and second-degree relatives are pruned greedily (the sample in the most close pairs first; ties go to the one with more missing genotypes) until no close pair remains. One row per pruned sample, with its close pairs and their relationships.',
+    read: 'Relatives turn singletons into doubletons, which would read as missed calls. Pruning keeps the spectrum set as close to unrelated as relatedness can tell.',
+    src: 'docs/decisions/0012'},
+  spec_ratio: {title: 'Carrier spectrum shape: observed over expected',
+    how: 'Sites in each carrier class (1, 2, 3–5, 6–10, 11–20, …) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%.',
+    read: 'The title gives the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit) and the scale (observed over expected number of variable sites). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
+    theory: 'Under population-genetic models the carrier spectrum has a predictable shape, dominated by rare variants (about 1/k under a constant size, more singletons under recent growth). Errors add singletons; independent misses move sites to fewer carriers.',
+    limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate. Not pooled into the score.',
+    src: 'docs/estimators/spectrum.md'},
+  spec_counts: {title: 'Carrier spectrum: sites per Mb',
+    how: 'Observed sites per Mb in each carrier class (points, log scale), the expectation (dashed) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
+    read: 'The fitted line should pass through the points. If it cannot (a large gap in one bin), the model\'s assumptions do not hold for this callset and the spectrum estimates are unreliable. Interval: a block bootstrap over genomic windows (up to 50 blocks, 200 replicates).',
+    theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
+    limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow. Not pooled.',
+    src: 'docs/estimators/spectrum.md'},
+  spec_labels: {title: 'The spectrum fit by ancestry label',
+    how: 'The same fit repeated for the unrelated samples of each ancestry label against its own gnomAD group: false positives per Mb, sensitivity, shape divergence and scale.',
+    read: 'A misfit in one label only points to the reference group (it does not describe those samples, or too few samples); a misfit in every label points to the callset itself.',
+    src: 'docs/estimators/spectrum.md'},
+  spec_het: {title: 'Heterozygous genotypes per sample against gnomAD',
+    how: 'Each sample\'s heterozygous calls per Mb over the autosomes, minus the expected het calls per Mb for one person of its ancestry group in gnomAD, divided by a delete-one-chromosome jackknife standard error of the sample\'s own rate. One box per ancestry label; each point is a sample.',
+    read: 'A residual near 0 means the sample carries the hets its ancestry predicts. Strongly negative: missed hets (low coverage, allele-balance filtering) or inbreeding; strongly positive: false hets or contamination. Compare with the hom-alt plot: low het with high hom-alt and a normal singleton count suggests runs of homozygosity, not error.',
+    theory: 'The expectation for one person of a gnomAD group is the sum over sites of the share of that group\'s people who are heterozygous there, (AC − 2 × nhomalt) / people, and likewise nhomalt / people for hom-alt: observed genotype frequencies, not a Hardy-Weinberg calculation. Nothing models the individual\'s own inbreeding, so consanguinity shows up here.',
+    limits: 'Needs a gnomAD bundle, inferred ancestry and at least three chromosomes. Residuals in units of a jackknife SE are large for small biases when the territory is large; look at the spread between samples, not only at the distance from 0.',
+    src: 'docs/design/popgen-expectations.md'},
+  spec_hom: {title: 'Hom-alt genotypes per sample against gnomAD',
+    how: 'As for hets: each sample\'s homozygous-alternate calls per Mb minus the gnomAD expectation for its ancestry group, in jackknife standard errors over chromosomes.',
+    read: 'Positive with negative het residuals: hets called as hom-alt (low coverage, reference bias) or inbreeding. Positive in every group: the callset over-calls hom-alt, or gnomAD\'s group does not describe the cohort.',
+    src: 'docs/design/popgen-expectations.md'},
+  share_rel: {title: 'Rare-variant sharing between relatives',
+    how: 'For each relationship type, the share of one relative\'s rare variants that the other carries (both directions, all pairs pooled), beside the nominal coefficient of relationship r (grey). Blue: rare variants also carried by 1–20% of samples outside the family (almost surely real). Orange: variants private to the family, which also hold that sample\'s false positives.',
+    read: 'Blue near r × sensitivity means relatives detect each other\'s real variants. Orange below blue means some family-private calls are never shared: those are errors. The title gives φ, the estimated false share of family-private calls.',
+    theory: 'A rare allele carried by one person is carried by a relative with probability r (1 duplicates, 0.5 first-degree, 0.25 second-degree), times the chance the relative\'s genotype is called. Sensitivity = (shared rare − background) / Σ r × rare, where the background is the chance the allele reaches the relative on a chromosome not shared by descent. φ = 1 − shared private / (sensitivity × Σ r × private). Intervals from a bootstrap over families.',
+    limits: 'Errors both relatives share (recurrent artifacts, a duplicate from the same library) look real. Dropout shared by both is invisible. A misnamed relationship biases it directly. Noisy with few families.',
+    src: 'docs/estimators/sharing.md'},
+  share_rel_table: {title: 'Sharing by relationship',
+    how: 'One row per relationship: nominal r, number of pairs, the two sharing rates, the sensitivity and false positives per Mb they imply, and the rare and family-private calls counted.',
+    read: 'Estimates should agree across relationship types; a type that disagrees suggests misnamed relationships (for example second-degree pairs that are really first-degree).',
+    src: 'docs/estimators/sharing.md'},
+  share_pairs: {title: 'Sharing for each pair of relatives',
+    how: 'Each point is one pair: x is the share of rare variants (also outside the family) the relative carries, y the share of family-private variants. Colour is the relationship, from the relatedness check or the pedigree.',
+    read: 'Pairs below the diagonal share fewer family-private variants than rare ones: the shortfall is false calls. A pair far from others of its type may be misnamed, contaminated or have one low-quality sample. Click a point to select the first sample.',
+    src: 'docs/estimators/sharing.md'},
+  share_pair_table: {title: 'Pairs used for sharing',
+    how: 'One row per pair: the two samples, the relationship and where it came from (relatedness check or pedigree), both sharing rates and the number of family-private calls.',
+    read: 'Pairs with few family-private calls carry little weight; sort by private calls to see which pairs drive the estimate.',
+    src: 'docs/estimators/sharing.md'},
+  trio: {title: 'Transmission in parent-child trios',
+    how: 'For each trio, at sites where one parent is heterozygous and the other homozygous reference: x is the share of common parental hets seen in the child, y the share of singleton hets private to that parent seen in the child. The diamond is all trios pooled. The dotted diagonal is equal transmission; the vertical line is 0.5.',
+    read: 'Real variants are inherited half the time, so x ≈ 0.5 × sensitivity. Points below the diagonal transmit fewer singletons than common variants: the deficit is the share of parental singletons that are errors (precision of singletons = t_singleton / t_common).',
+    theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
+    limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
+    src: 'docs/estimators/transmission.md'},
+  ctrl_bar: {title: 'Positive controls by outcome',
+    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. Recall is detected over controls whose sample is present (outside-target controls excluded), with a Wilson interval.',
+    read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
+    theory: 'The only direct, model-free measure of sensitivity here; everything else infers it.',
+    limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole territory. Says nothing about precision.',
+    src: 'docs/estimators/controls.md'},
+  ctrl_table: {title: 'Every positive control',
+    how: 'One row per control with its sample, position, alleles, expected genotype and outcome; misses first.',
+    read: 'Sort by status or by sample: misses concentrated in one sample suggest a sample problem, in one region a calling problem.',
+    src: 'docs/estimators/controls.md'},
+  cmp_score: {title: 'Overall score by callset',
+    how: 'Each callset\'s score with its 95% interval, as on its own overview. Green diamonds are the true score when the data is simulated.',
+    read: 'Overlapping intervals here do not mean the difference is uncertain: when both callsets hold the same samples, vcq compare runs a paired bootstrap (samples and genomic blocks resampled jointly, every estimator rerun) whose difference intervals are printed and written to comparison.json, and are usually narrower than these separate intervals suggest, because sampling noise shared by the two callsets cancels. Check that both callsets pool the same estimators: an estimator that runs on one and not the other changes what the score measures.',
+    theory: 'The score is the F-score of pooled precision and sensitivity; see the overview card for how it is pooled.',
+    src: 'docs/score.md, docs/decisions/0010'},
+  cmp_fp: {title: 'False positives by estimator, across callsets',
+    how: 'Each line is one estimator\'s false positives per sample per Mb (log scale) for each callset, with its 95% interval.',
+    read: 'An estimator that moves in the same direction as the others across callsets gives a consistent ranking. An estimator present for one callset only, or one that moves against the rest, shows which assumption differs between the two callsets.',
+    src: 'docs/score.md'},
+  cmp_sens: {title: 'Sensitivity by estimator, across callsets',
+    how: 'Each line is one estimator\'s sensitivity for each callset, with its 95% interval.',
+    read: 'Estimators that condition on a relative\'s call (sharing, transmission) can agree across callsets while population estimators (spectrum, rarefaction) move: that pattern means the callsets differ in rare or singleton calls, which relatives cannot see.',
+    src: 'docs/score.md'},
+  cmp_table: {title: 'Callset summary',
+    how: 'One row per callset: score and interval, evidence grade, pooled precision, sensitivity and false positives per Mb, and the number of sites.',
+    read: 'Read the grade beside the score: a higher score with a lower grade rests on less evidence. The paired score differences are in comparison.json.',
+    src: 'docs/score.md'},
+};
+const docHTML = d => `<h4>${d.title}</h4><p><span class="lbl">How it is made.</span> ${d.how}</p><p><span class="lbl">How to read it.</span> ${d.read}</p>`
+  + (d.theory ? `<p><span class="lbl">Theory.</span> ${d.theory}</p>` : '') + (d.limits ? `<p><span class="lbl">Limits.</span> ${d.limits}</p>` : '')
+  + (d.src ? `<p class="src">More: ${d.src} in the vcq repository.</p>` : '');
+// Wraps a plot or table once with its "About" control, outside the element
+// Plotly or table() rewrites, so redrawing never removes it.
+function docFor(id, host) {
+  const d = DOCS[id];
+  if (!d || !host || !host.parentNode || !document.createElement) return;  // no DOM (tests)
+  if (host.parentNode.classList.contains('docwrap')) return;
+  const kind = host.tagName === 'DIV' && host.classList.contains('plot') ? 'plot' : id === 'cards' ? 'cards' : 'table';
+  const wrap = document.createElement('div');
+  wrap.className = 'docwrap' + (kind === 'table' ? ' tbl' : '');
+  host.parentNode.insertBefore(wrap, host);
+  const head = document.createElement('div');
+  head.className = 'dochead';
+  head.innerHTML = `<button class="info" aria-label="About this ${kind === 'table' ? 'table' : kind === 'cards' ? 'summary' : 'plot'}: ${d.title}">ⓘ About this ${kind === 'table' ? 'table' : kind === 'cards' ? 'summary' : 'plot'}</button><div class="doc" role="tooltip">${docHTML(d)}</div>`;
+  head.querySelector('.info').onclick = ev => { ev.stopPropagation(); const on = !head.classList.contains('pinned');
+    document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); head.classList.toggle('pinned', on); };
+  head.querySelector('.doc').onclick = ev => ev.stopPropagation();
+  wrap.appendChild(head); wrap.appendChild(host);
+}
+document.addEventListener && document.addEventListener('click', () => document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')));
+document.addEventListener && document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); });
+const draw = (id, traces, layout) => { docFor(id, $(id)); return Plotly.react(id, traces, layout, plotConfig(id)); };
 // The CSV bar above a table: inserted once before the table's scroll box.
 function exportBar(id, el, n) {
   const host = el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el;
@@ -259,6 +484,7 @@ const empty = (id, msg) => { Plotly.purge(id); $(id).innerHTML = `<p class="lead
 
 function table(id, rows, cols, onRow) {
   const el = $(id);
+  docFor(id, el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el);
   if (!rows.length) { delete EXPORTS[id]; exportBar(id, el, 0); el.innerHTML = ''; return; }
   cols = cols || Object.keys(rows[0]);
   EXPORTS[id] = {rows, cols};
@@ -290,7 +516,7 @@ function agreement(id, r, quantity, title, unit, logx) {
     shapes.push({type: 'line', xref: 'x', yref: 'paper', x0: t, x1: t, y0: 0, y1: 1, line: {color: GOOD, width: 2, dash: 'dash'}});
     traces.push({type: 'scatter', mode: 'lines', name: 'simulated truth', x: [null], y: [null], line: {color: GOOD, dash: 'dash'}}); }
   draw(id, traces, base(title, {shapes, xaxis: {title: {text: unit}, type: logx ? 'log' : 'linear', gridcolor: '#eeede8'},
-    yaxis: {automargin: true, autorange: 'reversed'}, margin: {l: 120, r: 18, t: 42, b: 60}}));
+    yaxis: {automargin: true, autorange: 'reversed'}, margin: {l: 160, r: 18, t: 42, b: 60}}));
 }
 
 function overview() {
@@ -298,6 +524,7 @@ function overview() {
   // A callset without singletons is a property of the data the reader must see before any number (decision 0018).
   const sg = m.singletons;
   $('redflags').innerHTML = sg && sg.flagged ? `<div class="verdict redflag"><b>Red flag: this callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown, but they are not pooled into the score; their fits describe a spectrum whose first class is missing.</div>` : '';
+  docFor('cards', $('cards'));
   const truthLine = (k, d = 3, mult = 1) => t ? `<div class="s truth">simulated truth ${fmt(t[k] * mult, d)}</div>` : '';
   $('cards').innerHTML = s ? `
     <div class="card hero"><div class="k">Overall score <span class="grade">grade ${s.grade}</span></div><div class="v">${fmt(s.value, 1)}</div><div class="s">${fmt(s.low, 1)} to ${fmt(s.high, 1)}</div>${truthLine('score', 1)}</div>
