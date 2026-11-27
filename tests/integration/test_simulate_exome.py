@@ -109,19 +109,3 @@ def test_exome_truth_is_per_target_mb(tiny_exome):
     # The planted rate is 8 per sample per target Mb; the truth divides by target Mb.
     assert info["fp_per_mb"] == pytest.approx(8.0, rel=0.25)
     assert np.isfinite(info["sensitivity"])
-
-
-def test_compare_on_an_exome(tiny_exome):
-    """Two callsets (the same file under two labels) bootstrap over target Mb."""
-    path = tiny_exome["modes"]["balanced"]["vcf"]
-    result = vcq.compare(
-        {"a": path, "b": path}, replicates=10, seed=1, build="sim", peddy=False,
-        pedigree=tiny_exome["ped"], controls=tiny_exome["controls"], bundle=tiny_exome["bundle"],
-        assay="exome", targets=tiny_exome["targets"], padding=tiny_exome["padding"], window=200_000,
-    )
-    for run in result.results:
-        assert run.meta["assay"] == "exome"
-        inp = run._extra["bootstrap"]
-        assert sum(v[0] for v in inp.block_mb.values()) == pytest.approx(run.meta["autosome_mb"])
-    d = result.difference("a", "b")
-    assert d["method"] == "paired_bootstrap" and d["difference"] == 0

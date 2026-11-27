@@ -1,6 +1,6 @@
-"""The public entry points: :func:`run` and :func:`compare`.
+"""The public entry point: :func:`run`.
 
-The command line is a thin wrapper over these two functions, so anything it
+The command line is a thin wrapper over this function, so anything it
 does can be done from Python.
 
 The flow of a run, top to bottom:
@@ -28,12 +28,12 @@ from vcq import __version__
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import check_bundle, load_provider
-from vcq.results import Comparison, RunResult
+from vcq.results import RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters
-from vcq.scan.plan import Region, block_mb, plan_windows
+from vcq.scan.plan import Region, plan_windows
 from vcq.scan.sketch import (
     MALE,
     MIN_RELATEDNESS_DEPTH,
@@ -50,11 +50,7 @@ from vcq.scan.sketch import (
 )
 from vcq.scan.territory import Territory
 from vcq.scoring import SCORE_VERSION, score
-from vcq.scoring.compare import REPLICATES, BootstrapInput
 from vcq.scoring.fit import assess
-
-#: Target number of genomic blocks for the comparison bootstrap.
-BOOTSTRAP_BLOCKS = 100
 
 
 def run(
@@ -136,7 +132,7 @@ def run(
         produced sites. ``"exome"`` measures them over the capture targets
         in ``targets``: sites outside them are dropped and counted
         (``meta["n_off_target"]``), and every per-Mb denominator, the
-        chromosome table and the comparison blocks use target bases.
+        and the chromosome table use target bases.
     targets
         Capture-target BED; required with ``assay="exome"``, rejected with
         ``"genome"``. Matched to the VCF with or without ``chr``.
@@ -157,41 +153,6 @@ def run(
         For an inconsistent ``assay``/``targets``/``padding``/``mode``
         (:func:`check_assay`), a malformed BED, or targets that share no
         contig with the VCF.
-    """
-    return _run(vcf, build=build, pedigree=pedigree, controls=controls, bundle=bundle,
-                threads=threads, label=label, truth=truth, window=window, mode=mode,
-                windows=windows, seed=seed, max_related_samples=max_related_samples,
-                chroms=chroms, peddy=peddy, input_type=input_type,
-                assay=assay, targets=targets, padding=padding)
-
-
-def _run(
-    vcf: str,
-    build: str = "GRCh38",
-    pedigree: str | None = None,
-    controls: str | None = None,
-    bundle: str | None = None,
-    threads: int = 1,
-    label: str | None = None,
-    truth: str | None = None,
-    window: int = 1_000_000,
-    mode: str = "full",
-    windows: int | None = None,
-    seed: int = 0,
-    max_related_samples: int = 1000,
-    chroms: list[str] | None = None,
-    peddy: bool = True,
-    input_type: str = "auto",
-    assay: str = "genome",
-    targets: str | None = None,
-    padding: int = 50,
-    block_size: int | None = None,
-) -> RunResult:
-    """:func:`run`, optionally keeping per-block counters for the bootstrap.
-
-    With ``block_size`` (base pairs), the scan keeps one ``Counters`` per
-    genomic block and the result carries a
-    :class:`~vcq.scoring.compare.BootstrapInput` in ``_extra["bootstrap"]``.
     """
     check_assay(assay, targets, padding, mode)
     started = time.time()
@@ -244,13 +205,12 @@ def _run(
         plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
                             config.genome, mode, budget, config.window, seed, chroms)
         result = scan(vcf, ped, config, control_set,
-                      regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms,
-                      block_size=block_size)
+                      regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms)
         counters = result.counters
         territory = Territory.from_regions(plan, config.genome)
         windows_scanned, windows_total = len(plan), _total_windows(vcf, config, chroms)
     else:
-        result = scan(vcf, ped, config, control_set, chroms=chroms, block_size=block_size)
+        result = scan(vcf, ped, config, control_set, chroms=chroms)
         counters = result.counters
         windows_scanned = windows_total = 0
     if assay == "exome":
@@ -317,14 +277,6 @@ def _run(
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
     overall, pooled = score(estimates, calls_per_mb, sampled=sampled, input_type=detection.input_type)
     extra = {"novel_sites": counters.novel_sites} if config.known is not None else {}
-    if result.blocks is not None:
-        extra["bootstrap"] = BootstrapInput(
-            blocks=result.blocks,
-            block_mb=block_mb(territory.spans(_contig_names(result.contigs, counters)), config.genome, block_size),
-            block_size=block_size, pedigree=ped, config=config, estimates=estimates,
-            expectations=provider, controls=control_set, control_obs=dict(counters.control_obs),
-            context=context,
-        )
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         score=overall,
@@ -369,70 +321,6 @@ def _run(
         input=detection.to_dict(),
         _extra=extra,
     )
-
-
-def compare(
-    vcfs: dict[str, str],
-    truths: dict[str, str] | None = None,
-    replicates: int = REPLICATES,
-    units: str = "both",
-    **kwargs,
-) -> Comparison:
-    """Assess several callsets of the same samples and line them up.
-
-    Every callset is scanned with the same genomic blocks, so that
-    :meth:`Comparison.difference` can run a paired bootstrap when two
-    callsets hold the same samples.
-
-    Parameters
-    ----------
-    vcfs
-        Label to VCF path.
-    truths
-        Optional label to truth JSON (simulated data only).
-    replicates
-        Bootstrap replicates for each pairwise difference.
-    units
-        What the paired bootstrap resamples: ``"both"`` (samples and genomic
-        blocks), ``"blocks"``, or ``"samples"``.
-    **kwargs
-        Passed to :func:`run` for every callset (build, pedigree, ...).
-        ``seed`` also seeds the comparison bootstrap.
-    """
-    truths = truths or {}
-    if not vcfs:
-        return Comparison([], replicates=replicates, seed=kwargs.get("seed", 0), units=units)
-    genome = BUILDS[kwargs.get("build", "GRCh38")]
-    first = next(iter(vcfs.values()))
-    header = reader.contig_lengths(first)
-    lengths = [
-        header.get(c) or genome.reference_length(c)
-        for c in reader.contig_names(first)
-        if genome.analyzed(c) and (kwargs.get("chroms") is None or c in kwargs["chroms"])
-    ]
-    # One block size for every callset, so block keys line up across them.
-    size = bootstrap_block_size(sum(lengths), kwargs.get("window", 1_000_000))
-    results = [_run(path, label=label, truth=truths.get(label), block_size=size, **kwargs)
-               for label, path in vcfs.items()]
-    return Comparison(results, replicates=replicates, seed=kwargs.get("seed", 0), units=units)
-
-
-def bootstrap_block_size(genome_bp: int, window: int, target: int = BOOTSTRAP_BLOCKS) -> int:
-    """Block length for the comparison bootstrap: about ``target`` blocks.
-
-    Blocks are a whole number of windows, at least one, so that blocks are
-    long enough for linkage between them to be weak (about 30 Mb on a human
-    genome) and numerous enough for a bootstrap.
-
-    Parameters
-    ----------
-    genome_bp
-        Total length of the contigs to be scanned, in base pairs.
-    window
-        Window size in base pairs.
-    """
-    per_block = max(1, genome_bp // max(1, target))
-    return max(1, -(-per_block // window)) * window
 
 
 # --------------------------------------------------------------------------
@@ -554,11 +442,6 @@ def _contig_lengths(names, header_lengths: dict[str, int], genome: GenomeConfig)
         if length > 0:
             out[name] = length
     return out
-
-
-def _contig_names(header_lengths: dict[str, int], counters: Counters) -> list[str]:
-    """Header contigs, then any contig with sites that the header does not declare."""
-    return list(dict.fromkeys([*header_lengths, *counters.chrom_nonref]))
 
 
 def _total_windows(vcf: str, config: RunConfig, chroms: list[str] | None = None) -> int:

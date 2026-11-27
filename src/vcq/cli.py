@@ -16,8 +16,7 @@ BUNDLE_DESCRIPTION = """\
 Build an expectations bundle: the carrier spectrum per Mb (and mean
 non-reference genotypes per sample per Mb) that a reference panel of
 unrelated people from the cohort's population shows. 'vcq run --bundle'
-and 'vcq compare --bundle' use it for the spectrum and rarefaction
-estimators; without a bundle both are skipped.
+uses it for the spectrum and rarefaction estimators; without a bundle both are skipped.
 
 The panel should be high quality, unrelated, and from the same population
 as the cohorts you will assess. The bundle supports cohorts of up to as
@@ -156,7 +155,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--windows", type=int, help="number of windows for --mode quick or sketch "
                                                "(default 300 or 30)")
     p.add_argument("--seed", type=int, default=0,
-                   help="random seed for window sampling and the comparison bootstrap (default 0)")
+                   help="random seed for window sampling (default 0)")
     p.add_argument("--max-related-samples", type=int, default=1000,
                    help="cap on samples used for relatedness (accepted but not used yet)")
     p.add_argument("--chroms", help="comma-separated contigs to restrict the run to (for example 22 or "
@@ -198,14 +197,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--label", help="name for this callset in the report (default: the file name)")
     p.add_argument("--truth", help="truth JSON from 'vcq simulate', shown beside the estimates "
                                    "(validation only)")
-    _add_common(p)
-
-    p = sub.add_parser("compare", help="assess and compare several VCFs of the same samples")
-    p.add_argument("vcfs", nargs="+")
-    p.add_argument("--labels", help="comma-separated names, one per VCF")
-    p.add_argument("--truths", help="comma-separated truth JSON files (validation only)")
-    p.add_argument("--replicates", type=int, default=200,
-                   help="bootstrap replicates for each pairwise score difference")
     _add_common(p)
 
     bundle = sub.add_parser("bundle", help="build an expectations bundle (from a panel, or from gnomAD)",
@@ -296,24 +287,6 @@ def _dispatch(args: argparse.Namespace) -> int:
                      assay=args.assay, targets=args.targets, padding=args.padding)
         result.write(args.out)
         print(result.summary())
-        print(f"\nreport: {args.out}/vcq.html")
-
-    elif args.command == "compare":
-        from vcq.api import compare
-
-        labels = args.labels.split(",") if args.labels else [f"callset{i + 1}" for i in range(len(args.vcfs))]
-        if len(labels) != len(args.vcfs):
-            sys.exit("vcq compare: --labels must name every VCF")
-        truths = dict(zip(labels, args.truths.split(","))) if args.truths else None
-        comparison = compare(dict(zip(labels, args.vcfs)), truths=truths, build=args.build,
-                             pedigree=args.ped, controls=args.controls, bundle=args.bundle,
-                             threads=args.threads, window=args.window, mode=args.mode,
-                             windows=args.windows, seed=args.seed, replicates=args.replicates,
-                             max_related_samples=args.max_related_samples,
-                             chroms=_chroms(args.chroms), peddy=args.peddy, input_type=args.input_type,
-                             assay=args.assay, targets=args.targets, padding=args.padding)
-        comparison.write(args.out)
-        print(comparison.summary())
         print(f"\nreport: {args.out}/vcq.html")
 
     elif args.command == "bundle" and args.action == "build":

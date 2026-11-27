@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`vcq compare` removed** (decision 0020, superseding 0010). The
+  command, `vcq.compare`, `vcq.Comparison`, `comparison.json`, the paired
+  bootstrap (`vcq.scoring.compare`), per-block scanning and counter
+  resampling are gone, with their tests and
+  `benchmarks/validate_comparison.py`. Assess each callset with `vcq run`
+  and the same arguments. A single run's output is unchanged.
 - **Faster comparisons.** The paired bootstrap no longer reruns estimators
   with no pooled estimate (`spectrum`, and the singleton estimators of a
   flagged callset): they never entered a replicate's score, and the

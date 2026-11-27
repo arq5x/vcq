@@ -7,7 +7,7 @@ from multiprocessing import Pool
 
 from vcq.config import RunConfig
 from vcq.scan import reader
-from vcq.scan.counters import Accumulator, BlockAccumulator, ControlSet, Counters, merge_blocks
+from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
 
 __all__ = ["ScanResult", "scan"]
@@ -15,49 +15,26 @@ __all__ = ["ScanResult", "scan"]
 
 @dataclass
 class ScanResult:
-    """Counters plus the contig lengths needed to turn counts into rates.
-
-    ``blocks`` holds per-block counters (block key to ``Counters``) when the
-    scan was asked for them, for the comparison bootstrap; their merge is
-    ``counters``.
-    """
+    """Counters plus the contig lengths needed to turn counts into rates."""
 
     counters: Counters
     contigs: dict[str, int]
-    blocks: dict[tuple[str, int], Counters] | None = None
-
-
-def _accumulator(pedigree, config, controls, block_size):
-    if block_size is None:
-        return Accumulator(pedigree, config, controls)
-    return BlockAccumulator(pedigree, config, controls, block_size)
 
 
 def _scan_region(args: tuple):
-    path, region, pedigree, config, controls, block_size = args
-    acc = _accumulator(pedigree, config, controls, block_size)
+    path, region, pedigree, config, controls = args
+    acc = Accumulator(pedigree, config, controls)
     for site in reader.iter_sites(path, region):
         acc.add(site)
     return acc.counters
 
 
-def _combine(parts: list, pedigree: Pedigree, config: RunConfig):
-    """Merge scan parts into ``(counters, blocks)``.
-
-    Parts are ``Counters`` for a plain scan, or block dicts for a blocked
-    scan, in which case the total is the sum of the blocks.
-    """
-    if not isinstance(parts[0], dict):
-        counters = parts[0]
-        for part in parts[1:]:
-            counters.merge(part)
-        return counters, None
-    blocks: dict = {}
-    for part in parts:
-        merge_blocks(blocks, part)
-    if not blocks:
-        return Accumulator(pedigree, config).counters, blocks
-    return Counters.weighted_sum(list(blocks.values()), [1] * len(blocks)), blocks
+def _combine(parts: list[Counters]) -> Counters:
+    """Merge scan parts; counters are sums, so order does not matter."""
+    counters = parts[0]
+    for part in parts[1:]:
+        counters.merge(part)
+    return counters
 
 
 def _selected(regions: list[str], window: int) -> set[tuple[str, int]]:
@@ -70,9 +47,9 @@ def _selected(regions: list[str], window: int) -> set[tuple[str, int]]:
     return out
 
 
-def _scan_contigs(path, pedigree, config, controls, keep, block_size=None):
+def _scan_contigs(path, pedigree, config, controls, keep):
     """Single pass that keeps only sites on the contigs in ``keep``."""
-    acc = _accumulator(pedigree, config, controls, block_size)
+    acc = Accumulator(pedigree, config, controls)
     for site in reader.iter_sites(path):
         if site is not None and site.chrom not in keep:
             continue
@@ -80,9 +57,9 @@ def _scan_contigs(path, pedigree, config, controls, keep, block_size=None):
     return acc.counters
 
 
-def _scan_selected(path, pedigree, config, controls, selected, block_size=None):
+def _scan_selected(path, pedigree, config, controls, selected):
     """Single pass that keeps only sites inside the selected windows."""
-    acc = _accumulator(pedigree, config, controls, block_size)
+    acc = Accumulator(pedigree, config, controls)
     for site in reader.iter_sites(path):
         if site is not None and (site.chrom, (site.pos - 1) // config.window) not in selected:
             continue
@@ -97,7 +74,6 @@ def scan(
     controls: ControlSet | None = None,
     regions: list[str] | None = None,
     chroms: list[str] | None = None,
-    block_size: int | None = None,
 ) -> ScanResult:
     """Read ``path`` once and return its counters.
 
@@ -112,9 +88,6 @@ def scan(
 
     With ``chroms``, only those contigs are scanned and reported in
     ``ScanResult.contigs``; ``regions`` should then lie on them too.
-
-    With ``block_size`` (base pairs), the result also keeps one ``Counters``
-    per genomic block, for the paired comparison bootstrap.
     """
     contigs = {
         name: length
@@ -123,7 +96,7 @@ def scan(
     }
     if regions is not None:
         if reader.has_index(path):
-            jobs = [(path, r, pedigree, config, controls, block_size) for r in regions]
+            jobs = [(path, r, pedigree, config, controls) for r in regions]
             if config.threads > 1 and len(jobs) > 1:
                 with Pool(min(config.threads, len(jobs))) as pool:
                     parts = pool.map(_scan_region, jobs)
@@ -131,34 +104,31 @@ def scan(
                 parts = [_scan_region(job) for job in jobs]
         else:
             parts = [_scan_selected(path, pedigree, config, controls,
-                                    _selected(regions, config.window), block_size)]
-        counters, blocks = _combine(parts, pedigree, config)
-        return ScanResult(counters=counters, contigs=contigs, blocks=blocks)
+                                    _selected(regions, config.window))]
+        return ScanResult(counters=_combine(parts), contigs=contigs)
 
     if chroms is not None:
         if reader.has_index(path):
             # Contigs without records still yield one (empty) part to merge.
             with_records = reader.contigs_with_records(path, chroms) or chroms[:1]
-            jobs = [(path, name, pedigree, config, controls, block_size) for name in with_records]
+            jobs = [(path, name, pedigree, config, controls) for name in with_records]
             if config.threads > 1 and len(jobs) > 1:
                 with Pool(min(config.threads, len(jobs))) as pool:
                     parts = pool.map(_scan_region, jobs)
             else:
                 parts = [_scan_region(job) for job in jobs]
         else:
-            parts = [_scan_contigs(path, pedigree, config, controls, set(chroms), block_size)]
-        counters, blocks = _combine(parts, pedigree, config)
-        return ScanResult(counters=counters, contigs=contigs, blocks=blocks)
+            parts = [_scan_contigs(path, pedigree, config, controls, set(chroms))]
+        return ScanResult(counters=_combine(parts), contigs=contigs)
 
     # One job per contig with records: a GRCh38 header's empty alt and decoy
     # contigs would otherwise each cost a job (a file open and index load).
     parallel = config.threads > 1 and reader.has_index(path) and contigs
     with_records = reader.contigs_with_records(path, list(contigs)) if parallel else []
     if len(with_records) > 1:
-        jobs = [(path, name, pedigree, config, controls, block_size) for name in with_records]
+        jobs = [(path, name, pedigree, config, controls) for name in with_records]
         with Pool(min(config.threads, len(jobs))) as pool:
             parts = pool.map(_scan_region, jobs)
     else:
-        parts = [_scan_region((path, None, pedigree, config, controls, block_size))]
-    counters, blocks = _combine(parts, pedigree, config)
-    return ScanResult(counters=counters, contigs=contigs, blocks=blocks)
+        parts = [_scan_region((path, None, pedigree, config, controls))]
+    return ScanResult(counters=_combine(parts), contigs=contigs)

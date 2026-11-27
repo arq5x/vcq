@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 
 from vcq.config import SIMULATED, RunConfig
 from vcq.expectations.known import KnownVariants
-from vcq.scan.counters import Accumulator, BlockAccumulator, Counters
+from vcq.scan.counters import Accumulator, Counters
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
@@ -208,54 +208,6 @@ def test_merged_counts_are_consistent(stream):
         assert (getattr(merged, inf_u) <= getattr(merged, inf)).all()
         assert (getattr(merged, tx_u) <= getattr(merged, tx)).all()
         assert (getattr(merged, tx_u) <= getattr(merged, inf_u)).all()
-
-
-# ---------------------------------------------------------------------------
-# Per-block counters, for the comparison bootstrap. Blocks partition the
-# sites, so their sum must be the single-pass counters, and a block weight of
-# k must equal adding that block k times.
-# ---------------------------------------------------------------------------
-
-def blocks_of(stream, block_size: int) -> dict:
-    acc = BlockAccumulator(PED, CONFIG, None, block_size)
-    for site in stream:
-        acc.add(site)
-    return acc.counters
-
-
-@settings(max_examples=60, deadline=None)
-@given(st.lists(st.one_of(sites(), st.none()), min_size=1, max_size=40), st.sampled_from([700, 1000, 2500]))
-def test_blocks_sum_to_single_pass(stream, block_size):
-    blocks = blocks_of(stream, block_size)
-    total = Counters.weighted_sum(list(blocks.values()), [1] * len(blocks))
-    assert_equal(total, counters_of(stream))
-
-
-@settings(max_examples=40, deadline=None)
-@given(st.lists(sites(), min_size=1, max_size=30), st.lists(st.integers(0, 3), min_size=8, max_size=8))
-def test_weighted_sum_equals_repeated_merge(stream, weights):
-    blocks = blocks_of(stream, 1000)
-    keys = sorted(blocks)
-    w = [weights[i % len(weights)] for i in range(len(keys))]
-    expected = Accumulator(PED, CONFIG).counters
-    for key, k in zip(keys, w):
-        for _ in range(k):
-            expected.merge(blocks_of([s for s in stream if (s.chrom, (s.pos - 1) // 1000) == key], 1000)[key])
-    assert_equal(Counters.weighted_sum([blocks[k] for k in keys], w), expected)
-
-
-@settings(max_examples=40, deadline=None)
-@given(st.lists(sites(), min_size=1, max_size=30), st.permutations(range(N)))
-def test_take_reindexes_samples_only(stream, order):
-    c = counters_of(stream)
-    order = np.array(order)
-    same = c.take(np.arange(N), np.arange(c.n_trios))
-    assert_equal(same, c)
-    moved = c.take(order, np.array([2, 0, 0]))
-    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB:
-        assert np.array_equal(getattr(moved, name), getattr(c, name)[order]), name
-    assert np.array_equal(moved.rare_inf, c.rare_inf[[2, 0, 0]])
-    assert moved.class_ti == c.class_ti and moved.n_sites == c.n_sites
 
 
 @settings(max_examples=60, deadline=None)

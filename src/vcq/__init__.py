@@ -10,7 +10,7 @@ between releases without notice.
 
 __version__ = "0.0.1"
 
-from vcq.api import compare, run  # noqa: E402
+from vcq.api import run  # noqa: E402
 from vcq.estimators.base import (  # noqa: E402
     Context,
     Dependence,
@@ -20,11 +20,11 @@ from vcq.estimators.base import (  # noqa: E402
     Skipped,
     register,
 )
-from vcq.results import Comparison, RunResult  # noqa: E402
+from vcq.results import RunResult  # noqa: E402
 from vcq.scoring import Score  # noqa: E402
 
 __all__ = [
-    "run", "compare", "RunResult", "Comparison", "Score",
+    "run", "RunResult", "Score",
     "Estimator", "Estimate", "Skipped", "Context", "Quantity", "Dependence", "register",
     "__version__",
 ]

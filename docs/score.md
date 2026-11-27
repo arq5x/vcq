@@ -29,7 +29,7 @@ When estimators disagree, `tau` grows, the weights even out, and the pooled
 interval widens. Disagreement becomes uncertainty.
 
 Estimates with `pooled: false` are reported as checks and left out of
-pooling, the score, the grade and comparisons; they still enter the
+pooling, the score and the grade; they still enter the
 agreement statistics. Only `spectrum` is (docs/decisions/0013).
 
 Precision is `1 - pooled FP per Mb / calls per sample per Mb`. The score
@@ -81,27 +81,9 @@ necessarily the wrong one.
 
 ## Comparing two callsets
 
-`vcq compare` reports, for every pair of callsets, the score difference
-with a 95% interval, and says how the interval was made:
-
-- `paired_bootstrap`, when both callsets hold the same samples. Samples and
-  genomic blocks (about 100 per genome) are resampled jointly, the same draw
-  is applied to both callsets, every estimator is rerun on the resampled
-  counters, and the replicate differences give a percentile interval.
-  Precision and sensitivity differences get intervals too. Replicates pool
-  with the full run's weights. Default 200 replicates, seeded by `--seed`
-  (`--replicates` changes the count). The interval is deliberately
-  conservative; see docs/decisions/0010-paired-bootstrap.md. With merged
-  input, replicates use the hom-ref reading, the one the score's value
-  reports.
-- `unpaired`, otherwise (different samples, or results not produced by
-  `vcq.compare`): the two score intervals are combined as if independent,
-  and `reason` says why pairing was not possible.
-
-The differences are written to `comparison.json` (its own
-`schema_version`, currently 1) and printed after the per-callset summaries.
-Comparison intervals do not change any single callset's score, so they do
-not change `SCORE_VERSION`.
+`vcq compare` and its paired bootstrap were removed
+(docs/decisions/0020-remove-compare.md). Run each callset with `vcq run`
+and the same arguments, and read the reports side by side.
 
 ## Not yet implemented
 
@@ -109,8 +91,6 @@ not change `SCORE_VERSION`.
 - Population goodness-of-fit statistics and the design's fit index, which
   standardizes them against reference callsets.
 - Using estimator agreement in the evidence grade (see decision 0008).
-- Rarefying both callsets to a common sample size before an unpaired
-  comparison, and independent bootstraps in place of the unpaired formula.
 
 ## Changing the score
 

@@ -7,12 +7,12 @@ tested, and documented in this repository.
 
 | Phase | What exists |
 | --- | --- |
-| 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`, `vcq.compare`), result dataclasses, JSON schema v1, CI workflow |
+| 0. Skeleton | `src` layout, `pyproject.toml`, public API (`vcq.run`; `vcq.compare` was removed, decision 0020), result dataclasses, JSON schema v1, CI workflow |
 | 1. Scan and counters | Single reader, additive counters, per-contig parallel scan, pedigree parsing, sex inference |
 | 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by the relatedness check or listed in the pedigree) |
 | 3. Minimal report | Self-contained HTML with eleven tabs (including Ancestry, Relatedness, Spectrum, Sharing), linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
-| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds, paired bootstrap comparison (samples and genomic blocks) with unpaired fallback |
+| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds |
 | Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
@@ -62,12 +62,12 @@ tested, and documented in this repository.
    tau^2, leave-one-out influence, agreement index;
    docs/decisions/0008-estimator-agreement.md), not yet feeding the grade;
    merged-input detection and bounds
-   (docs/decisions/0009-merged-input-bounds.md); the paired bootstrap for
-   comparisons (docs/decisions/0010-paired-bootstrap.md). Still to do:
+   (docs/decisions/0009-merged-input-bounds.md). The paired bootstrap for
+   comparisons was built and then removed with `vcq compare`
+   (docs/decisions/0020-remove-compare.md). Still to do:
    population goodness-of-fit statistics and the fit index (needs reference
    callsets), per-stratum pooling, a block bootstrap interval on a single
-   callset's score, per-sample/per-stratum differences and ranking reversals
-   in comparisons; check the merged detection thresholds on real joint and
+   callset's score; check the merged detection thresholds on real joint and
    merged callsets, simulate partially merged input (DeepVariant `RefCall`
    `0/0`s), and show the score range and `missing_as` readings in the report.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
@@ -118,10 +118,6 @@ tested, and documented in this repository.
 - Merged-input bounds cover only `transmission`; with a plain `./.` merge its
   "unknown" reading has no data, so the score range is one-sided there. The
   report does not yet draw the range.
-- Paired comparison intervals resample samples and blocks together, which
-  is conservative, and they do not model estimator bias that differs
-  between callsets (precision differences are biased slightly low in
-  simulation). Unpaired comparisons still use the independent formula.
 - Throughput is a few million genotypes per second per core; a
   1,000-sample whole genome would take CPU-hours until the hot loop is
   optimized.

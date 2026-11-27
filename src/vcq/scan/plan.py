@@ -105,38 +105,3 @@ def scanned_mb(regions: list[Region], genome: GenomeConfig) -> tuple[float, floa
             autosome += span
     return autosome / 1e6, x / 1e6
 
-
-def block_mb(
-    regions: list[Region], genome: GenomeConfig, block_size: int
-) -> dict[tuple[str, int], tuple[float, float]]:
-    """Scanned autosomal and non-PAR X megabases per bootstrap block.
-
-    Each region is cut at block boundaries (block ``b`` of a contig spans
-    ``b * block_size + 1`` to ``(b + 1) * block_size``), and each piece is
-    measured as :func:`scanned_mb` measures it, so the values sum to
-    ``scanned_mb(regions, genome)``.
-
-    Parameters
-    ----------
-    regions
-        1-based inclusive ``(contig, start, end)`` spans that were scanned.
-    genome
-        Build, for the X chromosome, its PAR spans, and excluded contigs.
-    block_size
-        Block length in base pairs.
-
-    Returns
-    -------
-    dict
-        Block key ``(contig, block index)`` to ``(autosome_mb, x_mb)``.
-    """
-    out: dict[tuple[str, int], tuple[float, float]] = {}
-    for contig, start, end in regions:
-        if not genome.analyzed(contig):
-            continue
-        for b in range((start - 1) // block_size, (end - 1) // block_size + 1):
-            lo, hi = max(start, b * block_size + 1), min(end, (b + 1) * block_size)
-            auto, x = scanned_mb([(contig, lo, hi)], genome)
-            prev = out.get((contig, b), (0.0, 0.0))
-            out[(contig, b)] = (prev[0] + auto, prev[1] + x)
-    return out

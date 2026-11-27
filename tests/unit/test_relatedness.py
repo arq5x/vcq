@@ -440,7 +440,6 @@ def test_cli_no_peddy_flag_parses():
     parser = build_parser()
     assert parser.parse_args(["run", "x.vcf.gz", "--out", "o"]).peddy is True
     assert parser.parse_args(["run", "x.vcf.gz", "--out", "o", "--no-peddy"]).peddy is False
-    assert parser.parse_args(["compare", "a.vcf", "b.vcf", "--out", "o", "--no-peddy"]).peddy is False
 
 
 def test_run_with_checks_disabled_records_skip_and_never_reads_the_sites(tiny, tiny_kwargs, monkeypatch):

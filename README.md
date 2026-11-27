@@ -37,18 +37,18 @@ No data needed. Simulate a cohort called three ways, with known error rates:
 
     vcq simulate --out example/
 
-Build expectations from the simulated reference panel, then compare the
-three callsets:
+Build expectations from the simulated reference panel, then assess each
+callset with the same arguments:
 
     vcq bundle build --panel example/panel.vcf.gz --build sim --out example/bundle.json
 
-    vcq compare example/strict.vcf.gz example/balanced.vcf.gz example/unfiltered.vcf.gz \
-        --labels strict,balanced,unfiltered \
-        --truths example/strict.truth.json,example/balanced.truth.json,example/unfiltered.truth.json \
-        --build sim --ped example/cohort.ped --controls example/controls.tsv \
-        --bundle example/bundle.json --window 250000 --out report/
+    for mode in strict balanced unfiltered; do
+        vcq run example/$mode.vcf.gz --label $mode --truth example/$mode.truth.json \
+            --build sim --ped example/cohort.ped --controls example/controls.tsv \
+            --bundle example/bundle.json --window 250000 --out report/$mode/
+    done
 
-Open `report/vcq.html`. Because the data is simulated, the report overlays
+Open `report/balanced/vcq.html` (and the other two). Because the data is simulated, the report overlays
 the true values so you can see how close each estimate is.
 
 On your own data:

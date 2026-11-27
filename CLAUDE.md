@@ -81,10 +81,11 @@ ruff check src tests && ruff format --check src tests
 - Both joint-genotyped and merged single-sample VCFs must be supported;
   merged input is detected and gets bounded estimates (decision 0009;
   thresholds untested on real data).
-- An overall score, goodness-of-fit statistics, and dataset comparison are
-  required. The score, estimator-agreement statistics (decision 0008, not
-  yet in the grade), and the paired bootstrap comparison (decision 0010)
+- An overall score and goodness-of-fit statistics are required. The score
+  and estimator-agreement statistics (decision 0008, not yet in the grade)
   exist; the population fit index, which needs reference callsets, does not.
+  `vcq compare` was removed (decision 0020, superseding 0010): callsets are
+  assessed one at a time with `vcq run`.
 - Positive controls measure recall directly (implemented).
 - Per-chromosome variant distribution view (implemented).
 

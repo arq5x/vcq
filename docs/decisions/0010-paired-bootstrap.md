@@ -1,6 +1,6 @@
 # 0010: Paired bootstrap for comparisons
 
-Date: 2026-11-23. Status: accepted.
+Date: 2026-11-23. Status: superseded by 0020 (the command was removed).
 
 ## Decision
 
