@@ -2,7 +2,8 @@
 
 Date: 2026-11-27. Status: accepted and implemented (`vcq.singletons`,
 schema 7, score version 0.5); the thresholds are still unchecked on real
-data. Builds on 0013.
+data. Builds on 0013. The estimator handling is amended by 0019: flagged
+estimates are reported but not pooled, not skipped.
 
 ## Context
 

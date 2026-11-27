@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
+from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.scan.counters import COMMON, SINGLETON
-from vcq.singletons import SKIP_REASON
 
 ERROR_TI_FRACTION = 1 / 3
 
@@ -24,8 +23,6 @@ class TiTvMixture:
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
         c = ctx.counters
-        if ctx.singletons.flagged:
-            return Skipped(self.name, SKIP_REASON)
         n_single = c.class_ti[SINGLETON] + c.class_tv[SINGLETON]
         n_common = c.class_ti[COMMON] + c.class_tv[COMMON]
         if n_single < 200 or n_common < 200:
@@ -39,7 +36,7 @@ class TiTvMixture:
         se = np.sqrt(p_single * (1 - p_single) / n_single + p_common * (1 - p_common) / n_common) / gap
         scale = ctx.singletons_per_mb
         clip = lambda x: float(min(1.0, max(0.0, x)))  # noqa: E731
-        return [
+        return caveat_if_no_singletons(ctx, [
             Estimate(
                 estimator=self.name,
                 quantity=Quantity.FP_PER_MB,
@@ -58,4 +55,4 @@ class TiTvMixture:
                     "titv_common": float(p_common / (1 - p_common)),
                 },
             )
-        ]
+        ])

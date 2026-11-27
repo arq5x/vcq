@@ -16,9 +16,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import hypergeom
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
+from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.expectations.empirical import observed_sites
-from vcq.singletons import SKIP_REASON
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
 N_BLOCKS = 20
@@ -61,8 +60,6 @@ class Rarefaction:
         exp = ctx.expectations
         if exp is None:
             return Skipped(self.name, "no expectations bundle was supplied")
-        if ctx.singletons.flagged:
-            return Skipped(self.name, SKIP_REASON)
         # The carrier histogram counts the spectrum set: founders with close
         # relatives pruned (docs/decisions/0012).
         people = ctx.n_spectrum
@@ -119,10 +116,10 @@ class Rarefaction:
             ]
         note = ("Depends on the reference panel matching this cohort's ancestry. "
                 "Errors that recur at the same site across samples are not counted.")
-        return [
+        return caveat_if_no_singletons(ctx, [
             Estimate(self.name, Quantity.FP_PER_MB, e, max(0.0, e - 1.96 * se_e), e + 1.96 * se_e,
                      int(hist[1:].sum()), self.demography, note, details),
             Estimate(self.name, Quantity.SENSITIVITY, 1 - miss,
                      max(0.0, 1 - miss - 1.96 * se_m), min(1.0, 1 - miss + 1.96 * se_m),
                      int(hist[1:].sum()), self.demography, note),
-        ]
+        ])

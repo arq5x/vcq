@@ -240,3 +240,24 @@ def test_report_leads_with_missing_singletons(result, tmp_path):
     flagged = subprocess.run(smoke, capture_output=True, text=True, env=env)
     assert flagged.returncode == 0, flagged.stderr
     assert "Red flag" in flagged.stdout and "Too few singletons: test." in flagged.stdout
+
+
+def test_summary_marks_estimates_that_are_not_pooled(result):
+    """spectrum is a check, not pooled (decision 0013); the terminal says so."""
+    spectrum = [line for line in result.summary().splitlines() if line.strip().startswith("spectrum")]
+    assert spectrum and all("[not pooled]" in line for line in spectrum)
+    rarefaction = [line for line in result.summary().splitlines() if line.strip().startswith("rarefaction")]
+    assert rarefaction and not any("[not pooled]" in line for line in rarefaction)
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_every_plot_and_table_can_be_exported(result, tmp_path):
+    """CSV and SVG buttons on every plot, a CSV export on every table (tests/report_export.js)."""
+    import subprocess
+
+    result.write(str(tmp_path))
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    done = subprocess.run(["node", os.path.join(root, "report_export.js"), template, str(tmp_path / "report.json")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

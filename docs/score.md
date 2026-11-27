@@ -123,4 +123,4 @@ Any change to pooling, weights, floors, or grade rules must bump
 | 0.2 | Sampled runs (`--mode quick`) are graded one letter lower |
 | 0.3 | Merged input: bounded estimates pooled per reading, score interval spans both, grade one letter lower |
 | 0.4 | `spectrum` is reported but not pooled (`Estimate.pooled`, decision 0013) |
-| 0.5 | A callset that lacks singletons (`meta.singletons.flagged`) skips `rarefaction`, `spectrum` and `titv`, so the score pools the rest (decision 0018) |
+| 0.5 | A callset that lacks singletons (`meta.singletons.flagged`) reports `rarefaction`, `spectrum` and `titv` but does not pool them (decisions 0018, 0019) |

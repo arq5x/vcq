@@ -50,7 +50,8 @@ misfit in every label to the call set.
 
 - No bundle, or fewer than ten unrelated people the bundle covers: skipped.
 - A callset that has lost its singletons (the missing-singletons flag,
-  `meta.singletons`, decision 0018): skipped.
+  `meta.singletons`, decision 0018): still runs, but is reported with a
+  caveat and not pooled (decision 0019).
 - A panel from another population, or a gnomAD group that does not describe
   the cohort (fine-scale structure within `nfe`, for example), shifts the
   expected shape and biases both parameters. Its demography dependence is

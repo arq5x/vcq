@@ -42,6 +42,9 @@
   select { font:inherit; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
   .controls { display:flex; gap:14px; align-items:center; margin:8px 0; color:var(--muted); font-size:13px; flex-wrap:wrap; }
   section { display:none; } section.on { display:block; }
+  .export { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:6px 0 4px; font-size:12.5px; color:var(--muted); }
+  .export button, header .dl { font:inherit; font-size:12.5px; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer; color:var(--ink); }
+  .export button:hover, header .dl:hover { border-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -53,6 +56,7 @@
   </svg>
   <div><div style="font-weight:600">Variant call quality report</div><div class="meta" id="meta"></div></div>
   <div class="pick" id="pick"></div>
+  <button class="dl" id="dl_json" title="Everything in this report, as report.json">Download report JSON</button>
 </header>
 <main>
   <nav id="nav"></nav>
@@ -168,7 +172,10 @@
 const DATA = /*__DATA__*/null;
 const INK = '#0b0b0b', ACCENT = '#2a78d6', WARN = '#eb6834', GOOD = '#0f8a4f', GREY = '#b4b2a9';
 const PALETTE = [ACCENT, WARN, '#1baf7a', '#eda100', '#6250d6'];
-const CFG = {displaylogo: false, responsive: true, displayModeBar: 'hover', modeBarButtonsToRemove: ['lasso2d', 'select2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']};
+// No modebar button may send data off the machine: Plotly's Chart Studio
+// buttons ("Share chart", "Edit in Chart Studio") are off.
+const CFG = {displaylogo: false, responsive: true, displayModeBar: 'hover', showSendToCloud: false, showEditInChartStudio: false,
+  modeBarButtonsToRemove: ['lasso2d', 'select2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d', 'sendDataToCloud']};
 let cur = 0, selected = null, tab = 'overview';
 const $ = id => document.getElementById(id);
 const fmt = (x, d = 2) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
@@ -178,12 +185,84 @@ const base = (title, extra = {}) => Object.assign({title: {text: title, font: {s
   font: {family: 'inherit', size: 12, color: INK}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
   xaxis: {gridcolor: '#eeede8', zeroline: false}, yaxis: {gridcolor: '#eeede8', zeroline: false}, showlegend: true,
   legend: {orientation: 'h', y: -0.32}}, extra);
-const draw = (id, traces, layout) => Plotly.react(id, traces, layout, CFG);
+// Exports: every plot and table can leave the report for external analysis.
+// Plots export the data they draw (CSV, one row per point) or an image
+// (PNG, SVG); tables export every field of their rows, not only the columns
+// shown. Nothing here computes a statistic.
+const EXPORTS = {};  // table id -> {rows, cols}
+const fileStem = () => String(R().label || 'vcq').replace(/[^\w.-]+/g, '_');
+function csvCell(v) {
+  if (v == null || (typeof v === 'number' && Number.isNaN(v))) return '';
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function rowsCSV(rows, first) {
+  if (!rows.length) return '';
+  const cols = [...(first || [])];
+  rows.forEach(r => Object.keys(r).forEach(k => { if (!cols.includes(k)) cols.push(k); }));
+  return [cols, ...rows.map(r => cols.map(c => r[c]))].map(line => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+function tracesCSV(traces) {
+  const rows = [];
+  traces.forEach((t, i) => {
+    const name = t.name || `trace ${i + 1}`, type = t.type || 'scatter', arr = k => (Array.isArray(t[k]) ? t[k] : null);
+    if (arr('z') && Array.isArray(t.z[0])) {  // heatmap: one row per cell
+      t.z.forEach((row, yi) => row.forEach((z, xi) => rows.push({trace: name, type, x: arr('x') ? t.x[xi] : xi, y: arr('y') ? t.y[yi] : yi, z})));
+      return;
+    }
+    const n = Math.max(0, ...['x', 'y', 'z', 'text', 'customdata'].map(k => (arr(k) || []).length));
+    for (let j = 0; j < n; j++) {
+      const r = {trace: name, type};
+      ['x', 'y', 'z'].forEach(k => { if (arr(k)) r[k] = t[k][j]; });
+      ['x', 'y'].forEach(ax => {
+        const e = t[`error_${ax}`];
+        if (e && Array.isArray(e.array) && arr(ax)) {
+          const up = e.array[j], down = Array.isArray(e.arrayminus) ? e.arrayminus[j] : up;
+          r[`${ax}_low`] = t[ax][j] - down; r[`${ax}_high`] = t[ax][j] + up;
+        }
+      });
+      if (arr('text')) r.text = t.text[j];
+      if (arr('customdata')) r.customdata = t.customdata[j];
+      rows.push(r);
+    }
+  });
+  return rowsCSV(rows);
+}
+function download(name, text, type = 'text/csv') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const ICONS = Plotly.Icons || {};
+const plotConfig = id => Object.assign({}, CFG, {
+  displayModeBar: true,
+  toImageButtonOptions: {format: 'png', filename: `${fileStem()}_${id}`, scale: 2},
+  modeBarButtonsToAdd: [
+    {name: 'Download data as CSV', icon: ICONS.disk, click: gd => download(`${fileStem()}_${id}.csv`, tracesCSV(gd.data))},
+    {name: 'Download plot as SVG', icon: ICONS['camera-retro'] || ICONS.camera,
+     click: gd => Plotly.downloadImage(gd, {format: 'svg', filename: `${fileStem()}_${id}`, width: gd.offsetWidth, height: gd.offsetHeight})},
+  ],
+});
+const draw = (id, traces, layout) => Plotly.react(id, traces, layout, plotConfig(id));
+// The CSV bar above a table: inserted once before the table's scroll box.
+function exportBar(id, el, n) {
+  const host = el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el;
+  if (!host.parentNode || !document.createElement) return;  // no DOM (tests)
+  let bar = host.previousElementSibling;
+  if (!bar || !bar.classList.contains('export')) { bar = document.createElement('div'); bar.className = 'export'; host.parentNode.insertBefore(bar, host); }
+  bar.style.display = n ? '' : 'none';
+  bar.innerHTML = `<span>${n.toLocaleString()} row${n === 1 ? '' : 's'}</span><button>Download CSV</button>`;
+  bar.querySelector('button').onclick = () => download(`${fileStem()}_${id}.csv`, rowsCSV(EXPORTS[id].rows, EXPORTS[id].cols));
+}
 const empty = (id, msg) => { Plotly.purge(id); $(id).innerHTML = `<p class="lead" style="padding:20px">${msg}</p>`; };
 
 function table(id, rows, cols, onRow) {
-  const el = $(id); if (!rows.length) { el.innerHTML = ''; return; }
+  const el = $(id);
+  if (!rows.length) { delete EXPORTS[id]; exportBar(id, el, 0); el.innerHTML = ''; return; }
   cols = cols || Object.keys(rows[0]);
+  EXPORTS[id] = {rows, cols};
+  exportBar(id, el, rows.length);
   let sortKey = null, asc = true;
   const render = () => {
     const data = sortKey ? [...rows].sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * (asc ? 1 : -1)) : rows;
@@ -218,7 +297,7 @@ function overview() {
   const r = R(), s = r.score, m = r.meta, t = r.truth;
   // A callset without singletons is a property of the data the reader must see before any number (decision 0018).
   const sg = m.singletons;
-  $('redflags').innerHTML = sg && sg.flagged ? `<div class="verdict redflag"><b>Red flag: this callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) were skipped; read the score with this in mind.</div>` : '';
+  $('redflags').innerHTML = sg && sg.flagged ? `<div class="verdict redflag"><b>Red flag: this callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown, but they are not pooled into the score; their fits describe a spectrum whose first class is missing.</div>` : '';
   const truthLine = (k, d = 3, mult = 1) => t ? `<div class="s truth">simulated truth ${fmt(t[k] * mult, d)}</div>` : '';
   $('cards').innerHTML = s ? `
     <div class="card hero"><div class="k">Overall score <span class="grade">grade ${s.grade}</span></div><div class="v">${fmt(s.value, 1)}</div><div class="s">${fmt(s.low, 1)} to ${fmt(s.high, 1)}</div>${truthLine('score', 1)}</div>
@@ -527,6 +606,7 @@ function init() {
   if (idx >= 0) { cur = idx; document.querySelectorAll('#pick button').forEach(b => b.classList.toggle('on', +b.dataset.i === cur)); }
   show(names.includes(wantTab) ? wantTab : (DATA.length > 1 ? 'compare' : 'overview'));
 }
+$('dl_json').onclick = () => download(`${fileStem()}_report.json`, JSON.stringify(R(), null, 1), 'application/json');
 init();
 </script>
 </body>

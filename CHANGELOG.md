@@ -2,14 +2,22 @@
 
 ## Unreleased
 
+- **Report exports.** Every plot has buttons to download its data as CSV
+  (one row per point: trace, x, y, error-bar bounds, hover text; heatmaps
+  one row per cell) and the image as PNG or SVG; the plot toolbar is now
+  always visible. Every table has a "Download CSV" bar with all fields of
+  its rows, not only the columns shown. The header has "Download report
+  JSON". Plotly's Chart Studio buttons ("Share chart"), which sent the
+  data to an outside site, are removed.
 - **Missing-singletons flag** (decision 0018). Every run checks the carrier
   spectrum of the spectrum set. It flags the callset when singleton sites
   are fewer than two-carrier sites (at least 50 people) or, with a bundle,
   below a quarter of the expected singletons per Mb. The flag is a red
   line under the score, a banner at the top of the report, and
   `meta.singletons` in the JSON (schema 7). When the flag is raised,
-  `spectrum`, `rarefaction` and `titv` are skipped instead of fitting a
-  spectrum whose first class was removed upstream (score version 0.5).
+  `spectrum`, `rarefaction` and `titv` still run but are reported with a
+  caveat and not pooled (score version 0.5, decision 0019). The terminal
+  marks every unpooled estimate `[not pooled]`.
   A GLnexus `DeepVariantWES` cohort whose allele qualities never reached
   `min_AQ1` (35) had 0.15 singletons per doubleton and scored 84.4 on a
   sensitivity pinned at 0.500. The thresholds are guesses from that one

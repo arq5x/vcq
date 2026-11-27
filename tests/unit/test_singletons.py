@@ -14,7 +14,7 @@ from vcq.expectations.gnomad import build_provider
 from vcq.scan.counters import COMMON, SINGLETON, Counters
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
-from vcq.singletons import check_singletons
+from vcq.singletons import CAVEAT, check_singletons
 
 MB = 20.0
 
@@ -92,7 +92,8 @@ def context(provider, drop_singletons: bool) -> Context:
             hist[1] = 0
         c.carrier_hist[("chr1", w, "all")] = hist
     c.single[:] = 0 if drop_singletons else 50
-    c.class_ti[SINGLETON], c.class_tv[SINGLETON] = (0, 0) if drop_singletons else (600, 300)
+    # titv's founder-singleton class keeps enough SNVs to run either way.
+    c.class_ti[SINGLETON], c.class_tv[SINGLETON] = 600, 300
     c.class_ti[COMMON], c.class_tv[COMMON] = 2000, 1000
     ped = Pedigree.unrelated([f"S{i}" for i in range(N)])
     return Context(c, ped, RunConfig(genome=BUILDS["sim"]), MB, 0.0, provider)
@@ -106,11 +107,21 @@ def test_context_compares_with_the_bundle(provider):
 
 
 @pytest.mark.parametrize("estimator", [Rarefaction(), SpectrumFit(), TiTvMixture()])
-def test_singleton_estimators_skip_when_flagged(provider, estimator):
+def test_singleton_estimators_run_but_are_not_pooled_when_flagged(provider, estimator):
+    """Decision 0019: every check runs; fits on a callset without singletons stay out of the score."""
     out = estimator.estimate(context(provider, drop_singletons=True))
-    assert isinstance(out, Skipped) and "singletons" in out.reason
+    assert not isinstance(out, Skipped) and out
+    for e in out:
+        assert e.pooled is False
+        assert e.note.startswith(CAVEAT)
+        assert e.details["singletons_flagged"] is True
 
 
 @pytest.mark.parametrize("estimator", [Rarefaction(), SpectrumFit(), TiTvMixture()])
-def test_singleton_estimators_run_when_not_flagged(provider, estimator):
-    assert not isinstance(estimator.estimate(context(provider, drop_singletons=False)), Skipped)
+def test_singleton_estimators_carry_no_caveat_when_not_flagged(provider, estimator):
+    out = estimator.estimate(context(provider, drop_singletons=False))
+    assert not isinstance(out, Skipped)
+    for e in out:
+        assert not e.note.startswith(CAVEAT) and "singletons_flagged" not in e.details
+    if estimator.name != "spectrum":  # spectrum is never pooled (decision 0013)
+        assert all(e.pooled for e in out)

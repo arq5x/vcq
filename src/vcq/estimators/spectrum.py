@@ -18,10 +18,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
+from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
-from vcq.singletons import SKIP_REASON
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
@@ -84,8 +83,6 @@ class SpectrumFit:
             return Skipped(self.name, "no expectations bundle was supplied")
         if ctx.autosome_mb <= 0:
             return Skipped(self.name, "no autosomal length to scale the spectrum")
-        if ctx.singletons.flagged:
-            return Skipped(self.name, SKIP_REASON)
         people = ctx.n_spectrum
         n = min(people, exp.max_n)
         if n < MIN_PEOPLE:
@@ -137,7 +134,7 @@ class SpectrumFit:
             "reads concentrated dropout as a small one."
         )
         sites = int(observed[1:].sum())
-        return [
+        return caveat_if_no_singletons(ctx, [
             Estimate(
                 self.name,
                 Quantity.FP_PER_MB,
@@ -161,7 +158,7 @@ class SpectrumFit:
                 note,
                 pooled=False,
             ),
-        ]
+        ])
 
     def _by_label(self, ctx: Context, mb: float) -> list[dict]:
         """Shape, scale and error fit per ancestry label, against that label's gnomAD group alone.

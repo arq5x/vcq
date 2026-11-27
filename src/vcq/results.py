@@ -185,6 +185,7 @@ class RunResult:
                          f"p {agree['p']:.3g}{flagged})")
         for e in self.estimates:
             reading = f"  [unknown as {e.missing_as}]" if e.missing_as else ""
+            reading += "  [not pooled]" if not e.pooled else ""
             lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  "
                          f"({e.low:.3f} to {e.high:.3f}){reading}")
         for s in self.skipped:

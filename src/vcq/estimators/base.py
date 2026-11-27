@@ -14,7 +14,7 @@ See docs/how-to-add-an-estimator.md.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from functools import cached_property
 from typing import Protocol
@@ -26,7 +26,7 @@ from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ALL, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
-from vcq.singletons import SingletonCheck, check_singletons
+from vcq.singletons import CAVEAT, SingletonCheck, check_singletons
 
 #: Readings of an unknown genotype in merged input (``Estimate.missing_as``).
 MISSING_AS_REF, MISSING_AS_UNKNOWN = "ref", "unknown"
@@ -187,7 +187,8 @@ class Context:
     def singletons(self) -> SingletonCheck:
         """Whether the spectrum set keeps its singleton class (docs/decisions/0018).
 
-        Estimators built on singletons skip when ``singletons.flagged``.
+        Estimators built on singletons still run when ``singletons.flagged``, but
+        pass their estimates through :func:`caveat_if_no_singletons`.
         """
         hist = self.counters.total_carrier_hist(self.spectrum_stratum)
         n = len(hist) - 1
@@ -243,6 +244,21 @@ def all_estimators() -> list[Estimator]:
             except Exception:  # a broken plugin must not break the run
                 continue
     return [cls() for cls in _REGISTRY.values()]
+
+
+def caveat_if_no_singletons(ctx: Context, estimates: list[Estimate]) -> list[Estimate]:
+    """Report, but do not pool, estimates fitted to a callset that lacks singletons.
+
+    An estimator built on the singleton class still runs on a flagged callset
+    (docs/decisions/0019): its fit is shown with :data:`CAVEAT` and
+    ``details["singletons_flagged"]``, and kept out of the score.
+    """
+    if not ctx.singletons.flagged:
+        return estimates
+    return [
+        replace(e, pooled=False, note=CAVEAT + e.note, details={**e.details, "singletons_flagged": True})
+        for e in estimates
+    ]
 
 
 def mean_interval(values: np.ndarray) -> tuple[float, float, float]:
