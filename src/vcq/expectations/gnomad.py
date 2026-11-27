@@ -386,7 +386,10 @@ def build_provider(
         site is recorded, including those skipped for ``min_people``), as
         :func:`vcq.scan.reader.gnomad_sites` yields them. A site marked
         ``"filtered": True`` (a non-PASS variant) is only recorded in
-        ``known`` and counted in ``meta["n_filtered"]``.
+        ``known`` and counted in ``meta["n_filtered"]``. So is a site on X
+        outside the PAR (``meta["n_hemizygous_x"]``): the scan keeps those
+        out of the carrier spectrum, and gnomAD's ``AN`` counts an XY person
+        once there, so ``AN / 2`` is not the number of people.
     weights
         Group name to fraction of samples; normalized to sum to one. Every
         group named is kept in the bundle, including those with weight zero,
@@ -416,7 +419,8 @@ def build_provider(
     pp = np.zeros((k, k))
     people_sum = np.zeros(k)
     private = np.zeros(k)
-    n_used = n_skipped = n_filtered = 0
+    n_used = n_skipped = n_filtered = n_hemizygous_x = 0
+    genome = territory.genome
     saw_total = False
     collector = KeyCollector()
 
@@ -425,6 +429,9 @@ def build_provider(
             collector.add(*site[VARIANT])
         if site.get(FILTERED):
             n_filtered += 1
+            continue
+        if VARIANT in site and genome.is_hemizygous_x(*site[VARIANT][:2]):
+            n_hemizygous_x += 1
             continue
         counts = np.array([site[g] for g in groups], dtype=float)  # (groups, 3)
         ac, people, hom = counts[:, 0], counts[:, 1] / 2.0, counts[:, 2]
@@ -478,6 +485,7 @@ def build_provider(
         "n_sites": n_used,
         "n_skipped": n_skipped,
         "n_filtered": n_filtered,
+        "n_hemizygous_x": n_hemizygous_x,
         "n_cells": len(cells),
     }
     known = collector.finish() if len(collector) else None

@@ -312,3 +312,25 @@ def test_filtered_variants_are_known_but_not_in_the_spectrum(tmp_path):
     exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
     assert exp.meta["n_sites"] == 1 and exp.meta["n_filtered"] == 1
     assert exp.known.contains("chr1", 20, "A", "G") and not exp.known.contains("chr1", 30, "A", "G")
+
+
+def test_non_par_x_variants_are_known_but_not_in_the_spectrum():
+    """The scan keeps non-PAR X out of the carrier spectrum, so the bundle must too.
+
+    gnomAD counts an XY person as one allele on non-PAR X, so ``AN / 2``
+    undercounts people there and the carrier frequency can exceed one
+    (which made ``carrier_spectrum`` fail on a real exome bundle). PAR X is
+    diploid and stays in, as it does in the scan.
+    """
+    from vcq.config import GRCH38
+
+    territory = Territory.from_regions([("chr1", 1, 1_000_000), ("chrX", 1, 5_000_000)], GRCH38)
+    common = {"nfe": (3, 2000, 1), "total": (5, 4000, 1)}
+    # Non-PAR X: 900 carriers among "500" people (AN counts XY once).
+    x_site = {"nfe": (1000, 1000, 100), "total": (1000, 1000, 100), "variant": ("chrX", 3_000_000, "A", "G")}
+    par_site = {**common, "variant": ("chrX", 100_000, "A", "G")}
+    sites = [{**common, "variant": ("chr1", 10, "A", "G")}, x_site, par_site]
+    exp = build_provider(sites, {"nfe": 1.0}, territory=territory, min_people=10)
+    assert exp.meta["n_sites"] == 2 and exp.meta["n_hemizygous_x"] == 1
+    assert exp.known.contains("chrX", 3_000_000, "A", "G")
+    assert (exp.q <= 1).all() and np.isfinite(exp.carrier_spectrum(50)).all()

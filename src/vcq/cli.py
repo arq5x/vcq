@@ -344,6 +344,9 @@ def _dispatch(args: argparse.Namespace) -> int:
               f"(a group under --min-people)")
         print(f"  {len(provider.known or []):,} variants recorded as known, "
               f"{meta.get('n_filtered', 0):,} of them non-PASS")
+        if meta.get("n_hemizygous_x"):
+            print(f"  {meta['n_hemizygous_x']:,} PASS sites on X outside the PAR known only "
+                  "(not in the spectrum, as in the scan)")
         print(f"  {meta['territory_autosome_mb']:.2f} Mb of autosomal territory on "
               f"{', '.join(meta['contigs'])}")
         if meta["missing_contigs"]:

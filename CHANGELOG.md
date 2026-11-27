@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- gnomAD bundles keep sites on X outside the PAR out of the spectrum
+  (known only, `meta.n_hemizygous_x`), as the scan does. gnomAD counts an
+  XY person once in `AN` there, so `AN / 2` undercounted people; on the
+  full v4.1 exome bundle 250 frequency cells had a carrier frequency above
+  one and `carrier_spectrum` failed with a NaN. Rebuild gnomAD bundles.
+
 - **`vcq bundle gnomad`** builds a gnomAD bundle from sites VCFs (local or
   over HTTPS), with `--assay exome --targets --padding` like `bundle build`.
   Per-chromosome files can be passed together; each file's contigs come
