@@ -21,6 +21,8 @@ from the binomial variance of both fractions.
 
 ## When it fails
 
+- A callset that has lost its singletons (the missing-singletons flag,
+  `meta.singletons`, decision 0018): skipped.
 - Some artifacts are themselves transitions (cytosine deamination), which
   hides them.
 - The real transition fraction varies with context (CpG sites, coding

@@ -80,7 +80,7 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 6
+    assert saved["schema_version"] == SCHEMA_VERSION == 7
     assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input"} <= set(saved)
     html = (tmp_path / "vcq.html").read_text()
@@ -202,3 +202,41 @@ def test_every_report_tab_renders_with_spectrum_and_sharing(result, tmp_path):
     done = subprocess.run(["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "report.json")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_singleton_check_is_in_the_json(result):
+    check = result.to_dict()["meta"]["singletons"]
+    assert not check["flagged"] and check["s1"] > check["s2"] > 0
+    assert check["expected_s1_per_mb"] is not None  # the tiny run has a bundle
+
+
+def test_missing_singletons_lead_the_summary(result):
+    from dataclasses import replace
+
+    flagged = {**result.meta["singletons"], "flagged": True, "reason": "Too few singletons: test."}
+    lines = replace(result, meta={**result.meta, "singletons": flagged}).summary().splitlines()
+    # under the score, above the estimates
+    assert any("RED FLAG" in line and "Too few singletons" in line for line in lines[:6])
+    assert not any("RED FLAG" in line for line in result.summary().splitlines())
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_leads_with_missing_singletons(result, tmp_path):
+    """A flagged callset gets a banner at the top of the overview (decision 0018)."""
+    import subprocess
+
+    result.write(str(tmp_path))
+    path = tmp_path / "report.json"
+    data = json.loads(path.read_text())
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    smoke = ["node", os.path.join(root, "report_smoke.js"), template, str(path)]
+    env = {**os.environ, "SMOKE_SHOW": "redflags"}
+    clean = subprocess.run(smoke, capture_output=True, text=True, env=env)
+    assert clean.returncode == 0, clean.stderr
+    assert "Red flag" not in clean.stdout
+    data["meta"]["singletons"].update(flagged=True, reason="Too few singletons: test.")
+    path.write_text(json.dumps(data))
+    flagged = subprocess.run(smoke, capture_output=True, text=True, env=env)
+    assert flagged.returncode == 0, flagged.stderr
+    assert "Red flag" in flagged.stdout and "Too few singletons: test." in flagged.stdout

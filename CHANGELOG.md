@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Missing-singletons flag** (decision 0018). Every run checks the carrier
+  spectrum of the spectrum set. It flags the callset when singleton sites
+  are fewer than two-carrier sites (at least 50 people) or, with a bundle,
+  below a quarter of the expected singletons per Mb. The flag is a red
+  line under the score, a banner at the top of the report, and
+  `meta.singletons` in the JSON (schema 7). When the flag is raised,
+  `spectrum`, `rarefaction` and `titv` are skipped instead of fitting a
+  spectrum whose first class was removed upstream (score version 0.5).
+  A GLnexus `DeepVariantWES` cohort whose allele qualities never reached
+  `min_AQ1` (35) had 0.15 singletons per doubleton and scored 84.4 on a
+  sensitivity pinned at 0.500. The thresholds are guesses from that one
+  cohort.
 - gnomAD bundles keep sites on X outside the PAR out of the spectrum
   (known only, `meta.n_hemizygous_x`), as the scan does. gnomAD counts an
   XY person once in `AN` there, so `AN / 2` undercounted people; on the

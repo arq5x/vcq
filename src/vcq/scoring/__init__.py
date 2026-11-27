@@ -18,7 +18,7 @@ import numpy as np
 from vcq.estimators.base import MISSING_AS_REF, MISSING_AS_UNKNOWN, Dependence, Estimate, Quantity
 from vcq.scoring.fit import dersimonian_laird, standard_errors
 
-SCORE_VERSION = "0.4"
+SCORE_VERSION = "0.5"
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 # The overall score
 
-Score version: **0.4** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
+Score version: **0.5** (`vcq.scoring.SCORE_VERSION`). Scores are comparable
 only within one score version.
 
 ## Definition
@@ -123,3 +123,4 @@ Any change to pooling, weights, floors, or grade rules must bump
 | 0.2 | Sampled runs (`--mode quick`) are graded one letter lower |
 | 0.3 | Merged input: bounded estimates pooled per reading, score interval spans both, grade one letter lower |
 | 0.4 | `spectrum` is reported but not pooled (`Estimate.pooled`, decision 0013) |
+| 0.5 | A callset that lacks singletons (`meta.singletons.flagged`) skips `rarefaction`, `spectrum` and `titv`, so the score pools the rest (decision 0018) |

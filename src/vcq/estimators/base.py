@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from functools import cached_property
 from typing import Protocol
 
 import numpy as np
@@ -25,6 +26,7 @@ from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ALL, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
+from vcq.singletons import SingletonCheck, check_singletons
 
 #: Readings of an unknown genotype in merged input (``Estimate.missing_as``).
 MISSING_AS_REF, MISSING_AS_UNKNOWN = "ref", "unknown"
@@ -180,6 +182,18 @@ class Context:
     def carrier_windows(self, stratum: str | None = None) -> dict[tuple[str, int], np.ndarray]:
         """Per-window carrier histograms of a stratum (default :attr:`spectrum_stratum`)."""
         return self.counters.carrier_windows(self.spectrum_stratum if stratum is None else stratum)
+
+    @cached_property
+    def singletons(self) -> SingletonCheck:
+        """Whether the spectrum set keeps its singleton class (docs/decisions/0018).
+
+        Estimators built on singletons skip when ``singletons.flagged``.
+        """
+        hist = self.counters.total_carrier_hist(self.spectrum_stratum)
+        n = len(hist) - 1
+        exp = self.expectations
+        expected = float(exp.carrier_spectrum(n)[1]) if exp is not None and 1 <= n <= exp.max_n else None
+        return check_singletons(hist, self.autosome_mb, expected)
 
     @property
     def singletons_per_mb(self) -> float:

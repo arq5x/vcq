@@ -110,6 +110,10 @@ tested, and documented in this repository.
   pruned from the carrier spectrum only; they stay in the singleton classes
   that `titv`, `allele_fraction` and `transmission` use. Third-degree and
   more distant relatives are not detected.
+- The missing-singletons flag (decision 0018) uses thresholds guessed from
+  one cohort (`s1 / s2 < 1` at 50 or more people; observed below a quarter
+  of the bundle's expected singletons). It detects gross loss only. It has
+  not been checked on a real callset that keeps singletons.
 - Multi-allelic records are skipped and counted.
 - Merged-input bounds cover only `transmission`; with a plain `./.` merge its
   "unknown" reading has no data, so the score range is one-sided there. The

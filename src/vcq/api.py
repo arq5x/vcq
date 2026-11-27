@@ -353,6 +353,7 @@ def _run(
             "seed": seed, "scanned_mb": autosome_mb, "chroms": chroms,
             "input_type": detection.input_type,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
+            "singletons": ctx.singletons.to_dict(),
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
             "seconds": round(time.time() - started, 2), "threads": threads,

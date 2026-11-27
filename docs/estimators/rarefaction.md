@@ -34,6 +34,8 @@ interval is a block jackknife over genomic windows.
 ## When it fails
 
 - No bundle, or fewer than ten unrelated samples: skipped.
+- A callset that has lost its singletons (the missing-singletons flag,
+  `meta.singletons`, decision 0018): skipped.
 - A panel from a different ancestry or with different demography shifts the
   expected curve and biases both parameters. This is the estimator most
   dependent on a model.

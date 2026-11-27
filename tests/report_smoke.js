@@ -1,6 +1,7 @@
 // Runs every report tab against real report JSON with the DOM and Plotly
 // stubbed, so a JavaScript error in any view fails a test. Usage:
 //   node tests/report_smoke.js template.html report.json [report.json ...]
+// With SMOKE_SHOW=<element id>, also prints that element's final HTML.
 const fs = require('fs');
 const [template, ...reports] = process.argv.slice(2);
 const html = fs.readFileSync(template, 'utf8');
@@ -30,3 +31,4 @@ for (const [i, report] of data.entries()) {
   }
 }
 console.log(`ok: ${data.length} report(s), ${draws} plots drawn`);
+if (process.env.SMOKE_SHOW) console.log(document.getElementById(process.env.SMOKE_SHOW).innerHTML);

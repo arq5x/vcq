@@ -35,6 +35,7 @@
   tr.sel td { background:#e6f1fb; }
   .scroll { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
   .verdict { background:var(--card); border-left:3px solid var(--accent); padding:8px 14px; margin:10px 0; }
+  .verdict.redflag { border-left:6px solid #a32d2d; background:#fbeaea; color:#5a1414; margin:4px 0 16px; }
   .truth { color:var(--good); }
   .tag { font-size:12px; padding:1px 7px; border-radius:5px; background:var(--tint); color:var(--muted); }
   .tag.bad { background:#fbe9e2; color:#993c1d; }
@@ -57,6 +58,7 @@
   <nav id="nav"></nav>
 
   <section id="overview">
+    <div id="redflags"></div>
     <div class="cards" id="cards"></div>
     <div id="verdicts"></div>
     <h2>Do the estimators agree?</h2>
@@ -214,6 +216,9 @@ function agreement(id, r, quantity, title, unit, logx) {
 
 function overview() {
   const r = R(), s = r.score, m = r.meta, t = r.truth;
+  // A callset without singletons is a property of the data the reader must see before any number (decision 0018).
+  const sg = m.singletons;
+  $('redflags').innerHTML = sg && sg.flagged ? `<div class="verdict redflag"><b>Red flag: this callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) were skipped; read the score with this in mind.</div>` : '';
   const truthLine = (k, d = 3, mult = 1) => t ? `<div class="s truth">simulated truth ${fmt(t[k] * mult, d)}</div>` : '';
   $('cards').innerHTML = s ? `
     <div class="card hero"><div class="k">Overall score <span class="grade">grade ${s.grade}</span></div><div class="v">${fmt(s.value, 1)}</div><div class="s">${fmt(s.low, 1)} to ${fmt(s.high, 1)}</div>${truthLine('score', 1)}</div>

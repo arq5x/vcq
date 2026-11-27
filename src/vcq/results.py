@@ -29,8 +29,9 @@ from vcq.scoring import Score
 #: ``meta.n_off_target``; for an exome, ``autosome_mb``/``x_mb`` and the
 #: chromosome table are over target bases. 6: ``meta.novelty`` and the
 #: samples' ``novel_per_mb`` (``None``/absent unless the bundle holds variant
-#: positions).
-SCHEMA_VERSION = 6
+#: positions). 7: ``meta.singletons``, the missing-singletons check
+#: (``SingletonCheck.to_dict()``, docs/decisions/0018).
+SCHEMA_VERSION = 7
 
 
 @dataclass
@@ -174,6 +175,9 @@ class RunResult:
             ]
         else:
             lines.append("  score        not available (see skipped estimators)")
+        singletons = self.meta.get("singletons")
+        if singletons and singletons.get("flagged"):
+            lines.append(f"  RED FLAG     {singletons['reason']}")
         agree = self.fit.get("agreement") if self.fit else None
         if agree and agree["index"] is not None:
             flagged = f"; disagree on {', '.join(agree['flagged'])}" if agree["flagged"] else ""

@@ -21,6 +21,7 @@ import numpy as np
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
 from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
+from vcq.singletons import SKIP_REASON
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
@@ -83,6 +84,8 @@ class SpectrumFit:
             return Skipped(self.name, "no expectations bundle was supplied")
         if ctx.autosome_mb <= 0:
             return Skipped(self.name, "no autosomal length to scale the spectrum")
+        if ctx.singletons.flagged:
+            return Skipped(self.name, SKIP_REASON)
         people = ctx.n_spectrum
         n = min(people, exp.max_n)
         if n < MIN_PEOPLE:

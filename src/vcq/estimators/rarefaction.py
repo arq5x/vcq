@@ -18,6 +18,7 @@ from scipy.stats import hypergeom
 
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
 from vcq.expectations.empirical import observed_sites
+from vcq.singletons import SKIP_REASON
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
 N_BLOCKS = 20
@@ -60,6 +61,8 @@ class Rarefaction:
         exp = ctx.expectations
         if exp is None:
             return Skipped(self.name, "no expectations bundle was supplied")
+        if ctx.singletons.flagged:
+            return Skipped(self.name, SKIP_REASON)
         # The carrier histogram counts the spectrum set: founders with close
         # relatives pruned (docs/decisions/0012).
         people = ctx.n_spectrum
