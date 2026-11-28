@@ -107,12 +107,11 @@ def test_context_compares_with_the_bundle(provider):
 
 
 @pytest.mark.parametrize("estimator", [Rarefaction(), SpectrumFit(), TiTvMixture()])
-def test_singleton_estimators_run_but_are_not_pooled_when_flagged(provider, estimator):
-    """Decision 0019: every check runs; fits on a callset without singletons stay out of the score."""
+def test_singleton_estimators_run_with_a_caveat_when_flagged(provider, estimator):
+    """Decision 0019: every check runs; fits on a callset without singletons carry a caveat."""
     out = estimator.estimate(context(provider, drop_singletons=True))
     assert not isinstance(out, Skipped) and out
     for e in out:
-        assert e.pooled is False
         assert e.note.startswith(CAVEAT)
         assert e.details["singletons_flagged"] is True
 
@@ -123,5 +122,3 @@ def test_singleton_estimators_carry_no_caveat_when_not_flagged(provider, estimat
     assert not isinstance(out, Skipped)
     for e in out:
         assert not e.note.startswith(CAVEAT) and "singletons_flagged" not in e.details
-    if estimator.name != "spectrum":  # spectrum is never pooled (decision 0013)
-        assert all(e.pooled for e in out)

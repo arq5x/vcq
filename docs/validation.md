@@ -10,7 +10,9 @@ The estimate and agreement tables below were regenerated on 2026-11-24
 after adding the `spectrum` and `sharing` estimators; every other estimate
 is unchanged. They were regenerated again the same day for score version
 0.4, which leaves `spectrum` out of the score (decision 0013): only the
-score rows changed.
+score rows changed. They were regenerated on 2026-11-27 after the score was
+removed (decision 0021): every estimate and agreement row reproduced
+exactly, and the score rows are gone.
 
 ## Estimates versus simulated truth
 
@@ -38,7 +40,6 @@ chr3 loses 90% of genotypes in everyone.
 | strict | sensitivity | sharing | 0.847 | 0.820 to 0.873 | 0.848 |
 | strict | sensitivity | spectrum | 0.920 | 0.905 to 0.940 | 0.848 |
 | strict | sensitivity | transmission | 0.910 | 0.899 to 0.923 | 0.848 |
-| strict | score | pooled (grade A) | 91.5 | 87.9 to 94.9 | 91.6 |
 | balanced | fp_per_mb | allele_fraction | 7.23 | 7.04 to 7.44 | 7.93 |
 | balanced | fp_per_mb | hemizygous | 8.10 | 7.73 to 8.48 | 7.93 |
 | balanced | fp_per_mb | rarefaction | 7.12 | 3.39 to 10.86 | 7.93 |
@@ -51,7 +52,6 @@ chr3 loses 90% of genotypes in everyone.
 | balanced | sensitivity | sharing | 0.933 | 0.906 to 0.959 | 0.918 |
 | balanced | sensitivity | spectrum | 0.970 | 0.945 to 0.990 | 0.918 |
 | balanced | sensitivity | transmission | 0.971 | 0.960 to 0.985 | 0.918 |
-| balanced | score | pooled (grade A) | 96.1 | 94.1 to 97.9 | 95.2 |
 | unfiltered | fp_per_mb | allele_fraction | 54.64 | 54.24 to 55.02 | 59.04 |
 | unfiltered | fp_per_mb | hemizygous | 59.83 | 58.85 to 60.81 | 59.04 |
 | unfiltered | fp_per_mb | rarefaction | 53.59 | 43.85 to 63.32 | 59.04 |
@@ -64,16 +64,9 @@ chr3 loses 90% of genotypes in everyone.
 | unfiltered | sensitivity | sharing | 0.918 | 0.892 to 0.944 | 0.939 |
 | unfiltered | sensitivity | spectrum | 0.985 | 0.960 to 1.000 | 0.939 |
 | unfiltered | sensitivity | transmission | 0.972 | 0.960 to 0.986 | 0.939 |
-| unfiltered | score | pooled (grade A) | 93.1 | 91.2 to 94.9 | 93.1 |
 
 ### What this shows
 
-- **Ranking is correct.** The estimated score orders the three modes the
-  same way as the true score.
-- **The score is close.** Estimated scores are within 0.9 points of the
-  truth (-0.1, +0.9, 0.0), and every interval contains the truth.
-  `spectrum` is listed but not pooled (decision 0013); pooled, it moved
-  the score to +1.0, +1.3 and +0.6.
 - **False-positive estimators track the truth at the moderate error rate.**
   At the lowest rate (truth 2.0 per Mb) they scatter between 1.3 and 2.7.
 - **Singleton-based estimators read about 7 to 11% low in the unfiltered
@@ -92,10 +85,7 @@ chr3 loses 90% of genotypes in everyone.
   read as a smaller uniform rate. On the recovery set, which has no planted
   anomalies, it lands within 0.01 of true sensitivity
   (`tests/statistical/test_recovery.py`). Its intervals cover sampling of
-  the genome, not these model errors. Pooled, it took about a quarter of
-  the sensitivity weight, as much as `controls`, `sharing` or
-  `transmission` (the between-estimator variance evens the weights out),
-  so it is reported but not pooled.
+  the genome, not these model errors.
 - **`sharing` is the closest sensitivity estimator here** (0.847, 0.933,
   0.918 against 0.848, 0.918, 0.939). Unlike `transmission` it counts a
   child's calls against a parent's at rare sites seen outside the family,
@@ -105,7 +95,7 @@ chr3 loses 90% of genotypes in everyone.
 
 ### Estimator agreement
 
-From the same run. Q, p, and I² are per quantity (see docs/score.md); the
+From the same run. Q, p, and I² are per quantity (see docs/agreement.md); the
 last column is the estimator farthest from what the others predict, as an
 externally standardized residual. The agreement index row sums Q over both
 quantities.
@@ -133,8 +123,6 @@ quantities.
   the truth; it is singled out because the three singleton-based
   estimators share a blind spot. Agreement diagnoses violated assumptions,
   not which side is right.
-- **The grade does not use these flags.** Every mode would lose its A if it
-  did; see docs/decisions/0008-estimator-agreement.md.
 
 ### What this does not show
 
@@ -228,7 +216,7 @@ has no truth set and no FORMAT/AD or DP, X, pedigree, or controls.
   26,312 deletions); 6,348 multi-allelic records skipped; denominator
   51.3 Mb (chr22).
 - `titv` is the only estimator that can run: 0.093 false-positive calls per
-  sample per Mb (0.063 to 0.123). No score is produced.
+  sample per Mb (0.063 to 0.123). No sensitivity estimator can run.
 - Input is detected as joint-genotyped (no `./.` or depthless `0/0`).
 - Ancestry and relatedness are skipped with reasons: chr22 holds 612 of the
   23,770 reference sites, below the 5,000 needed.

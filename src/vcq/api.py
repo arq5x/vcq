@@ -8,7 +8,7 @@ The flow of a run, top to bottom:
 1. read sample names and the pedigree (:mod:`vcq.scan.sketch`),
 2. scan the VCF once into counters (:mod:`vcq.scan`),
 3. hand the counters to every estimator (:mod:`vcq.estimators`),
-4. pool the estimates into a score (:mod:`vcq.scoring`),
+4. measure how well the estimators agree (:mod:`vcq.agreement`),
 5. assemble a :class:`~vcq.results.RunResult`.
 """
 
@@ -25,6 +25,7 @@ from itertools import islice
 import numpy as np
 
 from vcq import __version__
+from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import check_bundle, load_provider
@@ -49,8 +50,6 @@ from vcq.scan.sketch import (
     spectrum_set,
 )
 from vcq.scan.territory import Territory
-from vcq.scoring import SCORE_VERSION, score
-from vcq.scoring.fit import assess
 
 
 def run(
@@ -125,7 +124,7 @@ def run(
     input_type
         ``"auto"`` (detect), ``"joint"``, or ``"merged"`` (single-sample
         calls merged, for example with ``bcftools merge``). Merged input
-        reports bounded estimates and a score range with a lowered grade.
+        reports bounded estimates (one per reading of unknown genotypes).
         The decision and its evidence are in ``RunResult.input``.
     assay
         ``"genome"`` (the default) measures every rate over the contigs that
@@ -142,7 +141,7 @@ def run(
     Returns
     -------
     RunResult
-        Score, estimates, per-sample metrics, and everything the report shows.
+        Estimates, per-sample metrics, and everything the report shows.
 
     Raises
     ------
@@ -275,14 +274,11 @@ def run(
                 estimates.extend(outcome)
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
-    overall, pooled = score(estimates, calls_per_mb, sampled=sampled, input_type=detection.input_type)
     extra = {"novel_sites": counters.novel_sites} if config.known is not None else {}
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
-        score=overall,
         estimates=estimates,
         skipped=skipped,
-        pooled=pooled,
         samples=_with_expectations(
             _sample_table(counters, ped, autosome_mb, ancestry, novelty=config.known is not None),
             counters, lengths, config.genome, provider, ancestry,
@@ -309,7 +305,7 @@ def run(
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
             "seconds": round(time.time() - started, 2), "threads": threads,
-            "vcq_version": __version__, "score_version": SCORE_VERSION,
+            "vcq_version": __version__,
         },
         truth=json.load(open(truth)) if truth else None,
         pedigree_check={**check.to_dict(), **applied},
@@ -843,7 +839,7 @@ def _novelty(c: Counters, ped: Pedigree, autosome_mb: float, provider, ancestry:
     maps to a bundle group, or every sample when ancestry is unknown.
     Observed above expected points at false positives, which are mostly
     novel, or at ancestry gnomAD does not represent. A diagnostic, not an
-    estimate: it does not enter the score.
+    estimate of a rate.
     """
     from vcq.expectations.gnomad import LABEL_TO_GROUP
 

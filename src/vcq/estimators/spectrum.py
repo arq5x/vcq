@@ -11,7 +11,7 @@ each true genotype is missed with probability ``miss``, and each person adds
 by Poisson composite likelihood (:func:`vcq.stats.sfs_fit.fit_errors`); the
 interval is a block bootstrap over genomic windows. Shape (Kullback-Leibler
 divergence) and scale (observed over expected sites) are reported as
-diagnostics, pooled and per ancestry label. See docs/estimators/spectrum.md.
+diagnostics, for all labels together and per ancestry label. See docs/estimators/spectrum.md.
 """
 
 from __future__ import annotations
@@ -101,11 +101,8 @@ class SpectrumFit:
         grid = np.stack([exp.carrier_spectrum(n, float(m)) for m in MISS_GRID])
         e, miss = fit(observed, grid, n, mb)
 
-        if ctx.point_only or len(blocks) < 5:
-            e_low = e_high = e
-            m_low = m_high = miss
-            if not ctx.point_only:  # too few windows for an interval: be wide
-                e_low, e_high, m_low, m_high = 0.0, 2 * e + 1.0, max(0.0, miss - 0.1), min(0.5, miss + 0.1)
+        if len(blocks) < 5:  # too few windows for an interval: be wide
+            e_low, e_high, m_low, m_high = 0.0, 2 * e + 1.0, max(0.0, miss - 0.1), min(0.5, miss + 0.1)
         else:
             rng = np.random.default_rng(0)
             draws = np.array(
@@ -124,14 +121,13 @@ class SpectrumFit:
             "stratum": ctx.spectrum_stratum,
             **diagnostics(observed, grid[0], n, mb),
             "fitted_per_mb": np.round(fitted, 3).tolist(),
-            "by_label": [] if ctx.point_only else self._by_label(ctx, mb),
+            "by_label": self._by_label(ctx, mb),
         }
         note = (
             "Depends on the expectation matching the cohort's ancestry and demography; "
             "errors that recur at a site across samples are not counted. "
             "Fitted miss rates below about 2% are indistinguishable from zero. "
-            "Reported as a check, not pooled into the score: one uniform miss rate "
-            "reads concentrated dropout as a small one."
+            "One uniform miss rate reads concentrated dropout as a small one."
         )
         sites = int(observed[1:].sum())
         return caveat_if_no_singletons(ctx, [
@@ -145,7 +141,6 @@ class SpectrumFit:
                 self.demography,
                 note,
                 details,
-                pooled=False,
             ),
             Estimate(
                 self.name,
@@ -156,7 +151,6 @@ class SpectrumFit:
                 sites,
                 self.demography,
                 note,
-                pooled=False,
             ),
         ])
 

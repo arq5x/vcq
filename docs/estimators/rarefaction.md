@@ -35,8 +35,8 @@ interval is a block jackknife over genomic windows.
 
 - No bundle, or fewer than ten unrelated samples: skipped.
 - A callset that has lost its singletons (the missing-singletons flag,
-  `meta.singletons`, decision 0018): still runs, but is reported with a
-  caveat and not pooled (decision 0019).
+  `meta.singletons`, decision 0018): still runs, and its estimates carry a
+  caveat in their note (decision 0019).
 - A panel from a different ancestry or with different demography shifts the
   expected curve and biases both parameters. This is the estimator most
   dependent on a model.

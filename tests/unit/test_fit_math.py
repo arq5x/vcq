@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import math
 
 import numpy as np
 import pytest
 
-from vcq.estimators.base import Dependence, Estimate, Quantity
-from vcq.scoring import pool, score
-from vcq.scoring.fit import agreement, assess, heterogeneity
+from vcq.agreement import agreement, heterogeneity
+from vcq.estimators.base import Dependence, Estimate
 
 ONES = np.ones(3)
 
@@ -79,31 +77,7 @@ def _e(name, quantity, value, low, high):
     return Estimate(name, quantity, value, low, high, 100, Dependence.NONE, "n")
 
 
-def test_tau_matches_pooling_and_output_is_json_ready():
-    fp = [
-        _e("a", Quantity.FP_PER_MB, 1.0, 0.8, 1.2),
-        _e("b", Quantity.FP_PER_MB, 2.0, 1.7, 2.3),
-        _e("c", Quantity.FP_PER_MB, 1.2, 0.9, 1.5),
-    ]
-    out = assess(fp)
-    assert out["heterogeneity"]["sensitivity"] is None
-    assert out["heterogeneity"]["fp_per_mb"]["tau"] == pytest.approx(pool(fp).tau)
-    json.dumps(out, allow_nan=False)
 
 
-def test_pooling_uses_the_same_fit():
-    # Intervals of +-1.96 give se = 1, so this is the [0, 0, 6] case above:
-    # tau^2 = 11, equal weights, mean 2, variance 12 / 3 = 4.
-    es = [_e(n, Quantity.FP_PER_MB, v, v - 1.96, v + 1.96) for n, v in zip("abc", (0.0, 0.0, 6.0))]
-    p = pool(es)
-    assert p.value == pytest.approx(2.0) and p.tau == pytest.approx(math.sqrt(11))
-    assert (p.low, p.high) == pytest.approx((2 - 1.96 * 2, 2 + 1.96 * 2))
 
 
-def test_fit_does_not_change_the_grade():
-    # Disagreement is reported beside the score, not folded into the grade
-    # (docs/decisions/0008-estimator-agreement.md).
-    fp = [_e(n, Quantity.FP_PER_MB, v, v - 0.1, v + 0.1) for n, v in zip("htf", (1.0, 1.02, 3.0))]
-    sens = [_e(n, Quantity.SENSITIVITY, 0.95, 0.9, 0.99) for n in ("tr", "co")]
-    assert assess(fp + sens)["agreement"]["flagged"] == ["fp_per_mb"]
-    assert score(fp + sens, calls_per_mb=20.0)[0].grade == "A"

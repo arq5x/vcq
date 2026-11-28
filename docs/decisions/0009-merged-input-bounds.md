@@ -1,6 +1,6 @@
 # 0009: Detecting merged input and bounding what it makes ambiguous
 
-Date: 2026-11-23. Status: accepted.
+Date: 2026-11-23. Status: accepted; amended by 0021: the bounded readings are reported per estimate, with no score range.
 
 ## Context
 

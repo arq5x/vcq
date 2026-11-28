@@ -39,12 +39,12 @@ ruff check src tests && ruff format --check src tests
    docs page or recovery test is missing.
 4. **Two shared units.** Estimators return `FP_PER_MB` (false-positive
    non-reference genotype calls per sample per Mb) or `SENSITIVITY`. Convert
-   inside the estimator so pooling stays trivial.
+   inside the estimator so estimators stay directly comparable.
 5. **Skipping is a value.** Return `Skipped(name, reason)`; never raise for
    missing inputs.
 6. **Public API is what `src/vcq/__init__.py` exports.** Changing it, the CLI
-   flags, or the JSON schema is a versioned change. Bump `SCORE_VERSION` when
-   pooling, weights, or grade rules change.
+   flags, or the JSON schema is a versioned change (bump
+   `results.SCHEMA_VERSION` for the JSON).
 7. **The report reads JSON only.** `report/` does no statistics.
 8. **Plain code.** Pure functions on numpy arrays, frozen dataclasses,
    NumPy-style docstrings with units and shapes, type hints. Comments explain
@@ -81,9 +81,11 @@ ruff check src tests && ruff format --check src tests
 - Both joint-genotyped and merged single-sample VCFs must be supported;
   merged input is detected and gets bounded estimates (decision 0009;
   thresholds untested on real data).
-- An overall score and goodness-of-fit statistics are required. The score
-  and estimator-agreement statistics (decision 0008, not yet in the grade)
-  exist; the population fit index, which needs reference callsets, does not.
+- No summary score (decision 0021, superseding 0013): each estimator's
+  estimate is reported with its interval, beside estimator-agreement
+  statistics (decision 0008, `vcq.agreement`). Goodness-of-fit statistics
+  are required; the population fit index, which needs reference callsets,
+  does not exist yet.
   `vcq compare` was removed (decision 0020, superseding 0010): callsets are
   assessed one at a time with `vcq run`.
 - Positive controls measure recall directly (implemented).

@@ -66,16 +66,13 @@ class AlleleFractionMixture:
         error = error / error.sum()
 
         f = mixture_fraction(test_rows.sum(axis=0), real, error)
-        if ctx.point_only:
-            f_low = f_high = f
-        else:
-            rng = np.random.default_rng(0)
-            boots = [
-                mixture_fraction(test_rows[rng.integers(len(test_rows), size=len(test_rows))].sum(axis=0),
-                                 real, error)
-                for _ in range(200)
-            ]
-            f_low, f_high = np.nanpercentile(boots, [2.5, 97.5])
+        rng = np.random.default_rng(0)
+        boots = [
+            mixture_fraction(test_rows[rng.integers(len(test_rows), size=len(test_rows))].sum(axis=0),
+                             real, error)
+            for _ in range(200)
+        ]
+        f_low, f_high = np.nanpercentile(boots, [2.5, 97.5])
         het_singletons_per_mb = float(test_rows.sum(axis=1).mean() / ctx.autosome_mb)
         test = test_rows.sum(axis=0)
         return [

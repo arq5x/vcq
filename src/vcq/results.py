@@ -12,8 +12,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from vcq.estimators.base import Estimate, Skipped
-from vcq.scoring import Score
+from vcq.estimators.base import Estimate, Quantity, Skipped
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
@@ -30,8 +29,10 @@ from vcq.scoring import Score
 #: chromosome table are over target bases. 6: ``meta.novelty`` and the
 #: samples' ``novel_per_mb`` (``None``/absent unless the bundle holds variant
 #: positions). 7: ``meta.singletons``, the missing-singletons check
-#: (``SingletonCheck.to_dict()``, docs/decisions/0018).
-SCHEMA_VERSION = 7
+#: (``SingletonCheck.to_dict()``, docs/decisions/0018). 8: no summary score
+#: (docs/decisions/0021): ``score``, ``pooled``, ``meta.score_version`` and
+#: each estimate's ``pooled`` are removed.
+SCHEMA_VERSION = 8
 
 
 @dataclass
@@ -41,13 +42,9 @@ class RunResult:
     Attributes
     ----------
     label
-        Short name for the callset, used in comparisons.
-    score
-        The overall score, or ``None`` if it could not be computed.
+        Short name for the callset, shown in the report.
     estimates, skipped
         Every estimator's answer, and those that could not run with reasons.
-    pooled
-        Pooled false positives per Mb and sensitivity.
     samples
         One dict per sample: counts, ratios, sex, and outlier flags.
     chromosomes
@@ -65,7 +62,7 @@ class RunResult:
         ``None`` only for results built outside :func:`vcq.run`.
     fit
         How well the estimators agree: heterogeneity per quantity and the
-        agreement index (:func:`vcq.scoring.fit.assess`). Added in schema 2.
+        agreement index (:func:`vcq.agreement.assess`). Added in schema 2.
     input
         Joint or merged, and the evidence behind the call
         (:class:`vcq.scan.input_type.InputDetection` as a dict).
@@ -77,10 +74,8 @@ class RunResult:
     """
 
     label: str
-    score: Score | None
     estimates: list[Estimate]
     skipped: list[Skipped]
-    pooled: dict
     samples: list[dict]
     chromosomes: dict
     windows: list[dict]
@@ -104,10 +99,8 @@ class RunResult:
         return {
             "schema_version": SCHEMA_VERSION,
             "label": self.label,
-            "score": self.score.to_dict() if self.score else None,
             "estimates": [e.to_dict() for e in self.estimates],
             "skipped": [s.to_dict() for s in self.skipped],
-            "pooled": self.pooled,
             "samples": self.samples,
             "chromosomes": self.chromosomes,
             "windows": self.windows,
@@ -166,15 +159,9 @@ class RunResult:
         if self.input.get("input_type") == "merged":
             lines.append(f"  merged input ({self.input.get('source', 'auto')}): {self.input.get('reason', '')}")
             lines.append("  bounded estimators are shown for both readings of an unknown genotype")
-        if self.score:
-            s = self.score
-            lines += [
-                f"  score        {s.value:5.1f}  ({s.low:.1f} to {s.high:.1f})   grade {s.grade}",
-                f"  precision    {s.precision[0]:.4f} ({s.precision[1]:.4f} to {s.precision[2]:.4f})",
-                f"  sensitivity  {s.sensitivity[0]:.4f} ({s.sensitivity[1]:.4f} to {s.sensitivity[2]:.4f})",
-            ]
-        else:
-            lines.append("  score        not available (see skipped estimators)")
+        calls = self.meta.get("calls_per_mb")
+        if calls:
+            lines.append(f"  calls        {calls:.1f} non-reference genotype calls per sample per Mb")
         singletons = self.meta.get("singletons")
         if singletons and singletons.get("flagged"):
             lines.append(f"  RED FLAG     {singletons['reason']}")
@@ -183,13 +170,20 @@ class RunResult:
             flagged = f"; disagree on {', '.join(agree['flagged'])}" if agree["flagged"] else ""
             lines.append(f"  agreement    {agree['index']:5.1f}  (Q {agree['q']:.1f} on {agree['df']} df, "
                          f"p {agree['p']:.3g}{flagged})")
-        for e in self.estimates:
-            reading = f"  [unknown as {e.missing_as}]" if e.missing_as else ""
-            reading += "  [not pooled]" if not e.pooled else ""
-            lines.append(f"    {e.estimator:16s} {e.quantity.value:12s} {e.value:8.3f}  "
-                         f"({e.low:.3f} to {e.high:.3f}){reading}")
+        heads = {Quantity.FP_PER_MB: "  false positives per sample per Mb",
+                 Quantity.SENSITIVITY: "  sensitivity (fraction of real non-reference genotypes called)"}
+        for quantity, head in heads.items():
+            rows = [e for e in self.estimates if e.quantity is quantity]
+            if rows:
+                lines.append(head)
+            for e in rows:
+                reading = f"  [unknown as {e.missing_as}]" if e.missing_as else ""
+                reading += "  [unreliable: no singletons]" if e.details.get("singletons_flagged") else ""
+                lines.append(f"    {e.estimator:16s} {e.value:8.3f}  ({e.low:.3f} to {e.high:.3f}){reading}")
+        if self.skipped:
+            lines.append("  not run")
         for s in self.skipped:
-            lines.append(f"    {s.estimator:16s} skipped: {s.reason}")
+            lines.append(f"    {s.estimator:16s} {s.reason}")
         check = self.pedigree_check
         if check and self.meta.get("pedigree"):
             if check["status"] == "ok":

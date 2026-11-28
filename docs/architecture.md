@@ -10,7 +10,7 @@ api.py            run(): orchestrates one assessment
    +-- scan/          read the VCF once -> Counters
    +-- estimators/    Counters -> Estimate (one file per estimator)
    +-- expectations/  what a real population should look like
-   +-- scoring/       pool Estimates -> Score
+   +-- agreement.py   how well the estimators of each quantity agree
    +-- stats/         pure statistics shared by estimators (spectrum fit)
    |
 results.py        RunResult: plain data, serializes to JSON
@@ -51,9 +51,8 @@ report/           JSON -> one self-contained HTML file
    expectations and controls) and hands it to every registered estimator.
 5. Each estimator returns `Estimate` objects in one of two shared units, or
    a `Skipped` with a reason.
-6. `scoring.score` pools the estimates and computes the overall score,
-   skipping estimates marked `pooled=False` (`spectrum`, decision 0013);
-   `scoring.fit.assess` measures how well all the estimators agree.
+6. `agreement.assess` measures how well the estimators of each quantity
+   agree. Estimates are not combined into a score (decision 0021).
 7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
    template.
 
@@ -76,8 +75,8 @@ suspicion (singletons, or variants private to a family). The error rate is the
 mixture fraction that explains the difference.
 
 **Two units.** Every estimator reports false-positive calls per sample per
-megabase, or sensitivity. That makes pooling a few lines of code and makes
-estimators directly comparable in the report.
+megabase, or sensitivity. That makes estimators directly comparable in the
+report and in the agreement statistics.
 
 **Expectations are a plug-in.** Estimators that need to know what a real
 population looks like ask an `ExpectationProvider`. Two providers exist:
@@ -95,8 +94,7 @@ error fits of a carrier spectrum against an expectation, as pure functions.
 | Read VCFs faster or differently | `scan/reader.py` only |
 | Collect a new statistic | `scan/counters.py` (field, `add`, `merge`) and the property tests |
 | Add an estimator | New file in `estimators/`; see how-to-add-an-estimator.md |
-| Change how estimates combine | `scoring/__init__.py`; bump `SCORE_VERSION` |
-| Change how estimator agreement is measured | `scoring/fit.py`; it shares the standard errors and fit with `pool` |
+| Change how estimator agreement is measured | `agreement.py` |
 | Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
 | Read another reference sites VCF | `scan/reader.py:gnomad_sites` (INFO key spelling is a parameter) |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |

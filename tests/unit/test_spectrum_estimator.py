@@ -37,7 +37,7 @@ def provider():
     return build_provider(gnomad_sites(np.random.default_rng(3)), {"afr": 0.5, "nfe": 0.5}, territory=_T2)
 
 
-def context(provider, n, fp, miss, strata=None, point_only=False):
+def context(provider, n, fp, miss, strata=None):
     """Counters whose carrier histograms are Poisson draws from the provider plus singleton errors."""
     rng = np.random.default_rng(1)
     sizes = {"all": n, **(strata or {})}
@@ -49,7 +49,7 @@ def context(provider, n, fp, miss, strata=None, point_only=False):
             mean[1] += fp * size * MB / WINDOWS
             c.carrier_hist[("chr1", w, name)] = rng.poisson(mean)
     ped = Pedigree.unrelated([f"S{i}" for i in range(n)])
-    return Context(c, ped, RunConfig(genome=BUILDS["sim"]), MB, 0.0, provider, point_only=point_only)
+    return Context(c, ped, RunConfig(genome=BUILDS["sim"]), MB, 0.0, provider)
 
 
 def by_quantity(out):
@@ -62,7 +62,6 @@ def test_recovers_injected_rates(provider, fp, miss):
     assert est[Quantity.FP_PER_MB].value == pytest.approx(fp, abs=0.6)
     assert est[Quantity.SENSITIVITY].value == pytest.approx(1 - miss, abs=0.02)
     assert est[Quantity.FP_PER_MB].low <= est[Quantity.FP_PER_MB].value <= est[Quantity.FP_PER_MB].high
-    assert not any(e.pooled for e in est.values())  # a check, not in the score (decision 0013)
 
 
 def test_shape_and_scale_flag_errors(provider):
@@ -79,11 +78,6 @@ def test_fits_each_ancestry_label_against_its_group(provider):
     for row in rows.values():
         assert row["fp_per_mb"] == pytest.approx(5.0, abs=1.0)
         assert row["sensitivity"] == pytest.approx(0.95, abs=0.04)
-
-
-def test_point_only_skips_the_bootstrap(provider):
-    out = SpectrumFit().estimate(context(provider, 60, 5.0, 0.05, point_only=True))
-    assert all(e.low == e.high == e.value for e in out)
 
 
 def test_skips_without_a_bundle_or_people(provider):

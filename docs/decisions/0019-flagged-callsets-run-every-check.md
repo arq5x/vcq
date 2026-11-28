@@ -1,6 +1,6 @@
 # 0019: A callset without singletons still runs every check
 
-Date: 2026-11-27. Status: accepted (project owner). Amends 0018.
+Date: 2026-11-27. Status: accepted (project owner). Amends 0018; amended by 0021: with no score, "not pooled" no longer applies; the caveat stays.
 
 ## Context
 

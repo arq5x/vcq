@@ -12,7 +12,7 @@ tested, and documented in this repository.
 | 2. First estimators | `hemizygous`, `allele_fraction`, `titv`, `rarefaction`, `transmission`, `controls`; later `spectrum` (carrier-spectrum error fit against a bundle) and `sharing` (rare-variant sharing between relatives found by the relatedness check or listed in the pedigree) |
 | 3. Minimal report | Self-contained HTML with eleven tabs (including Ancestry, Relatedness, Spectrum, Sharing), linked sample selection, deep links (`#genome:label`) |
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
-| 6. Scoring (partial) | Random-effects pooling, overall score, evidence grade, estimator-agreement statistics, merged-input bounds |
+| 6. Agreement (partial) | Estimator-agreement statistics, merged-input bounds; the summary score was removed (decision 0021) |
 | Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
@@ -53,23 +53,23 @@ tested, and documented in this repository.
    common-variant recall, frequency concordance, mutation spectrum and
    constraint estimators.
 5. **A sensitivity estimator that needs no extra input,** so a VCF-only run
-   can produce a score. `sharing` now gives one whenever the cohort holds
+   reports sensitivity. `sharing` now gives one whenever the cohort holds
    close relatives that the relatedness check finds, with no pedigree; a cohort of
    unrelated people still needs a bundle, controls, or trios.
 6. **IBD segments from IBS** and the estimators that depend on them (IBD
    discordance, private variants versus IBD coverage).
-7. **Scoring completion.** Done: estimator-agreement statistics (Q, I^2,
+7. **Agreement completion.** Done: estimator-agreement statistics (Q, I^2,
    tau^2, leave-one-out influence, agreement index;
-   docs/decisions/0008-estimator-agreement.md), not yet feeding the grade;
+   docs/decisions/0008-estimator-agreement.md); the summary score, pooling
+   and grade were removed (docs/decisions/0021-no-summary-score.md);
    merged-input detection and bounds
    (docs/decisions/0009-merged-input-bounds.md). The paired bootstrap for
    comparisons was built and then removed with `vcq compare`
    (docs/decisions/0020-remove-compare.md). Still to do:
    population goodness-of-fit statistics and the fit index (needs reference
-   callsets), per-stratum pooling, a block bootstrap interval on a single
-   callset's score; check the merged detection thresholds on real joint and
+   callsets); check the merged detection thresholds on real joint and
    merged callsets, simulate partially merged input (DeepVariant `RefCall`
-   `0/0`s), and show the score range and `missing_as` readings in the report.
+   `0/0`s), and show the `missing_as` readings in the report.
 8. **Report completion.** Stratum filters, exports, MultiQC module, headless
    browser tests (tabs are smoke-tested in Node with the DOM stubbed, not
    looked at in a browser). Population-genetic panels: Spectrum and Sharing
@@ -102,10 +102,9 @@ tested, and documented in this repository.
 - `rarefaction` intervals are wide and depend on the panel matching the
   cohort.
 - `spectrum` reads sensitivity 0.05 to 0.07 high with concentrated
-  dropout (docs/validation.md), so it is reported but not pooled
-  (decision 0013). A per-window miss rate could let it back in.
-- No sensitivity estimator runs on a bare VCF, so no score is produced
-  without a pedigree, controls, or a bundle.
+  dropout (docs/validation.md). A per-window miss rate could fix that.
+- No sensitivity estimator runs on a bare VCF without a pedigree,
+  controls, a bundle, or close relatives in the cohort.
 - Without a pedigree every sample is a founder. Detected relatives are
   pruned from the carrier spectrum only; they stay in the singleton classes
   that `titv`, `allele_fraction` and `transmission` use. Third-degree and
@@ -116,8 +115,7 @@ tested, and documented in this repository.
   not been checked on a real callset that keeps singletons.
 - Multi-allelic records are skipped and counted.
 - Merged-input bounds cover only `transmission`; with a plain `./.` merge its
-  "unknown" reading has no data, so the score range is one-sided there. The
-  report does not yet draw the range.
+  "unknown" reading has no data, so the range is one-sided there.
 - Throughput is a few million genotypes per second per core; a
   1,000-sample whole genome would take CPU-hours until the hot loop is
   optimized.

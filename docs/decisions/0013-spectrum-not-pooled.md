@@ -1,6 +1,6 @@
 # 0013: The spectrum estimator is reported, not pooled
 
-Date: 2026-11-24. Status: accepted (the owner's decision, 2026-11-24).
+Date: 2026-11-24. Status: superseded by 0021 (no summary score), 2026-11-27; accepted (the owner's decision, 2026-11-24).
 Answers the open question in docs/design/popgen-expectations.md ("Should a
 `spectrum` estimator enter the pooled score?"). Score version 0.4.
 

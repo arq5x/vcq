@@ -45,9 +45,8 @@ def test_scan_with_regions_is_deterministic(tiny):
     assert np.array_equal(a.het, b.het) and a.n_sites == b.n_sites
 
 
-def test_sketch_mode_has_tables_but_no_score(tiny):
+def test_sketch_mode_has_tables_but_no_estimates(tiny):
     r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", mode="sketch", window=200_000)
-    assert r.score is None
     assert r.estimates == []
     assert len(r.samples) == r.meta["n_samples"]
     assert r.meta["mode"] == "sketch"
@@ -69,8 +68,6 @@ def test_quick_estimate_is_near_full_but_wider(tiny, tiny_kwargs):
     ti_quick = next(e for e in quick.estimates if e.estimator == "titv")
     assert ti_quick.value == pytest.approx(ti_full.value, rel=0.6)
     assert (ti_quick.high - ti_quick.low) >= (ti_full.high - ti_full.low)
-    if quick.score is not None:
-        assert quick.score.sampled is True
 
 
 def test_cli_quick_mode_runs_and_prints_sampling(tiny, tmp_path, capsys):

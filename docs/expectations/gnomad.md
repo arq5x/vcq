@@ -58,7 +58,7 @@ With such a bundle, `vcq run` looks up every scanned variant and reports:
 
 False positives are mostly novel, so observed above expected points at
 them; so does ancestry that gnomAD does not represent. It is a diagnostic,
-not an estimator, and does not enter the score.
+not an estimator.
 
 Variants match only when written the same way. Split multi-allelic records
 and left-align indels (`bcftools norm -m- -f ref.fa`) as gnomAD's VCFs are;

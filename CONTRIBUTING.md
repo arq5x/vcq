@@ -16,7 +16,6 @@
 | --- | --- |
 | New estimator | Docs page, recovery and null tests, entry in `pyproject.toml` (see docs/how-to-add-an-estimator.md) |
 | New counter field | Coverage in `tests/property/test_counters.py` |
-| Change to pooling or grades | Bump `SCORE_VERSION`, update docs/score.md and the changelog |
 | Change to public API, CLI flags, or JSON schema | Changelog entry; deprecate before removing |
 | Structural change | A decision record in `docs/decisions/` |
 | Change in estimator behaviour | Regenerate docs/validation.md from `benchmarks/` |

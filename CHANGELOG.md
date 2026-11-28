@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **No summary score** (decision 0021, superseding 0013). The overall
+  score, pooled precision and sensitivity, the evidence grade, pooling,
+  `vcq.Score`, `vcq.scoring` and score versions are removed, with
+  `docs/score.md`. Each estimator's false positives per Mb and sensitivity
+  are reported with their intervals; the terminal groups them by quantity
+  and marks estimates fitted to a callset without singletons
+  `[unreliable: no singletons]`. Estimator agreement stays, as
+  `vcq.agreement` (was `vcq.scoring.fit`; docs/agreement.md). JSON schema
+  8 drops `score`, `pooled`, `meta.score_version` and each estimate's
+  `pooled`; the simulated truth drops `score` and `precision`.
+  `Context.point_only`, used only by the removed comparison bootstrap, is
+  gone.
 - **`vcq compare` removed** (decision 0020, superseding 0010). The
   command, `vcq.compare`, `vcq.Comparison`, `comparison.json`, the paired
   bootstrap (`vcq.scoring.compare`), per-block scanning and counter

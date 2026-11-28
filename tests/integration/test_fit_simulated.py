@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 import vcq
-from vcq.scoring.fit import assess
+from vcq.agreement import assess
 
 
 @pytest.fixture(scope="module")
@@ -31,11 +31,8 @@ def test_fit_is_in_the_result_and_json(result):
     assert set(saved["heterogeneity"]) == {"fp_per_mb", "sensitivity"}
     fp = saved["heterogeneity"]["fp_per_mb"]
     every = [e for e in result.estimates if e.quantity is vcq.Quantity.FP_PER_MB]
-    # Agreement counts every estimator; pooling skips the unpooled checks (decision 0013).
-    assert fp["k"] == len(every)
-    assert result.pooled["fp_per_mb"]["k"] == len([e for e in every if e.pooled]) < len(every)
-    pooled_only = assess([e for e in result.estimates if e.pooled])["heterogeneity"]["fp_per_mb"]
-    assert result.pooled["fp_per_mb"]["tau"] == pytest.approx(pooled_only["tau"])
+    # Agreement counts every estimator, spectrum included.
+    assert fp["k"] == len(every) and any(e.estimator == "spectrum" for e in every)
     assert "agreement" in result.summary()
 
 

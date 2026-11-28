@@ -1,8 +1,9 @@
-"""How well the estimators agree: heterogeneity statistics for the pooling.
+"""How well the estimators of one quantity agree.
 
-Pooling (:func:`vcq.scoring.pool`) turns disagreement into a wider interval.
-This module says how much disagreement there was and which estimator caused
-it, using the standard random-effects meta-analysis diagnostics:
+vcq reports every estimator's own estimate and does not combine them into a
+score (docs/decisions/0021-no-summary-score.md). This module says whether
+the estimators of a quantity agree beyond their own intervals, and which one
+disagrees, using the standard random-effects meta-analysis diagnostics:
 
 * Cochran's ``Q`` and its chi-square p-value: is there more spread than the
   estimators' own intervals allow?
@@ -10,14 +11,16 @@ it, using the standard random-effects meta-analysis diagnostics:
   between-estimator disagreement rather than sampling noise.
 * ``tau^2`` (DerSimonian-Laird): the between-estimator variance, in the
   quantity's own units squared.
-* Per estimator: its share of the pooled weight, its standardized residual,
-  and leave-one-out influence (the pooled value, ``I^2``, and an externally
-  standardized residual with that estimator removed).
+* Per estimator: its share of the random-effects weight, its standardized
+  residual from the random-effects mean, and leave-one-out influence (that
+  mean, ``I^2``, and an externally standardized residual with the estimator
+  removed). The mean is only the reference the residuals are measured from;
+  it is not reported as an estimate.
 
 The agreement index summarizes both quantities in one number from 0 to 100.
-It is reported beside the score, not folded into it. It is not the
-population fit index of the design document, which needs reference callsets
-that do not exist yet (see docs/decisions/0008-estimator-agreement.md).
+It is not the population fit index of the design document, which needs
+reference callsets that do not exist yet (see
+docs/decisions/0008-estimator-agreement.md).
 
 Everything here is a pure function of values and standard errors, so the
 numbers can be checked by hand.
@@ -40,7 +43,7 @@ I2_FLAG = 0.5
 
 
 def standard_errors(estimates: list[Estimate]) -> np.ndarray:
-    """Standard errors the pooling uses, from each estimate's 95% interval.
+    """Standard errors from each estimate's 95% interval.
 
     Floored at 2% of the value so one over-confident estimator cannot take
     all the weight, and at 1e-9 so an exact zero interval stays finite.
@@ -83,7 +86,7 @@ def _i2(q: float, df: int) -> float:
 
 @dataclass(frozen=True)
 class Influence:
-    """One estimator's place in the pooled estimate.
+    """One estimator's place among the estimators of its quantity.
 
     Attributes
     ----------
@@ -94,10 +97,10 @@ class Influence:
     weight
         Its share of the random-effects weight; shares sum to 1.
     residual
-        ``(value - pooled) / sqrt(se^2 + tau^2)``: distance from the pooled
-        value in standard deviations of a random-effects draw.
+        ``(value - mean) / sqrt(se^2 + tau^2)``: distance from the
+        random-effects mean in standard deviations of a random-effects draw.
     loo_value
-        Pooled value with this estimator left out.
+        Random-effects mean with this estimator left out.
     loo_i2
         ``I^2`` with this estimator left out. A large drop from the full
         ``I^2`` means this estimator carries the disagreement.

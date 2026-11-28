@@ -1,7 +1,7 @@
 """The estimator interface: the main extension point of vcq.
 
 An estimator turns counters into an :class:`Estimate` of one of two
-quantities, in shared units so that different estimators can be pooled:
+quantities, in shared units so that different estimators can be compared:
 
 * ``FP_PER_MB``: false-positive non-reference genotype calls per sample per
   megabase of autosome.
@@ -71,13 +71,8 @@ class Estimate:
         ``None`` for an estimate that does not depend on how unknown
         genotypes are read. For merged input, a bounded estimator returns one
         estimate per reading: ``"ref"`` (unknown read as hom-ref) and
-        ``"unknown"`` (kept unknown). Scoring pools each reading separately
-        and reports the range (docs/decisions/0009-merged-input-bounds.md).
-    pooled
-        Whether the estimate enters the overall score. ``False`` for an
-        estimate reported as a check only (``spectrum``,
-        docs/decisions/0013-spectrum-not-pooled.md); it still enters the
-        estimator-agreement statistics.
+        ``"unknown"`` (kept unknown); the two bound the true value
+        (docs/decisions/0009-merged-input-bounds.md).
     """
 
     estimator: str
@@ -90,7 +85,6 @@ class Estimate:
     note: str
     details: dict = field(default_factory=dict)
     missing_as: str | None = None
-    pooled: bool = True
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -130,11 +124,6 @@ class Context:
         ``"joint"`` or ``"merged"``. Estimators whose answer depends on
         other samples being confidently reference return bounds for merged
         input (see :class:`Estimate.missing_as`).
-    point_only
-        ``True`` inside a bootstrap replicate, where only ``value`` is used.
-        Estimators may then skip their own interval computation (internal
-        bootstraps, jackknives) and return ``low == high == value``.
-        Estimators that ignore it are still correct, only slower.
     spectrum_stratum
         The ``carrier_hist`` stratum that ``expectations`` describes:
         ``"all"`` (the spectrum set), or ``"covered"`` when a gnomAD bundle
@@ -166,7 +155,6 @@ class Context:
     expectations: ExpectationProvider | None = None
     controls: ControlSet | None = None
     input_type: str = "joint"
-    point_only: bool = False
     spectrum_stratum: str = ALL
     ancestry: tuple[str, ...] | None = None
     pairs: tuple[dict, ...] = ()
@@ -247,16 +235,16 @@ def all_estimators() -> list[Estimator]:
 
 
 def caveat_if_no_singletons(ctx: Context, estimates: list[Estimate]) -> list[Estimate]:
-    """Report, but do not pool, estimates fitted to a callset that lacks singletons.
+    """Mark estimates fitted to a callset that lacks singletons.
 
     An estimator built on the singleton class still runs on a flagged callset
-    (docs/decisions/0019): its fit is shown with :data:`CAVEAT` and
-    ``details["singletons_flagged"]``, and kept out of the score.
+    (docs/decisions/0019): its fit is reported with :data:`CAVEAT` in front of
+    its note and ``details["singletons_flagged"]`` set.
     """
     if not ctx.singletons.flagged:
         return estimates
     return [
-        replace(e, pooled=False, note=CAVEAT + e.note, details={**e.details, "singletons_flagged": True})
+        replace(e, note=CAVEAT + e.note, details={**e.details, "singletons_flagged": True})
         for e in estimates
     ]
 

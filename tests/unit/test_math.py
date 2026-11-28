@@ -12,7 +12,6 @@ from vcq.estimators.base import Dependence, Estimate, Quantity, mean_interval, w
 from vcq.estimators.controls import classify
 from vcq.estimators.rarefaction import MISS_GRID, fit_curve
 from vcq.expectations.empirical import observed_sites, subsample_pmf
-from vcq.scoring import grade, pool, score
 
 
 def make(value, low, high, quantity=Quantity.FP_PER_MB, demography=Dependence.NONE, name="x"):
@@ -85,43 +84,16 @@ def test_mean_interval_single_value():
     assert mean_interval(np.array([3.0])) == (3.0, 3.0, 3.0)
 
 
-# -------------------------------------------------------------------- scoring
-def test_pool_of_agreeing_estimates_is_their_value():
-    pooled = pool([make(10, 9, 11), make(10, 9.5, 10.5), make(10, 8, 12)])
-    assert pooled.value == pytest.approx(10) and pooled.tau == 0 and pooled.k == 3
 
 
-def test_pool_widens_when_estimators_disagree():
-    agree = pool([make(10, 9.8, 10.2), make(10.1, 9.9, 10.3)])
-    disagree = pool([make(5, 4.8, 5.2), make(15, 14.8, 15.2)])
-    assert (disagree.high - disagree.low) > 10 * (agree.high - agree.low)
-    assert disagree.tau > 0
 
 
-def test_pool_empty_is_none():
-    assert pool([]) is None
 
 
-def test_score_is_f_measure_of_pooled_components():
-    estimates = [make(10, 9, 11), make(0.9, 0.88, 0.92, Quantity.SENSITIVITY)]
-    overall, pooled = score(estimates, calls_per_mb=1000)
-    precision = 1 - 10 / 1000
-    assert overall.value == pytest.approx(200 * precision * 0.9 / (precision + 0.9))
-    assert overall.low <= overall.value <= overall.high
-    assert pooled["fp_per_mb"]["k"] == 1
 
 
-def test_score_needs_both_components():
-    overall, _ = score([make(10, 9, 11)], calls_per_mb=1000)
-    assert overall is None
 
 
-def test_grade_rules():
-    fp = [make(1, 0, 2), make(1, 0, 2), make(1, 0, 2)]
-    sens = [make(0.9, 0.8, 1, Quantity.SENSITIVITY), make(0.9, 0.8, 1, Quantity.SENSITIVITY)]
-    assert grade(fp, sens)[0] == "A"
-    assert grade(fp[:2], sens[:1])[0] == "B"
-    assert grade(fp[:1], sens[:1])[0] == "C"
 
 
 # ------------------------------------------------------------------- controls

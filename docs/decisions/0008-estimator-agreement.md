@@ -1,6 +1,6 @@
 # 0008: Estimator agreement statistics, reported beside the score
 
-Date: 2026-11-23. Status: accepted (the grade rule is left open).
+Date: 2026-11-23. Status: accepted (the grade rule is left open); amended by 0021: there is no score or grade, and the module is `vcq.agreement`.
 
 ## Decision
 

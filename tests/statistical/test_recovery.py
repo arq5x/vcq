@@ -13,9 +13,9 @@ from dataclasses import replace
 import pytest
 
 import vcq
+from vcq.agreement import assess
 from vcq.config import BUILDS, RunConfig
 from vcq.expectations.empirical import build_bundle
-from vcq.scoring.fit import assess
 from vcq.simulate import simulate
 
 pytestmark = pytest.mark.slow
@@ -72,17 +72,6 @@ def test_sensitivity_recovery(runs, label, estimator):
     result = runs[label]
     estimate = by_name(result, "sensitivity")[estimator]
     assert abs(estimate.value - result.truth["sensitivity"]) < 0.07, (estimate.value, result.truth["sensitivity"])
-
-
-def test_score_tracks_truth(runs):
-    for label, result in runs.items():
-        assert abs(result.score.value - result.truth["score"]) < 4, label
-
-
-def test_score_ranks_callsets_like_the_truth(runs):
-    estimated = sorted(runs, key=lambda k: runs[k].score.value)
-    true = sorted(runs, key=lambda k: runs[k].truth["score"])
-    assert estimated == true
 
 
 @pytest.mark.parametrize("label", ["clean", "balanced", "lossy"])

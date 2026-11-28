@@ -88,8 +88,8 @@ def _add_assay(p: argparse.ArgumentParser, modes: bool = True) -> None:
 RUN_DESCRIPTION = """\
 Assess one multi-sample VCF/BCF without a truth set. vcq estimates false-
 positive non-reference genotype calls per sample per Mb and sensitivity
-with several independent estimators, pools them into an overall score and
-grade, and writes an interactive HTML report.
+with several independent estimators, reports each with its interval and how
+well they agree, and writes an interactive HTML report.
 
 Only autosomes 1-22 and X are analysed (named with or without 'chr').
 On GRCh37/GRCh38 every run first checks relatedness and projects ancestry
@@ -162,7 +162,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                                     "chr1,chr2); rates are then per Mb of these contigs")
     p.add_argument("--input-type", choices=["auto", "joint", "merged"], default="auto",
                    help="joint-genotyped, or merged from single-sample calls (e.g. bcftools merge); "
-                        "default auto-detects. Merged input gets bounded estimates and a score range")
+                        "default auto-detects. Merged input gets bounded estimates")
     _add_assay(p)
     p.add_argument("--out", required=True, help="output directory (created if needed)")
 
@@ -338,7 +338,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                             target_fraction=args.target_fraction, padding=args.padding)
         for label, info in manifest["modes"].items():
             print(f"{label:11s} true FP/Mb {info['fp_per_mb']:6.2f}  true sensitivity "
-                  f"{info['sensitivity']:.3f}  true score {info['score']:.1f}")
+                  f"{info['sensitivity']:.3f}")
         print(f"\nwritten to {args.out}")
     return 0
 

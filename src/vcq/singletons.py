@@ -28,10 +28,10 @@ MIN_OBSERVED_OVER_EXPECTED = 0.25
 #: The bundle comparison needs this many people (as ``rarefaction`` does).
 MIN_PEOPLE_EXPECTED = 10
 
-#: Prefix of the note on an estimate fitted to a flagged callset. Such an
-#: estimate is reported but not pooled (docs/decisions/0019).
+#: Prefix of the note on an estimate fitted to a flagged callset
+#: (docs/decisions/0019).
 CAVEAT = (
-    "Not pooled: the callset has almost no singletons (meta.singletons), so this fit "
+    "Unreliable: the callset has almost no singletons (meta.singletons), so this fit "
     "describes a spectrum whose first class was removed upstream. "
 )
 

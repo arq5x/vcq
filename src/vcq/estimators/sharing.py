@@ -43,7 +43,7 @@ REPLICATES = 500
 
 
 def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt_sq, r, k0, k1, outside):
-    """Sensitivity and the false share of family-private calls, pooled over pair directions.
+    """Sensitivity and the false share of family-private calls, summed over pair directions.
 
     For ``i`` heterozygous at a rare site, a relative ``j`` carries the allele
     by descent with probability ``r``, and otherwise through a chromosome not
@@ -126,21 +126,18 @@ class RareSharing:
         sens, phi, fp = at(every)
         if not np.isfinite(sens) or not np.isfinite(phi):
             return Skipped(self.name, "too few informative rare variants among relatives")
-        if ctx.point_only:
-            (s_low, s_high), (f_low, f_high) = (sens, sens), (fp, fp)
-        else:
-            rng = np.random.default_rng(0)
-            # Pairs in one family share calls (both children of one parent see
-            # the parent's errors), so whole families are resampled.
-            groups = clusters(pairs)
-            draws = np.array(
-                [
-                    at(np.concatenate([groups[k] for k in rng.integers(0, len(groups), len(groups))]))
-                    for _ in range(REPLICATES)
-                ]
-            )
-            s_low, s_high = np.nanpercentile(draws[:, 0], [2.5, 97.5])
-            f_low, f_high = np.nanpercentile(draws[:, 2], [2.5, 97.5])
+        rng = np.random.default_rng(0)
+        # Pairs in one family share calls (both children of one parent see
+        # the parent's errors), so whole families are resampled.
+        groups = clusters(pairs)
+        draws = np.array(
+            [
+                at(np.concatenate([groups[k] for k in rng.integers(0, len(groups), len(groups))]))
+                for _ in range(REPLICATES)
+            ]
+        )
+        s_low, s_high = np.nanpercentile(draws[:, 0], [2.5, 97.5])
+        f_low, f_high = np.nanpercentile(draws[:, 2], [2.5, 97.5])
 
         by_relationship = []
         for kind in sorted({p["relationship"] for p in pairs}):

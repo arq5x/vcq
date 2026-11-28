@@ -58,14 +58,14 @@ def test_unfiltered_calls_are_not_flagged(runs):
     assert SINGLETON_ESTIMATORS <= {e.estimator for e in r.estimates}
 
 
-def test_mac_filter_is_flagged_and_singleton_estimators_are_not_pooled(runs):
+def test_mac_filter_is_flagged_and_singleton_estimators_carry_a_caveat(runs):
     r = runs["mac2"]
     check = r.meta["singletons"]
     # Founder singletons shared with a child survive the filter, so the ratio
     # does not reach zero; it still falls below one.
     assert check["flagged"] and check["ratio"] < 1
-    # Decision 0019: they still run, reported but not pooled.
+    # Decision 0019: they still run, reported with a caveat.
     ran = [e for e in r.estimates if e.estimator in SINGLETON_ESTIMATORS]
     assert {e.estimator for e in ran} == SINGLETON_ESTIMATORS
-    assert not any(e.pooled for e in ran)
+    assert all(e.details.get("singletons_flagged") for e in ran)
     assert "RED FLAG" in r.summary()

@@ -21,10 +21,9 @@ from vcq.estimators.base import (  # noqa: E402
     register,
 )
 from vcq.results import RunResult  # noqa: E402
-from vcq.scoring import Score  # noqa: E402
 
 __all__ = [
-    "run", "RunResult", "Score",
+    "run", "RunResult",
     "Estimator", "Estimate", "Skipped", "Context", "Quantity", "Dependence", "register",
     "__version__",
 ]

@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from vcq.scoring.fit import heterogeneity
+from vcq.agreement import heterogeneity
 
 finite = st.floats(min_value=-100, max_value=100, allow_nan=False)
 positive = st.floats(min_value=0.05, max_value=20, allow_nan=False)

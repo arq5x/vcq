@@ -31,7 +31,6 @@ def test_simulated_merged_file_writes_non_carriers_as_missing(tiny):
 def test_joint_input_is_detected_as_joint(joint):
     assert joint.input["input_type"] == "joint" and joint.input["source"] == "auto"
     assert joint.meta["input_type"] == "joint"
-    assert joint.score.views is None and joint.score.input_type == "joint"
     assert all(e.missing_as is None for e in joint.estimates)
 
 
@@ -40,11 +39,6 @@ def test_merged_input_is_detected_and_bounded(merged, joint):
     assert merged.input["full_scan"]["unknown_fraction"] > 0.9
     readings = {e.missing_as for e in merged.estimates if e.estimator == "transmission"}
     assert "ref" in readings
-    s = merged.score
-    assert set(s.views) == {"ref", "unknown"}
-    assert s.low <= s.value <= s.high
-    assert s.low <= joint.score.low and s.high >= joint.score.high
-    assert {"A": 0, "B": 1, "C": 2}[s.grade] > {"A": 0, "B": 1, "C": 2}[joint.score.grade]
 
 
 def test_merged_estimates_that_do_not_depend_on_reference_calls_match_joint(merged, joint):
@@ -59,7 +53,7 @@ def test_override_reads_merged_input_as_joint(tiny, tiny_kwargs):
     r = vcq.run(tiny["modes"]["balanced"]["merged_vcf"], input_type="joint", **tiny_kwargs)
     assert r.input["input_type"] == "joint" and r.input["source"] == "override"
     assert r.input["detected"] == "merged"
-    assert r.score is None or r.score.views is None
+    assert all(e.missing_as is None for e in r.estimates)
 
 
 def test_cli_input_type_flag_and_json(tiny, tmp_path, capsys):
@@ -85,9 +79,10 @@ def test_cli_input_type_flag_and_json(tiny, tmp_path, capsys):
     assert code == 0
     assert "merged input (override)" in capsys.readouterr().out
     saved = json.load(open(os.path.join(out, "report.json")))
-    assert saved["schema_version"] == 7
+    assert saved["schema_version"] == 8
     assert saved["input"]["input_type"] == "merged"
-    assert saved["score"]["input_type"] == "merged" and set(saved["score"]["views"]) == {"ref", "unknown"}
+    assert "score" not in saved and "pooled" not in saved
+    assert {e["missing_as"] for e in saved["estimates"] if e["estimator"] == "transmission"} >= {"ref"}
     header = open(os.path.join(out, "estimates.tsv")).readline().rstrip("\n").split("\t")
     assert "missing_as" in header
 

@@ -402,7 +402,7 @@ def simulate(
     included). True variants are called on target (an ``OFF_TARGET_SHARE``
     share of off-target ones too), errors are planted over the target bases
     padded by ``padding`` bp, plus a few off-target errors, and the truth
-    (``fp_per_mb``, sensitivity, precision) counts on-target sites per
+    (``fp_per_mb``, sensitivity) counts on-target sites per
     target Mb. ``panel.vcf.gz`` holds on-target sites only, so an exome
     bundle built from it matches. The cohort generator is consumed exactly
     as for a genome; every exome-only draw uses a second generator seeded
@@ -527,13 +527,10 @@ def simulate(
             _write_vcf(merged_path, names, contigs, rows, with_ad=True, merged=merged)
         fp_per_mb = float(total["fp"].mean() / autosome_mb)
         sensitivity = float(total["retained"].sum() / total["true"].sum())
-        precision = float(total["retained"].sum() / (total["retained"].sum() + total["fp"].sum()))
         truth = {
             "label": label,
             "fp_per_mb": fp_per_mb,
             "sensitivity": sensitivity,
-            "precision": precision,
-            "score": 200 * precision * sensitivity / (precision + sensitivity),
             "settings": mode,
         }
         if territory is not None:

@@ -9,11 +9,12 @@
 ---
 
 `vcq` estimates the precision and completeness of a multi-sample VCF using
-population genetics, relatedness, and the data itself. It gives you an
-overall score, shows where calls are missing or unreliable, and tells you
-which of two callsets is better. The result is an interactive HTML report.
+population genetics, relatedness, and the data itself. Several independent
+estimators each report a false-positive rate and a sensitivity with an
+interval, say whether they agree, and show where calls are missing or
+unreliable. The result is an interactive HTML report.
 
-> **Status: prototype (0.0.1).** The pipeline, six estimators, scoring, and
+> **Status: prototype (0.0.1).** The pipeline, eight estimators, and
 > the report work end to end and are validated on simulated data only.
 > Nothing here has been run on real genomes yet. See
 > [docs/ROADMAP.md](docs/ROADMAP.md) for what is done and what is next.
@@ -66,14 +67,34 @@ On your own data:
 | `controls.tsv`  | Each positive control and how it was called       |
 | `report.json`   | Everything above, plus configuration and versions |
 
-The headline is a score from 0 to 100 with an interval and an evidence
-grade. This is real output from the simulated "balanced" callset, whose
-true score is 95.2:
+Each estimator reports false positives per sample per Mb and sensitivity
+with a 95% interval; vcq does not combine them into one number. This is
+real output from the simulated "balanced" callset, whose true rates are
+7.94 false positives per sample per Mb and a sensitivity of 0.914:
 
     vcq  balanced
-      score         95.7  (91.9 to 99.2)   grade A
-      precision    0.9892 (0.9890 to 0.9895)
-      sensitivity  0.9259 (0.8578 to 0.9939)
+      assay: genome
+      calls        686.1 non-reference genotype calls per sample per Mb
+      agreement     33.0  (Q 30.3 on 10 df, p 0.000764; disagree on fp_per_mb)
+      false positives per sample per Mb
+        allele_fraction     7.287  (7.130 to 7.475)
+        hemizygous          8.183  (7.833 to 8.533)
+        rarefaction         7.272  (3.792 to 10.753)
+        sharing             7.274  (7.030 to 7.504)
+        spectrum            7.233  (7.010 to 7.471)
+        titv                7.469  (7.006 to 7.931)
+        transmission        7.500  (7.175 to 7.810)
+      sensitivity (fraction of real non-reference genotypes called)
+        controls            0.885  (0.833 to 0.922)
+        rarefaction         0.895  (0.702 to 1.000)
+        sharing             0.927  (0.894 to 0.968)
+        spectrum            0.960  (0.940 to 0.985)
+        transmission        0.957  (0.943 to 0.970)
+
+The agreement line says whether the estimators disagree beyond their
+intervals (docs/agreement.md). Here the singleton-based estimators read
+a little low because they cannot see errors that recur across samples;
+`hemizygous` can, so it stands apart while being the closest to the truth.
 
 ## Do more
 
@@ -325,15 +346,16 @@ evidence.
 | `controls`        | Are your positive controls found?                 | Missed variants | Controls file |
 
 See [docs/estimators/](docs/estimators/) for the math and when each one
-fails, and [docs/score.md](docs/score.md) for how they are pooled
-(`spectrum` is reported but not pooled).
+fails, and [docs/agreement.md](docs/agreement.md) for how their agreement
+is measured. vcq does not combine them into one score
+(docs/decisions/0021-no-summary-score.md).
 
 ## Can I trust it?
 
 `vcq` reports estimates, not ground truth. Every number comes with an
-interval and a note on its main assumption. On simulated data the score
-lands within about 1.5 points of the truth and ranks callsets correctly;
-the results and the known biases are in
+interval and a note on its main assumption. On simulated data the
+estimators land near the truth, and where they miss, the miss is a known
+bias; the results are in
 [docs/validation.md](docs/validation.md). Validation on real data is the
 next milestone. If you have a truth set, use it; `vcq` is for the many
 cases where you do not.
@@ -345,14 +367,14 @@ cases where you do not.
 - Multi-sample VCF or BCF; an index enables parallel scanning
 - Human GRCh38 or the built-in simulated build
 - Not for somatic calls or structural variants
-- Without a pedigree, controls, or a bundle there is no sensitivity
-  estimator, so no overall score is given
+- Without a pedigree, controls, a bundle, or close relatives in the cohort
+  there is no sensitivity estimator
 
 ## Documentation
 
 [Architecture](docs/architecture.md) ·
 [Estimators](docs/estimators/) ·
-[Score definition](docs/score.md) ·
+[Estimator agreement](docs/agreement.md) ·
 [Validation](docs/validation.md) ·
 [Add an estimator](docs/how-to-add-an-estimator.md) ·
 [Roadmap](docs/ROADMAP.md) ·

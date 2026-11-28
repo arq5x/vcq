@@ -29,7 +29,6 @@ def test_every_estimator_runs_with_full_inputs(result):
         "hemizygous", "allele_fraction", "titv", "rarefaction", "spectrum", "sharing", "transmission", "controls",
     }
     assert result.skipped == []
-    assert result.score is not None and result.score.grade == "A"
 
 
 def test_estimates_are_well_formed(result):
@@ -40,18 +39,11 @@ def test_estimates_are_well_formed(result):
             assert 0 <= e.value <= 1
 
 
-def test_score_bounds(result):
-    s = result.score
-    assert 0 <= s.low <= s.value <= s.high <= 100
-    assert 0 <= s.precision[1] <= s.precision[0] <= s.precision[2] <= 1
-
-
 def test_vcf_only_run_skips_with_reasons(tiny):
     r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim")
     skipped = {s.estimator: s.reason for s in r.skipped}
     assert set(skipped) == {"rarefaction", "spectrum", "sharing", "transmission", "controls"}
     assert all(skipped.values())
-    assert r.score is None  # no sensitivity estimator without extra inputs
 
 
 def test_parallel_scan_equals_serial(tiny):
@@ -80,9 +72,12 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 7
-    assert {"score", "estimates", "skipped", "pooled", "samples", "chromosomes", "windows", "meta", "fit",
+    assert saved["schema_version"] == SCHEMA_VERSION == 8
+    assert {"estimates", "skipped", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input"} <= set(saved)
+    # No summary score (decision 0021).
+    assert not {"score", "pooled"} & set(saved) and "score_version" not in saved["meta"]
+    assert all("pooled" not in e for e in saved["estimates"])
     html = (tmp_path / "vcq.html").read_text()
     assert "Plotly" in html and '"label": "balanced"' in html
     assert "http://" not in html.split("<script>")[0]  # no remote assets in the page shell
@@ -176,7 +171,8 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
     code = main(["run", tiny["modes"]["balanced"]["vcf"], "--build", "sim", "--ped", tiny["ped"],
                  "--controls", tiny["controls"], "--bundle", bundle, "--out", out])
     assert code == 0
-    assert "score" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "false positives per sample per Mb" in printed and "score" not in printed
     assert os.path.exists(os.path.join(out, "vcq.html"))
 
 
@@ -205,7 +201,7 @@ def test_missing_singletons_lead_the_summary(result):
 
     flagged = {**result.meta["singletons"], "flagged": True, "reason": "Too few singletons: test."}
     lines = replace(result, meta={**result.meta, "singletons": flagged}).summary().splitlines()
-    # under the score, above the estimates
+    # near the top, above the estimates
     assert any("RED FLAG" in line and "Too few singletons" in line for line in lines[:6])
     assert not any("RED FLAG" in line for line in result.summary().splitlines())
 
@@ -232,12 +228,18 @@ def test_report_leads_with_missing_singletons(result, tmp_path):
     assert "Red flag" in flagged.stdout and "Too few singletons: test." in flagged.stdout
 
 
-def test_summary_marks_estimates_that_are_not_pooled(result):
-    """spectrum is a check, not pooled (decision 0013); the terminal says so."""
-    spectrum = [line for line in result.summary().splitlines() if line.strip().startswith("spectrum")]
-    assert spectrum and all("[not pooled]" in line for line in spectrum)
-    rarefaction = [line for line in result.summary().splitlines() if line.strip().startswith("rarefaction")]
-    assert rarefaction and not any("[not pooled]" in line for line in rarefaction)
+def test_summary_marks_estimates_fitted_without_singletons(result):
+    """Estimates fitted to a callset lacking singletons are marked unreliable (decision 0019)."""
+    from dataclasses import replace
+
+    marker = "[unreliable: no singletons]"
+    assert marker not in result.summary()
+    flagged = [replace(e, details={**e.details, "singletons_flagged": True}) if e.estimator == "spectrum" else e
+               for e in result.estimates]
+    lines = replace(result, estimates=flagged).summary().splitlines()
+    spectrum = [line for line in lines if line.strip().startswith("spectrum")]
+    assert spectrum and all(marker in line for line in spectrum)
+    assert not any(marker in line for line in lines if line.strip().startswith("rarefaction"))
 
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")

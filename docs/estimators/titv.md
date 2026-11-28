@@ -22,8 +22,8 @@ from the binomial variance of both fractions.
 ## When it fails
 
 - A callset that has lost its singletons (the missing-singletons flag,
-  `meta.singletons`, decision 0018): still runs, but is reported with a
-  caveat and not pooled (decision 0019).
+  `meta.singletons`, decision 0018): still runs, and its estimates carry a
+  caveat in their note (decision 0019).
 - Some artifacts are themselves transitions (cytosine deamination), which
   hides them.
 - The real transition fraction varies with context (CpG sites, coding

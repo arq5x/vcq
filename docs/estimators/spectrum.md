@@ -2,10 +2,8 @@
 
 ## What it estimates
 
-Both false-positive calls per sample per Mb (`fp_per_mb`; Mb of the run's territory, so target Mb on an exome, decision 0016) and sensitivity,
-reported as a check: neither enters the pooled score
-(docs/decisions/0013-spectrum-not-pooled.md), but both enter the
-estimator-agreement statistics. It also reports two diagnostics that are not pooled: the spectrum's
+Both false-positive calls per sample per Mb (`fp_per_mb`; Mb of the run's territory, so target Mb on an exome, decision 0016) and sensitivity.
+It also reports two diagnostics: the spectrum's
 **shape** (Kullback-Leibler divergence of observed from expected bin
 proportions, in bits per site) and **scale** (observed over expected
 variable sites).
@@ -50,8 +48,8 @@ misfit in every label to the call set.
 
 - No bundle, or fewer than ten unrelated people the bundle covers: skipped.
 - A callset that has lost its singletons (the missing-singletons flag,
-  `meta.singletons`, decision 0018): still runs, but is reported with a
-  caveat and not pooled (decision 0019).
+  `meta.singletons`, decision 0018): still runs, and its estimates carry a
+  caveat in their note (decision 0019).
 - A panel from another population, or a gnomAD group that does not describe
   the cohort (fine-scale structure within `nfe`, for example), shifts the
   expected shape and biases both parameters. Its demography dependence is
@@ -59,7 +57,7 @@ misfit in every label to the call set.
 - Dropout concentrated in a region or a sample is read as a smaller
   uniform miss rate. In the validation simulation (docs/validation.md),
   with 90% dropout over part of one chromosome, it overestimated
-  sensitivity by 0.05 to 0.07. This is why it is not pooled.
+  sensitivity by 0.05 to 0.07.
 - Errors that recur at a site across samples look like real shared
   variants and are not counted in `e` (about 10% low in simulation).
 - Relatives that are not pruned (third degree and beyond, or all relatives
