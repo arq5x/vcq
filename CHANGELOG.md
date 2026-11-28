@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Simpler report.** Five tabs instead of eleven: Genome summary
+  (chromosome heatmap, window density; the default), Sample Summary
+  (per-sample metrics, ancestry, het/hom-alt residuals against gnomAD),
+  Popgen Summary (carrier spectrum, rarefaction, private variants, SFS,
+  Ti/Tv, allele fraction), Relatedness (relatedness check, rare-variant
+  sharing) and Error Profiles (context numbers, one card per estimator
+  with its false positives per sample per Mb and sensitivity, estimator
+  agreement plots, every estimate, positive controls, transmission).
+  Deep links use the new slugs (`#popgen-summary`); the old tab names
+  still open the tab that now holds their views. The report shows no
+  summary score, grade, pooled estimate or pooled band, and reads none of
+  those fields; the Compare tab and the callset picker are gone. The
+  missing-singletons red flag sits above the tabs on every tab. New look:
+  a white page, Jost and IBM Plex Sans (with Futura and system fallbacks
+  offline), and a Wes Anderson palette (Darjeeling, Grand Budapest,
+  Fantastic Mr. Fox) whose five series colours are distinguishable for
+  every pair under protan and deutan simulation; the obs/exp heatmap is
+  a blue-grey-red diverging scale with a neutral midpoint. Works down to
+  phone width.
 - **Faster comparisons.** The paired bootstrap no longer reruns estimators
   with no pooled estimate (`spectrum`, and the singleton estimators of a
   flagged callset): they never entered a replicate's score, and the
