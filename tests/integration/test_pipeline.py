@@ -178,7 +178,7 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
 def test_every_report_tab_renders_with_spectrum_and_sharing(result, tmp_path):
-    """The Spectrum and Sharing tabs render from a run where both estimators ran (tests/report_smoke.js)."""
+    """Every tab renders, spectrum and sharing views included, from a run where both ran (tests/report_smoke.js)."""
     import subprocess
 
     assert {"spectrum", "sharing"} <= {e.estimator for e in result.estimates}
@@ -208,7 +208,7 @@ def test_missing_singletons_lead_the_summary(result):
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
 def test_report_leads_with_missing_singletons(result, tmp_path):
-    """A flagged callset gets a banner at the top of the overview (decision 0018)."""
+    """A flagged callset gets a banner above the tabs, on every tab (decision 0018)."""
     import subprocess
 
     result.write(str(tmp_path))

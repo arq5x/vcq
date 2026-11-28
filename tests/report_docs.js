@@ -8,7 +8,10 @@ const fs = require('fs');
 const [template, reportPath] = process.argv.slice(2);
 const html = fs.readFileSync(template, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+// The report reads no score fields (removed in schema 8); drop them from older JSON to prove it.
+const withoutScore = r => { delete r.score; delete r.pooled; if (r.meta) delete r.meta.score_version;
+  if (r.truth) { delete r.truth.score; delete r.truth.precision; } (r.estimates || []).forEach(e => delete e.pooled); return r; };
+const report = withoutScore(JSON.parse(fs.readFileSync(reportPath, "utf8")));
 const js = scripts[scripts.length - 1].replace('/*__DATA__*/null', JSON.stringify([report]));
 
 const elements = {};
@@ -26,7 +29,6 @@ declared.push('rel_trio_table', 'cards');
 assert(declared.length > 25, `only ${declared.length} plots and tables found`);
 
 for (const name of Object.keys(api.TABS)) {
-  if (name === 'compare') continue;
   api.setTab(name);
   api.render();
 }

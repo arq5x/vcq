@@ -4,112 +4,186 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vcq report</title>
+<!-- Optional web fonts. Offline, the stacks below fall back to Futura (macOS)
+     or the system sans, so the report still reads well without them. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@400;500;600&display=swap">
 <style>
-  :root { --ink:#0b0b0b; --muted:#5f5e5a; --line:#e1e0d9; --bg:#fcfcfb; --card:#ffffff;
-          --accent:#2a78d6; --warn:#eb6834; --good:#0f8a4f; --tint:#f1efe8; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
-  header { display:flex; align-items:center; gap:18px; padding:14px 28px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
-  header .meta { color:var(--muted); font-size:13px; }
-  main { max-width:1180px; margin:0 auto; padding:20px 28px 60px; }
-  nav { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:20px; flex-wrap:wrap; }
-  nav button, .pick button { font:inherit; background:none; border:none; padding:9px 14px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
-  nav button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
-  .pick { display:flex; gap:6px; margin-left:auto; align-items:center; }
-  .pick button { border:1px solid var(--line); border-radius:8px; padding:5px 12px; }
-  .pick button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
-  h2 { font-size:17px; margin:26px 0 4px; font-weight:600; }
-  p.lead { color:var(--muted); margin:0 0 10px; max-width:860px; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; }
-  .card { background:var(--tint); border-radius:10px; padding:14px 16px; }
-  .card .k { font-size:13px; color:var(--muted); }
-  .card .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .card .s { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .card.hero .v { font-size:44px; }
-  .grade { display:inline-block; padding:1px 9px; border-radius:6px; background:var(--ink); color:#fff; font-size:13px; font-weight:600; vertical-align:middle; margin-left:8px; }
-  .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; }
-  .plot { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px; min-height:360px; }
-  table { border-collapse:collapse; width:100%; font-size:13px; background:var(--card); }
-  th, td { text-align:left; padding:6px 9px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
-  th { cursor:pointer; color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--card); }
-  tr.sel td { background:#e6f1fb; }
-  .scroll { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
-  .verdict { background:var(--card); border-left:3px solid var(--accent); padding:8px 14px; margin:10px 0; }
-  .verdict.redflag { border-left:6px solid #a32d2d; background:#fbeaea; color:#5a1414; margin:4px 0 16px; }
-  .truth { color:var(--good); }
-  .tag { font-size:12px; padding:1px 7px; border-radius:5px; background:var(--tint); color:var(--muted); }
-  .tag.bad { background:#fbe9e2; color:#993c1d; }
-  select { font:inherit; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
-  .controls { display:flex; gap:14px; align-items:center; margin:8px 0; color:var(--muted); font-size:13px; flex-wrap:wrap; }
+  /* Palette: Wes Anderson films (R package wesanderson). The five series
+     colours pass the dataviz validator for every pair under protan and
+     deutan simulation (OKLab ΔE ≥ 10) and are ≥ 3:1 against white.
+     Text colours meet WCAG AA (4.5:1) on their backgrounds. Keep in step
+     with the JS constants C below. */
+  :root {
+    --petrol:#046C9A;    /* Darjeeling2 */
+    --rust:#D67236;      /* GrandBudapest1 */
+    --teal:#00A08A;      /* Darjeeling1 */
+    --periwinkle:#7294D4;/* GrandBudapest2 */
+    --crimson:#B40F20;   /* FantasticFox1 */
+    --gold:#E1AF00;      /* Zissou1: decoration only, too light for marks or text */
+    --ink:#1C1E21; --muted:#5D6066; --faint:#8B8E94;
+    --line:#E3E4E7; --line-strong:#C9CBD0;
+    --bg:#FFFFFF; --surface:#F6F7F8; --select:#E3EFF5;
+    --flag-bg:#FBEEEE; --flag-ink:#6E0C14;
+    --font:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --display:Jost, Futura, "Century Gothic", "Avenir Next", "IBM Plex Sans", system-ui, sans-serif;
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+    --radius:6px;
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; font:15px/1.55 var(--font); color:var(--ink); background:var(--bg); }
+  code { font-size:.9em; background:var(--surface); padding:0 var(--s1); border-radius:3px; }
+
+  /* Header: title, run description, JSON download; a thin film-strip of the palette under it. */
+  .top { display:flex; align-items:center; gap:var(--s4); padding:var(--s4) var(--s5); flex-wrap:wrap; max-width:1240px; margin:0 auto; }
+  .brand { display:flex; align-items:center; gap:var(--s3); min-width:0; flex:1 1 320px; }
+  .brand svg { flex:none; }
+  .brand h1 { font:500 21px/1.2 var(--display); letter-spacing:.01em; margin:0; }
+  .meta { color:var(--muted); font-size:13px; margin-top:2px; overflow-wrap:anywhere; }
+  .strip { display:flex; height:4px; }
+  .strip span { flex:1; }
+  .btn { font:500 13px var(--font); background:var(--bg); color:var(--ink); border:1px solid var(--line-strong); border-radius:var(--radius);
+         padding:6px var(--s3); cursor:pointer; white-space:nowrap; }
+  .btn:hover { border-color:var(--petrol); color:var(--petrol); }
+  .btn:focus-visible, nav button:focus-visible, .info:focus-visible, th:focus-visible { outline:2px solid var(--petrol); outline-offset:2px; }
+
+  /* Tabs: sticky, scroll sideways on a narrow screen instead of wrapping. */
+  nav { position:sticky; top:0; z-index:40; background:rgba(255,255,255,.96); border-bottom:1px solid var(--line);
+        backdrop-filter:saturate(1.4) blur(6px); }
+  nav .in { max-width:1240px; margin:0 auto; padding:0 var(--s5); display:flex; gap:var(--s1); overflow-x:auto; scrollbar-width:none; }
+  nav .in::-webkit-scrollbar { display:none; }
+  nav button { font:500 14.5px var(--display); letter-spacing:.02em; background:none; border:0; border-bottom:2px solid transparent;
+               padding:var(--s3) var(--s3) 10px; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  nav button:hover { color:var(--ink); }
+  nav button.on { color:var(--ink); border-bottom-color:var(--petrol); }
+
+  main { max-width:1240px; margin:0 auto; padding:var(--s5) var(--s5) var(--s7); }
   section { display:none; } section.on { display:block; }
-  .export { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:6px 0 4px; font-size:12.5px; color:var(--muted); }
-  .export button, header .dl { font:inherit; font-size:12.5px; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer; color:var(--ink); }
-  .export button:hover, header .dl:hover { border-color:var(--accent); }
-  /* "About this plot": hover or focus shows the explanation, a click pins it. */
+  h2 { font:500 18px/1.3 var(--display); letter-spacing:.01em; margin:var(--s6) 0 var(--s1); }
+  section > h2:first-child, .eyebrow + h2 { margin-top:var(--s2); }
+  .eyebrow { font:600 12px var(--display); letter-spacing:.12em; text-transform:uppercase; color:var(--petrol);
+             margin:var(--s7) 0 0; padding-top:var(--s5); border-top:1px solid var(--line); }
+  section > .eyebrow:first-child { margin-top:0; padding-top:0; border-top:0; }
+  p.lead { color:var(--muted); margin:0 0 var(--s3); max-width:78ch; }
+
+  /* Summary: context numbers, then one card per estimator. */
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap:1px; background:var(--line);
+           border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; margin-bottom:var(--s4); }
+  .stat { background:var(--bg); padding:var(--s3) var(--s4); }
+  .stat .k, .est .k { font-size:12.5px; color:var(--muted); }
+  .stat .v { font:500 24px/1.25 var(--display); font-variant-numeric:tabular-nums; }
+  .stat .s { font-size:12.5px; color:var(--muted); overflow-wrap:anywhere; }
+  .ests { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap:var(--s3); }
+  .est { border:1px solid var(--line); border-radius:var(--radius); padding:var(--s3) var(--s4); background:var(--bg); }
+  .est.caveat { border-color:#E8C3C6; }
+  .est h3 { font:500 16px/1.3 var(--display); margin:0; display:flex; align-items:center; gap:var(--s2); flex-wrap:wrap; }
+  .est .row { display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); margin-top:var(--s2); }
+  .est .v { font:500 20px/1.2 var(--display); font-variant-numeric:tabular-nums; }
+  .est .ci { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
+  .est .none { color:var(--faint); }
+  .est .warn { margin-top:var(--s2); font-size:12.5px; color:var(--flag-ink); }
+  .truth { color:var(--teal); }
+  .tag { font:500 11.5px var(--font); letter-spacing:.02em; padding:1px 7px; border-radius:20px; border:1px solid var(--line-strong); color:var(--muted); }
+  .tag i { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:1px; }
+  .tag.flag { border-color:#E8C3C6; color:var(--flag-ink); background:var(--flag-bg); }
+
+  /* Findings and notices. */
+  .notes { margin:var(--s4) 0 0; padding:0; list-style:none; border-top:1px solid var(--line); }
+  .notes li { padding:var(--s2) 0 var(--s2) var(--s4); border-bottom:1px solid var(--line); position:relative; max-width:110ch; }
+  .notes li::before { content:""; position:absolute; left:2px; top:1.05em; width:6px; height:6px; border-radius:50%; background:var(--petrol); }
+  .notes li.dim { color:var(--muted); }
+  .notes li.dim::before { background:var(--line-strong); }
+  .notice { color:var(--muted); background:var(--surface); border-radius:var(--radius); padding:var(--s2) var(--s4); margin:var(--s2) 0; }
+  .flagbox { background:var(--flag-bg); color:var(--flag-ink); border-left:4px solid var(--crimson); border-radius:0 var(--radius) var(--radius) 0;
+             padding:var(--s3) var(--s4); margin:0 0 var(--s5); }
+  .flagbox b:first-child { display:block; font:600 12px var(--display); letter-spacing:.12em; text-transform:uppercase; margin-bottom:2px; }
+  .flagwrap { max-width:1240px; margin:0 auto; padding:0 var(--s5); }
+  .flagwrap .flagbox { margin:var(--s3) 0; }
+  .skips { list-style:none; margin:var(--s2) 0 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:var(--s1) var(--s5); color:var(--muted); font-size:14px; }
+  .skips b { color:var(--ink); font-weight:500; }
+
+  /* Plots. */
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap:var(--s4); }
+  .grid2 + .grid2, .docwrap + .grid2, .grid2 + .docwrap { margin-top:var(--s4); }
+  .plot { background:var(--bg); border:1px solid var(--line); border-radius:var(--radius); padding:var(--s2); min-height:360px; }
+  .plot.is-empty { min-height:0; }
+  .plot.is-empty p { margin:0; padding:var(--s2) var(--s2); color:var(--muted); }
+  .plot.is-hidden { display:none; }
+  .controls { display:flex; gap:var(--s3) var(--s4); align-items:center; margin:var(--s2) 0 var(--s3); color:var(--muted); font-size:13.5px; flex-wrap:wrap; }
+  .controls label { display:flex; align-items:center; gap:var(--s2); }
+  select { font:inherit; color:var(--ink); padding:5px var(--s2); border:1px solid var(--line-strong); border-radius:var(--radius); background:var(--bg); max-width:100%; }
+  #selname b { color:var(--ink); }
+
+  /* Tables. */
+  .scroll { max-height:440px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius); }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; background:var(--bg); }
+  th, td { text-align:left; padding:7px var(--s3); border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; vertical-align:top; }
+  td.num, th.num { text-align:right; white-space:nowrap; }
+  th { position:sticky; top:0; z-index:1; background:var(--surface); color:var(--muted); font-weight:600; font-size:12px; letter-spacing:.03em;
+       cursor:pointer; white-space:nowrap; user-select:none; box-shadow:inset 0 -1px 0 var(--line-strong); border-bottom:0; }
+  th:hover { color:var(--ink); }
+  th.sorted::after { content:" ▲"; font-size:9px; color:var(--petrol); }
+  th.sorted.desc::after { content:" ▼"; }
+  tbody tr:hover td { background:#FAFAFB; }
+  tbody tr:last-child td { border-bottom:0; }
+  tr.sel td, tr.sel:hover td { background:var(--select); }
+  tr[data-s]:not([data-s=""]) { cursor:pointer; }
+
+  /* Export bars and "About this plot". */
+  .export { display:flex; justify-content:flex-end; align-items:center; gap:var(--s2); margin:var(--s2) 0 var(--s1); font-size:12.5px; color:var(--muted); }
+  .export button { font:500 12.5px var(--font); background:var(--bg); border:1px solid var(--line-strong); border-radius:var(--radius); padding:3px 10px; cursor:pointer; color:var(--ink); }
+  .export button:hover { border-color:var(--petrol); color:var(--petrol); }
   .docwrap { position:relative; min-width:0; }
-  .dochead { position:relative; display:flex; justify-content:flex-end; margin:0 0 4px; }
-  .docwrap.tbl > .dochead { position:absolute; left:0; top:0; margin:6px 0 0; z-index:5; }
-  .docwrap.tbl > .export { min-height:26px; }
-  .info { font:inherit; font-size:12.5px; background:none; border:1px solid transparent; border-radius:6px; padding:2px 8px; cursor:help; color:var(--accent); }
-  .info:hover, .dochead.pinned .info { border-color:var(--line); background:var(--card); }
-  .doc { display:none; position:absolute; top:100%; right:0; z-index:30; width:min(600px, 92vw); max-height:72vh; overflow:auto;
-         background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.14);
-         padding:12px 16px; font-size:13.5px; line-height:1.5; color:var(--ink); text-align:left; }
+  .dochead { position:relative; display:flex; justify-content:flex-end; margin:0 0 var(--s1); }
+  .docwrap.tbl > .dochead { position:absolute; left:0; top:0; margin:var(--s2) 0 0; z-index:5; }
+  .docwrap.tbl > .export { min-height:28px; }
+  .docwrap.sum > .dochead { margin-top:calc(-1 * var(--s1)); }
+  .info { font:500 12.5px var(--font); background:none; border:1px solid transparent; border-radius:var(--radius); padding:2px var(--s2); cursor:help; color:var(--petrol); }
+  .info:hover, .dochead.pinned .info { border-color:var(--line-strong); background:var(--bg); }
+  .doc { display:none; position:absolute; top:100%; right:0; z-index:30; width:min(620px, calc(100vw - 32px)); max-height:72vh; overflow:auto;
+         background:var(--bg); border:1px solid var(--line-strong); border-radius:var(--radius); box-shadow:0 10px 30px rgba(20,24,30,.14);
+         padding:var(--s3) var(--s4); font-size:13.5px; line-height:1.55; color:var(--ink); text-align:left; }
   .docwrap.tbl .doc { left:0; right:auto; }
   .dochead:hover .doc, .dochead:focus-within .doc, .dochead.pinned .doc { display:block; }
-  .doc h4 { margin:0 0 6px; font-size:14.5px; }
-  .doc p { margin:6px 0; }
+  .doc h4 { margin:0 0 var(--s2); font:500 15px var(--display); }
+  .doc p { margin:var(--s2) 0; }
   .doc .lbl { font-weight:600; }
-  .doc code { font-size:12.5px; background:var(--tint); padding:0 4px; border-radius:4px; }
-  .doc .src { color:var(--muted); font-size:12.5px; border-top:1px solid var(--line); padding-top:6px; margin-top:8px; }
+  .doc .src { color:var(--muted); font-size:12.5px; border-top:1px solid var(--line); padding-top:var(--s2); margin-top:var(--s3); }
+
+  @media (max-width:640px) {
+    body { font-size:14.5px; }
+    .top { padding:var(--s3) var(--s4); }
+    nav .in { padding:0 var(--s2); }
+    main { padding:var(--s4) var(--s4) var(--s6); }
+    .brand h1 { font-size:18px; }
+    .brand svg { width:64px; height:32px; }
+    .plot { padding:var(--s1); }
+    .stat .v { font-size:21px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <svg width="92" height="46" viewBox="200 76 350 176" role="img" aria-label="vcq" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16">
-    <path d="M228 92L268 180L308 92" stroke="#0b0b0b"/><path d="M413.7 107.7A44 44 0 1 0 413.7 164.3" stroke="#0b0b0b"/>
-    <circle cx="490" cy="136" r="44" stroke="#0b0b0b"/><line x1="534" y1="92" x2="534" y2="236" stroke="#0b0b0b"/>
-    <path d="M468 138L484 154L512 118" stroke="#2a78d6" stroke-width="12"/>
-  </svg>
-  <div><div style="font-weight:600">Variant call quality report</div><div class="meta" id="meta"></div></div>
-  <div class="pick" id="pick"></div>
-  <button class="dl" id="dl_json" title="Everything in this report, as report.json">Download report JSON</button>
+  <div class="top">
+    <div class="brand">
+      <svg width="80" height="40" viewBox="200 76 350 176" role="img" aria-label="vcq" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16">
+        <path d="M228 92L268 180L308 92" stroke="#1C1E21"/><path d="M413.7 107.7A44 44 0 1 0 413.7 164.3" stroke="#1C1E21"/>
+        <circle cx="490" cy="136" r="44" stroke="#1C1E21"/><line x1="534" y1="92" x2="534" y2="236" stroke="#1C1E21"/>
+        <path d="M468 138L484 154L512 118" stroke="#D67236" stroke-width="12"/>
+      </svg>
+      <div><h1>Variant call quality</h1><div class="meta" id="meta"></div></div>
+    </div>
+    <button class="btn" id="dl_json" title="Everything in this report, as report.json">Download report JSON</button>
+  </div>
+  <div class="strip" aria-hidden="true"><span style="background:var(--petrol)"></span><span style="background:var(--teal)"></span><span style="background:var(--gold)"></span><span style="background:var(--rust)"></span><span style="background:var(--crimson)"></span></div>
 </header>
+<div class="flagwrap" id="redflags"></div>
+<nav aria-label="Report sections"><div class="in" id="nav" role="tablist"></div></nav>
 <main>
-  <nav id="nav"></nav>
 
-  <section id="overview">
-    <div id="redflags"></div>
-    <div class="cards" id="cards"></div>
-    <div id="verdicts"></div>
-    <h2>Do the estimators agree?</h2>
-    <p class="lead">Each row is an independent estimator with its 95% interval. The shaded band is the pooled estimate; hollow markers are reported as checks and not pooled. Overlapping intervals mean a trustworthy answer; a lone outlier points to a violated assumption.</p>
-    <div class="grid2"><div class="plot" id="agree_fp"></div><div class="plot" id="agree_sens"></div></div>
-    <h2>Estimators</h2>
-    <div class="scroll"><table id="est_table"></table></div>
-    <div id="skipped"></div>
-  </section>
-
-  <section id="samples">
-    <h2>Which samples are outliers?</h2>
-    <p class="lead">Click a point or a table row to select a sample. The selection is highlighted in every view, including the chromosome heatmap. Variant counts differ by ancestry, so each sample is flagged against others of its predicted ancestry when that group has at least 10 samples, and against the whole cohort otherwise.</p>
-    <div class="controls">x <select id="sx"></select> y <select id="sy"></select> colour <select id="sc"><option>ancestry</option><option>sex</option><option>founder</option><option>outlier</option></select><span id="selname"></span></div>
-    <div class="plot" id="sample_scatter" style="min-height:420px"></div>
-    <h2>Per-sample metrics</h2>
-    <div class="scroll"><table id="sample_table"></table></div>
-  </section>
-
-  <section id="frequency">
-    <h2>Does discovery grow like a real population?</h2>
-    <p class="lead">Real variants are shared, so new samples mostly rediscover known sites. Independent errors add a constant number of new sites per sample: an excess slope on the left plot and a floor on the right.</p>
-    <div class="grid2"><div class="plot" id="rare_curve"></div><div class="plot" id="rare_private"></div></div>
-    <div class="grid2" style="margin-top:14px"><div class="plot" id="sfs"></div><div class="plot" id="titv"></div></div>
-    <h2>Are singleton heterozygotes shaped like real ones?</h2>
-    <p class="lead">Allele fraction of singleton hets (bars) against this cohort's hets at common sites (real) and the error shape. Mass under the error curve is the false-positive fraction.</p>
-    <div class="plot" id="ab"></div>
-  </section>
-
-  <section id="genome">
+  <section id="tab-genome-summary">
     <h2>Are variants distributed across chromosomes as expected?</h2>
     <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome. A cold column is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
@@ -118,90 +192,137 @@
     <div class="plot" id="windows"></div>
   </section>
 
-  <section id="ancestry">
+  <section id="tab-sample-summary">
+    <p class="eyebrow">Per-sample metrics</p>
+    <h2>Which samples are outliers?</h2>
+    <p class="lead">Click a point or a table row to select a sample; it stays highlighted in every view, including the chromosome heatmap. Variant counts differ by ancestry, so each sample is flagged against others of its predicted ancestry when that group has at least 10 samples, and against the whole cohort otherwise.</p>
+    <div class="controls"><label>x <select id="sx"></select></label><label>y <select id="sy"></select></label><label>colour <select id="sc"><option>ancestry</option><option>sex</option><option>founder</option><option>outlier</option></select></label><span id="selname"></span></div>
+    <div class="plot" id="sample_scatter" style="min-height:440px"></div>
+    <h2>Per-sample table</h2>
+    <div class="scroll"><table id="sample_table"></table></div>
+    <p class="eyebrow">Ancestry</p>
     <h2>What is each sample's genetic ancestry?</h2>
-    <p class="lead">Each sample is projected onto the 1000 Genomes reference panel at its ~24,000 sites and labelled with the nearest super-population; labels below a probability of 0.65 are UNKNOWN. Heterozygosity differs by ancestry, so outlier flags compare each sample with its own group. Click a point to select a sample.</p>
+    <p class="lead">Each sample is projected onto the 1000 Genomes reference panel at its ~24,000 sites and labelled with the nearest super-population; labels below a probability of 0.65 are UNKNOWN.</p>
     <div id="anc_note"></div>
     <div class="grid2"><div class="plot" id="anc_pc12" style="min-height:420px"></div><div class="plot" id="anc_pc34" style="min-height:420px"></div></div>
     <h2>Samples by ancestry</h2>
     <div class="scroll"><table id="anc_table"></table></div>
+    <h2>Does each sample carry the genotypes its ancestry predicts?</h2>
+    <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in jackknife standard errors (over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error.</p>
+    <div class="grid2"><div class="plot" id="spec_het"></div><div class="plot" id="spec_hom"></div></div>
   </section>
 
-  <section id="relatedness">
+  <section id="tab-popgen-summary">
+    <p class="eyebrow">Carrier spectrum</p>
+    <h2>Which samples does the carrier spectrum count?</h2>
+    <p class="lead">The spectrum counts unrelated people: founders with duplicates and first- and second-degree relatives pruned, because relatives turn singletons into doubletons. With a gnomAD bundle, only samples whose ancestry it covers are counted, and the bundle is weighted by their ancestry labels.</p>
+    <div id="spec_note"></div>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="spec_pruned"></table></div>
+    <h2>Does the carrier spectrum have the expected shape and size?</h2>
+    <p class="lead">Observed over expected sites by number of carriers. False positives raise the singleton bar; missed genotypes move sites to fewer carriers and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
+    <div class="grid2"><div class="plot" id="spec_ratio"></div><div class="plot" id="spec_counts"></div></div>
+    <h2>Is the misfit in one ancestry or in all of them?</h2>
+    <p class="lead">The same fit for each ancestry label against its own gnomAD group. A misfit in one label points to the reference panel; a misfit in every label points to the callset.</p>
+    <div id="spec_labels_note"></div>
+    <div class="scroll"><table id="spec_labels"></table></div>
+    <p class="eyebrow">Discovery and allele frequency</p>
+    <h2>Does discovery grow like a real population?</h2>
+    <p class="lead">Real variants are shared, so new samples mostly rediscover known sites. Independent errors add a constant number of new sites per sample: an excess slope on the left plot and a floor on the right.</p>
+    <div class="grid2"><div class="plot" id="rare_curve"></div><div class="plot" id="rare_private"></div></div>
+    <div class="grid2"><div class="plot" id="sfs"></div><div class="plot" id="titv"></div></div>
+    <h2>Are singleton heterozygotes shaped like real ones?</h2>
+    <p class="lead">Allele fraction of singleton hets (bars) against this cohort's hets at common sites (real) and the error shape. Mass under the error curve is the false-positive fraction.</p>
+    <div class="plot" id="ab"></div>
+  </section>
+
+  <section id="tab-relatedness">
+    <p class="eyebrow">Relatedness</p>
     <h2>Who is related to whom?</h2>
-    <p class="lead">Relatedness between every pair of samples (KING-robust, twice the kinship coefficient) at the ~24,000 genome-wide reference sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Parent and child share an allele at every site, so their share of opposite homozygotes (IBS0) is near zero; siblings have some. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
+    <p class="lead">Relatedness between every pair of samples (KING-robust, twice the kinship coefficient) at the ~24,000 genome-wide reference sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
     <div id="rel_note"></div>
     <div class="plot" id="rel_scatter" style="min-height:420px"></div>
     <h2>Pairs</h2>
     <div class="scroll"><table id="rel_table"></table></div>
     <div id="rel_trios"></div>
-  </section>
-
-  <section id="spectrum">
-    <h2>Which samples does the carrier spectrum count?</h2>
-    <p class="lead">The spectrum counts unrelated people: founders with duplicates and first- and second-degree relatives pruned, because relatives turn singletons into doubletons. With a gnomAD bundle, only samples whose ancestry it covers are counted, and the bundle is weighted by their ancestry labels.</p>
-    <div id="spec_note"></div>
-    <div class="scroll" style="margin-top:10px"><table id="spec_pruned"></table></div>
-    <h2>Does the carrier spectrum have the expected shape and size?</h2>
-    <p class="lead">Observed over expected sites by number of carriers. False positives raise the singleton bar; missed genotypes move sites to fewer carriers and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
-    <div class="grid2"><div class="plot" id="spec_ratio"></div><div class="plot" id="spec_counts"></div></div>
-    <h2>Is the misfit in one ancestry or in all of them?</h2>
-    <p class="lead">The same fit for each ancestry label against its own gnomAD group. A misfit in one label points to the reference panel; a misfit in every label points to the call set.</p>
-    <div class="scroll"><table id="spec_labels"></table></div>
-    <h2>Does each sample carry the genotypes its ancestry predicts?</h2>
-    <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in jackknife standard errors (over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error. Click a point to select a sample.</p>
-    <div class="grid2"><div class="plot" id="spec_het"></div><div class="plot" id="spec_hom"></div></div>
-  </section>
-  <section id="sharing">
+    <p class="eyebrow">Rare-variant sharing</p>
     <h2>Do relatives share rare variants as often as they should?</h2>
     <p class="lead">A rare variant carried by one person is carried by a relative with probability r: 1 for duplicates, 0.5 for parent-child and siblings, 0.25 for second-degree relatives. Rare variants seen also outside the family are real, so their sharing measures sensitivity; variants private to the family also hold the false positives, which are never shared.</p>
     <div class="plot" id="share_rel" style="min-height:380px"></div>
-    <div class="scroll" style="margin-top:14px"><table id="share_rel_table"></table></div>
-    <h2>Pairs</h2>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="share_rel_table"></table></div>
+    <h2>Sharing for each pair</h2>
     <div class="plot" id="share_pairs" style="min-height:400px"></div>
-    <div class="scroll" style="margin-top:14px"><table id="share_pair_table"></table></div>
-  </section>
-  <section id="transmission">
-    <h2>Do parental variants reach the children?</h2>
-    <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
-    <div class="plot" id="trio" style="min-height:420px"></div>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="share_pair_table"></table></div>
   </section>
 
-  <section id="controls">
+  <section id="tab-error-profiles">
+    <div id="cards"></div>
+    <ul class="notes" id="verdicts"></ul>
+    <h2>Do the estimators agree?</h2>
+    <p class="lead">Each row is an independent estimator with its 95% interval. Overlapping intervals mean methods with different assumptions reach the same answer; a lone outlier points to an assumption that fails on this callset.</p>
+    <div class="grid2"><div class="plot" id="agree_fp"></div><div class="plot" id="agree_sens"></div></div>
+    <h2>Every estimate</h2>
+    <p class="lead">Each estimator says in its note what it assumed and when not to trust it.</p>
+    <div class="scroll"><table id="est_table"></table></div>
+    <div id="skipped"></div>
+    <p class="eyebrow">Direct checks</p>
     <h2>Were the positive controls detected?</h2>
     <p class="lead">Each control is a variant known to be present in a specific sample. Misses are labelled by how they were missed.</p>
     <div class="plot" id="ctrl_bar" style="min-height:260px"></div>
-    <div class="scroll" style="margin-top:14px"><table id="ctrl_table"></table></div>
-  </section>
-
-  <section id="compare">
-    <h2>Which callset is better?</h2>
-    <p class="lead">Overall score with interval for each callset. Green diamonds mark the true value when the data is simulated.</p>
-    <div class="plot" id="cmp_score"></div>
-    <div class="grid2" style="margin-top:14px"><div class="plot" id="cmp_fp"></div><div class="plot" id="cmp_sens"></div></div>
-    <h2>Summary</h2>
-    <div class="scroll"><table id="cmp_table"></table></div>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="ctrl_table"></table></div>
+    <h2>Do parental variants reach the children?</h2>
+    <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
+    <div class="plot" id="trio" style="min-height:420px"></div>
   </section>
 </main>
 
 <script>/*__PLOTLY__*/</script>
 <script>
 const DATA = /*__DATA__*/null;
-const INK = '#0b0b0b', ACCENT = '#2a78d6', WARN = '#eb6834', GOOD = '#0f8a4f', GREY = '#b4b2a9';
-const PALETTE = [ACCENT, WARN, '#1baf7a', '#eda100', '#6250d6'];
+// Colours: defined once, mirrored by the CSS custom properties above. The
+// five series hues are from Wes Anderson palettes (R wesanderson) and pass
+// colour-vision checks for every pair; grey is for "no category".
+const C = {petrol: '#046C9A', rust: '#D67236', teal: '#00A08A', periwinkle: '#7294D4', crimson: '#B40F20',
+  ink: '#1C1E21', muted: '#5D6066', grey: '#A9ACB2', greyLight: '#D3D5D9', grid: '#ECEDEF', axis: '#C9CBD0', neutral: '#F1F1EF'};
+const INK = C.ink, GREY = C.grey;
+const PALETTE = [C.petrol, C.rust, C.teal, C.periwinkle, C.crimson];
+const ANCESTRY_COLOURS = {AFR: C.rust, AMR: C.crimson, EAS: C.teal, EUR: C.petrol, SAS: C.periwinkle, UNKNOWN: C.grey};
+const RELATIONSHIP_COLOURS = {duplicate: C.crimson, 'parent-child': C.rust, siblings: C.teal, 'second-degree': C.periwinkle, unrelated: C.grey, 'not judged': C.greyLight};
+const SEX_COLOURS = {female: C.rust, male: C.petrol};
+const DIVERGING = [[0, C.petrol], [0.5, C.neutral], [1, C.crimson]];  // obs/exp heatmap, neutral grey at 1
+const FONT = '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const DISPLAY = 'Jost, Futura, "Century Gothic", "Avenir Next", ' + FONT;
 // No modebar button may send data off the machine: Plotly's Chart Studio
 // buttons ("Share chart", "Edit in Chart Studio") are off.
 const CFG = {displaylogo: false, responsive: true, displayModeBar: 'hover', showSendToCloud: false, showEditInChartStudio: false,
   modeBarButtonsToRemove: ['lasso2d', 'select2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d', 'sendDataToCloud']};
-let cur = 0, selected = null, tab = 'overview';
+// The report shows one callset; build_html still takes a list, and the first entry is drawn.
+let cur = 0, selected = null, tab = 'genome-summary';
 const $ = id => document.getElementById(id);
 const fmt = (x, d = 2) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
+const fmtRate = x => x == null || Number.isNaN(x) ? '–' : Math.abs(x) < 0.1 && x !== 0 ? Number(x).toFixed(3) : Number(x).toFixed(2);
 const R = () => DATA[cur];
 const est = (r, name, q) => r.estimates.find(e => e.estimator === name && (!q || e.quantity === q));
-const base = (title, extra = {}) => Object.assign({title: {text: title, font: {size: 14}, x: 0.02, xanchor: 'left'}, margin: {l: 62, r: 18, t: 42, b: 48},
-  font: {family: 'inherit', size: 12, color: INK}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-  xaxis: {gridcolor: '#eeede8', zeroline: false}, yaxis: {gridcolor: '#eeede8', zeroline: false}, showlegend: true,
-  legend: {orientation: 'h', y: -0.32}}, extra);
+// An estimate built on singletons from a callset that has lost them (decision 0019).
+const caveated = e => !!(e.details && e.details.singletons_flagged);
+// Notes in reports made before schema 8 speak of pooling into a score; the
+// report shows no score, so that wording becomes a plain caveat.
+const cleanNote = s => String(s || "").replace(/^Not pooled:\s*/, "Caveat: ").replace(/Reported as a check, not pooled into the score: (\w)/, (_, c) => c.toUpperCase());
+const AXIS = {gridcolor: C.grid, zeroline: false, linecolor: C.axis, showline: true, ticks: 'outside', ticklen: 4, tickcolor: C.axis, automargin: true,
+  title: {font: {size: 12.5, color: C.muted}}};
+function base(title, extra = {}) {
+  const layout = Object.assign({title: {text: title, font: {family: DISPLAY, size: 15, color: INK}, x: 0.01, xanchor: 'left'},
+    margin: {l: 62, r: 18, t: title ? 44 : 16, b: 48},
+    font: {family: FONT, size: 12, color: INK}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    showlegend: true, legend: {orientation: 'h', y: -0.28, font: {size: 12}},
+    hoverlabel: {bgcolor: '#FFFFFF', bordercolor: C.axis, font: {family: FONT, size: 12, color: INK}},
+    colorway: PALETTE, modebar: {bgcolor: "rgba(0,0,0,0)", color: C.grey, activecolor: C.petrol}}, extra);
+  // Axis settings merge so a plot can set a title or scale without losing the house style.
+  layout.xaxis = Object.assign({}, AXIS, extra.xaxis || {});
+  layout.yaxis = Object.assign({}, AXIS, extra.yaxis || {});
+  return layout;
+}
+const axisTitle = text => ({text, font: {size: 12.5, color: C.muted}});
+const SELECTED_MARKER = {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}};
 // Exports: every plot and table can leave the report for external analysis.
 // Plots export the data they draw (CSV, one row per point) or an image
 // (PNG, SVG); tables export every field of their rows, not only the columns
@@ -264,30 +385,29 @@ const plotConfig = id => Object.assign({}, CFG, {
 // Documentation: every plot and table says how it is made, how to read it,
 // the theory behind it and where it fails. tests/report_docs.js fails if an
 // id that is drawn or tabulated has no entry. Keep this in step with
-// docs/estimators/*.md and docs/score.md; it restates them, it is not a
-// second source of truth.
+// docs/estimators/*.md; it restates them, it is not a second source of truth.
 const DOCS = {
-  cards: {title: 'Overall score, precision, sensitivity and false positives',
-    how: 'Estimators of the same quantity are pooled by random-effects meta-analysis (DerSimonian-Laird): each estimate gets a standard error from its 95% interval (floored at 2% of its value), a between-estimator variance τ² is estimated from how much they disagree, and the weights are 1/(se² + τ²). Precision is 1 − pooled false positives per Mb ÷ non-reference calls per sample per Mb. The score is the F-score of pooled precision P and sensitivity S: 100 × 2PS / (P + S). Its interval is computed from the low and high ends of both components.',
-    read: 'A high score with a narrow interval and grade A is well supported. Always read the two components: the same score can hide a trade between precision and sensitivity. The grade measures how much independent evidence stands behind the number (A: at least three false-positive and two sensitivity estimators, with a model-free one on each side; B: two and one; C: less), not how good the callset is. False positives are per sample per Mb of analysed territory (target Mb on an exome).',
-    theory: 'When estimators disagree, τ grows, the weights even out and the pooled interval widens: disagreement becomes uncertainty instead of being averaged away. Estimates marked "not pooled" are left out of the score and grade but still count toward agreement.',
-    limits: 'Every estimator counts some errors and not others (most count only singleton errors; recurrent artifacts look real to them). Scores are comparable only within one score version.',
-    src: 'docs/score.md'},
+  cards: {title: 'The estimates at a glance',
+    how: 'The first row gives context for every rate below: samples (and how many are unrelated founders), variant sites, non-reference genotype calls per sample per Mb, and the territory the rates are measured over (the autosomes of the genome, or of the capture targets on an exome). Then one card per estimator that ran: its false-positive non-reference genotype calls per sample per Mb and its sensitivity (the fraction of real non-reference genotypes detected), each with its 95% interval as computed by that estimator. The tag says whether the estimator relies on a population model (model-free, or low or high model dependence).',
+    read: 'Read the estimators side by side, not as one number: each rests on different evidence and assumptions, so agreement between them is the strongest support an estimate can have, and a disagreement points to the assumption that fails. Dividing false positives per Mb by calls per sample per Mb gives the share of calls that are false; one minus sensitivity is the share of real genotypes missed. A card outlined in red carries a caveat (for example, a callset that has lost its singletons): its numbers describe a spectrum whose first class is missing and should not be trusted.',
+    theory: 'False positives are expressed per sample per Mb of analysed territory so estimators that count different things (singletons, transmissions, shared variants) are directly comparable. Sensitivity is 1 − miss, where miss is the per-genotype probability that a real non-reference genotype is not called.',
+    limits: 'Every estimator counts some errors and not others: most count only errors private to one sample, so recurrent artifacts look real to them. The intervals cover sampling noise, not a wrong model.',
+    src: 'docs/estimators/'},
   agree_fp: {title: 'Do the false-positive estimators agree?',
-    how: 'Each row is one estimator of false-positive non-reference genotype calls per sample per Mb, with its 95% interval. The shaded band and line are the pooled estimate and its interval. Blue markers are model-free estimators (no population model); orange ones depend on a demographic or reference-panel model. Hollow markers are reported as checks and not pooled.',
+    how: 'Each row is one estimator of false-positive non-reference genotype calls per sample per Mb, with its 95% interval. Blue circles are model-free estimators (no population model); orange diamonds depend on a demographic or reference-panel model. Hollow markers carry a caveat (see the note in the table below). With simulated data, a dashed green line marks the truth.',
     read: 'Overlapping intervals mean independent methods, each with different assumptions, reach the same answer: trust it. A lone estimator outside the rest points to one of its assumptions failing on this callset, which is itself informative (see that estimator\'s note in the table below). The agreement statistic (Cochran\'s Q, I²) is in report.json under fit.',
     theory: 'The estimators use unrelated evidence: impossible male X hets (hemizygous), allele-fraction shape (allele_fraction), Ti/Tv of singletons (titv), transmission to children (transmission), sharing between relatives (sharing) and the population discovery curve and carrier spectrum (rarefaction, spectrum). A failure mode that fools one rarely fools all of them.',
     limits: 'Most estimators count only errors private to one sample. Errors that recur at the same site in many samples look like real variants to all of them except hemizygous.',
-    src: 'docs/score.md, docs/estimators/'},
+    src: 'docs/estimators/'},
   agree_sens: {title: 'Do the sensitivity estimators agree?',
-    how: 'Each row is one estimator of sensitivity: the fraction of real non-reference genotypes the callset detects. Error bars are 95% intervals; the shaded band and line are the pooled estimate. Blue markers are model-free, orange depend on a population model; hollow markers are not pooled.',
+    how: 'Each row is one estimator of sensitivity: the fraction of real non-reference genotypes the callset detects. Error bars are 95% intervals. Blue circles are model-free, orange diamonds depend on a population model; hollow markers carry a caveat. Positive controls (controls), when supplied, appear here as a direct measurement.',
     read: 'Overlapping intervals mean a trustworthy answer. Sensitivity from relatives (sharing, transmission) conditions on one relative\'s call and so cannot see dropout both relatives share; sensitivity from the spectrum or rarefaction depends on the reference panel matching the cohort. A spread between the two families of estimators is a hint about which kind of miss dominates.',
     theory: 'Sensitivity is estimated as 1 − miss, where miss is the per-genotype probability that a real non-reference genotype is not called. Positive controls (controls), when supplied, measure it directly.',
     limits: 'An estimate pinned at 1.000 or at a grid edge (0.5) means the fit hit the edge of what it can represent, not that the value is exact.',
-    src: 'docs/score.md, docs/estimators/'},
+    src: 'docs/estimators/'},
   est_table: {title: 'Every estimate',
-    how: 'One row per estimate from every estimator that ran: value, 95% interval (low, high), n (the units the estimate rests on: samples, trios, pairs or sites, depending on the estimator), model dependence (none, low, high: how much the estimate relies on a population model) and whether it is pooled into the score. Click a column header to sort. The CSV export contains every field.',
-    read: 'Read the note column: each estimator says what it assumed and when it is not trustworthy. "pooled: no" marks checks reported beside the score (spectrum always; rarefaction, spectrum and titv when the callset has lost its singletons).',
+    how: 'One row per estimate from every estimator that ran: value, 95% interval (low, high), n (the units the estimate rests on: samples, trios, pairs or sites, depending on the estimator), model dependence (none, low, high: how much the estimate relies on a population model) and the estimator\'s note. Click a column header to sort. The CSV export contains every field.',
+    read: 'Read the note column: each estimator says what it assumed and when it is not trustworthy. A note that starts "Caveat" marks an estimate from a callset that has lost its singletons (spectrum, rarefaction and titv then describe a spectrum whose first class is missing).',
     src: 'docs/estimators/'},
   sample_scatter: {title: 'Per-sample metrics, plotted against each other',
     how: 'Each point is one sample; choose any two metrics for the axes and a colouring. Metrics are counted over the autosomes of the analysed territory: non-reference calls per Mb, het/hom-alt ratio, Ti/Tv, singletons (calls seen in no other sample), X hets (used for sex), mean allele fraction of hets at common sites, missing genotypes, residuals against gnomAD for the sample\'s ancestry, and novel calls per Mb (absent from gnomAD) when a gnomAD bundle was used.',
@@ -302,7 +422,7 @@ const DOCS = {
     how: 'For n unrelated samples drawn from the spectrum set, the observed curve is the expected number of distinct variant sites per Mb, computed exactly from the carrier histogram: a site carried by c of N people is variable among n of them with probability 1 − C(N−c, n)/C(N, n). No resampling is involved. The dashed line is the reference panel\'s curve (the expectations bundle); the grey line is the fit: the panel\'s curve thinned by a per-genotype miss rate, plus e new false sites per person.',
     read: 'Observed points above the expected line at large n indicate independent errors (a constant number of new sites per person). Points below at small n indicate missed genotypes: a single genome loses a share "miss" of everything. The fitted false-positive rate and sensitivity are the rarefaction rows in the estimates table.',
     theory: 'Real variants are shared, so distinct sites grow sublinearly with sample size (roughly logarithmically under a constant population size, faster under growth). Independent errors are never shared, so they add a linear term e × n. Small n pins the miss rate, large n pins e. S_obs(n) = S_exp(n, miss) + e·n, fitted by weighted least squares over a grid of miss; interval from a block jackknife over genomic windows.',
-    limits: 'The most model-dependent estimator: a panel from a different ancestry or demography shifts the expected curve. Unresolved relatives (third degree or beyond) lower the observed curve. Recurrent artifacts look like shared variants. A callset without singletons cannot be fitted meaningfully, so the estimate is then not pooled.',
+    limits: 'The most model-dependent estimator: a panel from a different ancestry or demography shifts the expected curve. Unresolved relatives (third degree or beyond) lower the observed curve. Recurrent artifacts look like shared variants. A callset without singletons cannot be fitted meaningfully, so the estimate then carries a caveat.',
     src: 'docs/estimators/rarefaction.md'},
   rare_private: {title: 'Private variants per sample',
     how: 'For each subsample size n, the expected number of sites carried by exactly one of n unrelated samples, divided by n and by the Mb of territory: private sites per sample per Mb. Observed is computed from the cohort\'s carrier histogram by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people.',
@@ -310,7 +430,7 @@ const DOCS = {
     theory: 'With c carriers among N people, a site is private in a subsample of n with hypergeometric probability P(1 carrier | N, c, n). Under a constant population size the expected number of singleton sites in a sample is about θ whatever its size, so per person it falls as 1/n; recent growth slows the fall. Errors add a constant per person at every n.',
     src: 'docs/estimators/rarefaction.md'},
   sfs: {title: 'Site frequency spectrum, observed over expected',
-    how: 'Sites per Mb in each carrier class (1, 2, 3–5, 6–10, 11 or more carriers among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange.',
+    how: 'Sites per Mb in each carrier class (1, 2, 3–5, 6–10, 11 or more carriers among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange; the others are blue.',
     read: 'A bar above 1 in the singleton class suggests false positives; bars below 1 in the low classes with a ratio near 1 at common sites suggest missed genotypes (rare variants lose more to misses). All bars shifted together point to a reference panel that does not match the cohort or a different territory size.',
     theory: 'False positives are almost all singletons. Missing each genotype with probability m moves sites from k carriers to fewer, and a singleton is lost entirely with probability m, so misses deplete the left of the spectrum.',
     limits: 'Only drawn when the cohort is no larger than the bundle supports. Ancestry or demography mismatch with the panel bends the whole spectrum.',
@@ -322,23 +442,23 @@ const DOCS = {
     limits: 'Some artifacts are themselves transitions (C>T deamination), which hides them. Context (CpG, coding) changes the real ratio. Says nothing about indels. Needs enough SNVs in both classes: a callset that has lost its singletons usually skips.',
     src: 'docs/estimators/titv.md'},
   ab: {title: 'Allele fraction of singleton heterozygotes',
-    how: 'The histogram of alternate-allele fraction (AD alt / total) at heterozygous singleton calls (bars), against two shapes: the cohort\'s own hets at common sites, which are nearly all real (blue), and the shape of errors (orange): male non-PAR X hets when at least 200 exist, otherwise an assumed Beta(2, 6). The singleton histogram is fitted by EM as f × error + (1 − f) × real.',
+    how: 'The histogram of alternate-allele fraction (AD alt / total) at heterozygous singleton calls (grey bars), against two shapes: the cohort\'s own hets at common sites, which are nearly all real (blue line), and the shape of errors (orange dashed line): male non-PAR X hets when at least 200 exist, otherwise an assumed Beta(2, 6). The singleton histogram is fitted by EM as f × error + (1 − f) × real.',
     read: 'Real hets centre on 0.5. Mass toward low allele fractions that the real curve cannot explain is assigned to the error shape; the title gives f, the share of singleton hets that look like errors. f times het singletons per founder per Mb is the allele_fraction false-positive rate; interval from a bootstrap over founders.',
     theory: 'A false het usually rests on a few misread or mismapped reads, so it has a low alt fraction; a real het draws reads from two equally likely haplotypes. Using the cohort\'s own common-site hets as the real shape absorbs this caller\'s and this depth\'s reference bias.',
     limits: 'Needs AD. Callers or filters that remove low-fraction hets truncate the error shape and hide errors. Errors with balanced fractions (paralogous mapping, duplications) are invisible. Counts singleton errors only.',
     src: 'docs/estimators/allele_fraction.md'},
   chrom_heat: {title: 'Observed over expected genotypes per chromosome',
-    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by an expectation. Autosomes: the bundle\'s non-reference density per Mb, or without a bundle the median density of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The colour runs from 0.4 (blue) through 1 (neutral) to 1.6 (red).',
+    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by an expectation. Autosomes: the bundle\'s non-reference density per Mb, or without a bundle the median density of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The diverging colour runs from 0.4 (blue, fewer than expected) through 1 (neutral grey) to 1.6 (red, more than expected).',
     read: 'A cold column is a chromosome lost or thinned in calling (for every sample). A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. Click a cell to select the sample.',
     limits: 'On an exome the density depends on how much of each chromosome is targeted, so compare cells within a column rather than across columns.',
     src: 'docs/architecture.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red).',
+    how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
     read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
     theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss.',
     src: 'docs/architecture.md'},
   anc_pc12: {title: 'Ancestry: principal components 1 and 2',
-    how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN. Outlined points have probability below 0.8.',
+    how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
     read: 'Clusters correspond to super-populations; samples between clusters are admixed or from populations the panel lacks, and get lower probabilities. Ancestry matters here because heterozygosity, variant density and the gnomAD expectation all differ by ancestry, so outlier flags and the spectrum expectation use these labels. Click a point to select the sample.',
     limits: 'Needs at least 5,000 of the reference sites in the VCF. The panel has five continental groups only; fine-scale structure is invisible.',
     src: 'docs/decisions/0011'},
@@ -369,23 +489,23 @@ const DOCS = {
     read: 'Relatives turn singletons into doubletons, which would read as missed calls. Pruning keeps the spectrum set as close to unrelated as relatedness can tell.',
     src: 'docs/decisions/0012'},
   spec_ratio: {title: 'Carrier spectrum shape: observed over expected',
-    how: 'Sites in each carrier class (1, 2, 3–5, 6–10, 11–20, …) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%.',
+    how: 'Sites in each carrier class (1, 2, 3–5, 6–10, 11–20, …) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%; the others are blue.',
     read: 'The title gives the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit) and the scale (observed over expected number of variable sites). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
     theory: 'Under population-genetic models the carrier spectrum has a predictable shape, dominated by rare variants (about 1/k under a constant size, more singletons under recent growth). Errors add singletons; independent misses move sites to fewer carriers.',
-    limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate. Not pooled into the score.',
+    limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate, so the spectrum is best read as a check beside the other estimators.',
     src: 'docs/estimators/spectrum.md'},
   spec_counts: {title: 'Carrier spectrum: sites per Mb',
     how: 'Observed sites per Mb in each carrier class (points, log scale), the expectation (dashed) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
     read: 'The fitted line should pass through the points. If it cannot (a large gap in one bin), the model\'s assumptions do not hold for this callset and the spectrum estimates are unreliable. Interval: a block bootstrap over genomic windows (up to 50 blocks, 200 replicates).',
     theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
-    limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow. Not pooled.',
+    limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow.',
     src: 'docs/estimators/spectrum.md'},
   spec_labels: {title: 'The spectrum fit by ancestry label',
     how: 'The same fit repeated for the unrelated samples of each ancestry label against its own gnomAD group: false positives per Mb, sensitivity, shape divergence and scale.',
     read: 'A misfit in one label only points to the reference group (it does not describe those samples, or too few samples); a misfit in every label points to the callset itself.',
     src: 'docs/estimators/spectrum.md'},
   spec_het: {title: 'Heterozygous genotypes per sample against gnomAD',
-    how: 'Each sample\'s heterozygous calls per Mb over the autosomes, minus the expected het calls per Mb for one person of its ancestry group in gnomAD, divided by a delete-one-chromosome jackknife standard error of the sample\'s own rate. One box per ancestry label; each point is a sample.',
+    how: 'Each sample\'s heterozygous calls per Mb over the autosomes, minus the expected het calls per Mb for one person of its ancestry group in gnomAD, divided by a delete-one-chromosome jackknife standard error of the sample\'s own rate. One box per ancestry label, in the ancestry colours; each point is a sample.',
     read: 'A residual near 0 means the sample carries the hets its ancestry predicts. Strongly negative: missed hets (low coverage, allele-balance filtering) or inbreeding; strongly positive: false hets or contamination. Compare with the hom-alt plot: low het with high hom-alt and a normal singleton count suggests runs of homozygosity, not error.',
     theory: 'The expectation for one person of a gnomAD group is the sum over sites of the share of that group\'s people who are heterozygous there, (AC − 2 × nhomalt) / people, and likewise nhomalt / people for hom-alt: observed genotype frequencies, not a Hardy-Weinberg calculation. Nothing models the individual\'s own inbreeding, so consanguinity shows up here.',
     limits: 'Needs a gnomAD bundle, inferred ancestry and at least three chromosomes. Residuals in units of a jackknife SE are large for small biases when the territory is large; look at the spread between samples, not only at the distance from 0.',
@@ -413,13 +533,13 @@ const DOCS = {
     read: 'Pairs with few family-private calls carry little weight; sort by private calls to see which pairs drive the estimate.',
     src: 'docs/estimators/sharing.md'},
   trio: {title: 'Transmission in parent-child trios',
-    how: 'For each trio, at sites where one parent is heterozygous and the other homozygous reference: x is the share of common parental hets seen in the child, y the share of singleton hets private to that parent seen in the child. The diamond is all trios pooled. The dotted diagonal is equal transmission; the vertical line is 0.5.',
+    how: 'For each trio, at sites where one parent is heterozygous and the other homozygous reference: x is the share of common parental hets seen in the child, y the share of singleton hets private to that parent seen in the child. The orange diamond is all trios pooled. The dotted diagonal is equal transmission; the vertical line is 0.5.',
     read: 'Real variants are inherited half the time, so x ≈ 0.5 × sensitivity. Points below the diagonal transmit fewer singletons than common variants: the deficit is the share of parental singletons that are errors (precision of singletons = t_singleton / t_common).',
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
   ctrl_bar: {title: 'Positive controls by outcome',
-    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. Recall is detected over controls whose sample is present (outside-target controls excluded), with a Wilson interval.',
+    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. Recall is detected over controls whose sample is present (outside-target controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
     read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
     theory: 'The only direct, model-free measure of sensitivity here; everything else infers it.',
     limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole territory. Says nothing about precision.',
@@ -428,23 +548,6 @@ const DOCS = {
     how: 'One row per control with its sample, position, alleles, expected genotype and outcome; misses first.',
     read: 'Sort by status or by sample: misses concentrated in one sample suggest a sample problem, in one region a calling problem.',
     src: 'docs/estimators/controls.md'},
-  cmp_score: {title: 'Overall score by callset',
-    how: 'Each callset\'s score with its 95% interval, as on its own overview. Green diamonds are the true score when the data is simulated.',
-    read: 'Overlapping intervals here do not mean the difference is uncertain: when both callsets hold the same samples, vcq compare runs a paired bootstrap (samples and genomic blocks resampled jointly, every estimator rerun) whose difference intervals are printed and written to comparison.json, and are usually narrower than these separate intervals suggest, because sampling noise shared by the two callsets cancels. Check that both callsets pool the same estimators: an estimator that runs on one and not the other changes what the score measures.',
-    theory: 'The score is the F-score of pooled precision and sensitivity; see the overview card for how it is pooled.',
-    src: 'docs/score.md, docs/decisions/0010'},
-  cmp_fp: {title: 'False positives by estimator, across callsets',
-    how: 'Each line is one estimator\'s false positives per sample per Mb (log scale) for each callset, with its 95% interval.',
-    read: 'An estimator that moves in the same direction as the others across callsets gives a consistent ranking. An estimator present for one callset only, or one that moves against the rest, shows which assumption differs between the two callsets.',
-    src: 'docs/score.md'},
-  cmp_sens: {title: 'Sensitivity by estimator, across callsets',
-    how: 'Each line is one estimator\'s sensitivity for each callset, with its 95% interval.',
-    read: 'Estimators that condition on a relative\'s call (sharing, transmission) can agree across callsets while population estimators (spectrum, rarefaction) move: that pattern means the callsets differ in rare or singleton calls, which relatives cannot see.',
-    src: 'docs/score.md'},
-  cmp_table: {title: 'Callset summary',
-    how: 'One row per callset: score and interval, evidence grade, pooled precision, sensitivity and false positives per Mb, and the number of sites.',
-    read: 'Read the grade beside the score: a higher score with a lower grade rests on less evidence. The paired score differences are in comparison.json.',
-    src: 'docs/score.md'},
 };
 const docHTML = d => `<h4>${d.title}</h4><p><span class="lbl">How it is made.</span> ${d.how}</p><p><span class="lbl">How to read it.</span> ${d.read}</p>`
   + (d.theory ? `<p><span class="lbl">Theory.</span> ${d.theory}</p>` : '') + (d.limits ? `<p><span class="lbl">Limits.</span> ${d.limits}</p>` : '')
@@ -456,12 +559,13 @@ function docFor(id, host) {
   if (!d || !host || !host.parentNode || !document.createElement) return;  // no DOM (tests)
   if (host.parentNode.classList.contains('docwrap')) return;
   const kind = host.tagName === 'DIV' && host.classList.contains('plot') ? 'plot' : id === 'cards' ? 'cards' : 'table';
+  const what = kind === 'table' ? 'table' : kind === 'cards' ? 'summary' : 'plot';
   const wrap = document.createElement('div');
-  wrap.className = 'docwrap' + (kind === 'table' ? ' tbl' : '');
+  wrap.className = 'docwrap' + (kind === 'table' ? ' tbl' : kind === 'cards' ? ' sum' : '');
   host.parentNode.insertBefore(wrap, host);
   const head = document.createElement('div');
   head.className = 'dochead';
-  head.innerHTML = `<button class="info" aria-label="About this ${kind === 'table' ? 'table' : kind === 'cards' ? 'summary' : 'plot'}: ${d.title}">ⓘ About this ${kind === 'table' ? 'table' : kind === 'cards' ? 'summary' : 'plot'}</button><div class="doc" role="tooltip">${docHTML(d)}</div>`;
+  head.innerHTML = `<button class="info" aria-label="About this ${what}: ${d.title}">ⓘ About this ${what}</button><div class="doc" role="tooltip">${docHTML(d)}</div>`;
   head.querySelector('.info').onclick = ev => { ev.stopPropagation(); const on = !head.classList.contains('pinned');
     document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); head.classList.toggle('pinned', on); };
   head.querySelector('.doc').onclick = ev => ev.stopPropagation();
@@ -469,7 +573,11 @@ function docFor(id, host) {
 }
 document.addEventListener && document.addEventListener('click', () => document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')));
 document.addEventListener && document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); });
-const draw = (id, traces, layout) => { docFor(id, $(id)); return Plotly.react(id, traces, layout, plotConfig(id)); };
+const draw = (id, traces, layout) => {
+  const el = $(id); docFor(id, el);
+  el.classList.toggle('is-empty', false); el.classList.toggle('is-hidden', false);
+  return Plotly.react(id, traces, layout, plotConfig(id));
+};
 // The CSV bar above a table: inserted once before the table's scroll box.
 function exportBar(id, el, n) {
   const host = el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el;
@@ -480,105 +588,142 @@ function exportBar(id, el, n) {
   bar.innerHTML = `<span>${n.toLocaleString()} row${n === 1 ? '' : 's'}</span><button>Download CSV</button>`;
   bar.querySelector('button').onclick = () => download(`${fileStem()}_${id}.csv`, rowsCSV(EXPORTS[id].rows, EXPORTS[id].cols));
 }
-const empty = (id, msg) => { Plotly.purge(id); $(id).innerHTML = `<p class="lead" style="padding:20px">${msg}</p>`; };
+// A plot that cannot be drawn says why in one line instead of an empty box;
+// with no message it is hidden.
+const empty = (id, msg) => {
+  const el = $(id); Plotly.purge(id);
+  el.innerHTML = msg ? `<p>${msg}</p>` : '';
+  el.classList.toggle('is-empty', true); el.classList.toggle('is-hidden', !msg);
+};
 
 function table(id, rows, cols, onRow) {
   const el = $(id);
   docFor(id, el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el);
+  // An empty table hides with its "About" control and export bar.
+  const host = el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el;
+  if (host.parentNode && host.parentNode.classList && host.parentNode.classList.contains('docwrap')) host.parentNode.style.display = rows.length ? '' : 'none';
   if (!rows.length) { delete EXPORTS[id]; exportBar(id, el, 0); el.innerHTML = ''; return; }
   cols = cols || Object.keys(rows[0]);
   EXPORTS[id] = {rows, cols};
   exportBar(id, el, rows.length);
+  const numeric = Object.fromEntries(cols.map(c => [c, rows.some(r => typeof r[c] === 'number') && rows.every(r => r[c] == null || typeof r[c] === 'number')]));
   let sortKey = null, asc = true;
   const render = () => {
     const data = sortKey ? [...rows].sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * (asc ? 1 : -1)) : rows;
-    el.innerHTML = '<thead><tr>' + cols.map(c => `<th data-k="${c}">${c.replace(/_/g, ' ')}</th>`).join('') + '</tr></thead><tbody>' +
+    el.innerHTML = '<thead><tr>' + cols.map(c => `<th data-k="${c}" tabindex="0" class="${numeric[c] ? 'num' : ''}${sortKey === c ? ' sorted' + (asc ? '' : ' desc') : ''}">${c.replace(/_/g, ' ')}</th>`).join('') + '</tr></thead><tbody>' +
       data.map(r => `<tr data-s="${r.sample ?? ''}" class="${r.sample && r.sample === selected ? 'sel' : ''}">` +
-        cols.map(c => `<td>${typeof r[c] === 'number' && !Number.isInteger(r[c]) ? fmt(r[c], 3) : (r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</tbody>';
-    el.querySelectorAll('th').forEach(th => th.onclick = () => { asc = sortKey === th.dataset.k ? !asc : true; sortKey = th.dataset.k; render(); });
+        cols.map(c => `<td${numeric[c] ? ' class="num"' : ''}>${typeof r[c] === 'number' && !Number.isInteger(r[c]) ? fmt(r[c], 3) : typeof r[c] === 'number' ? r[c].toLocaleString() : (r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</tbody>';
+    el.querySelectorAll('th').forEach(th => {
+      th.onclick = () => { asc = sortKey === th.dataset.k ? !asc : true; sortKey = th.dataset.k; render(); };
+      th.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); th.onclick(); } };
+    });
     if (onRow) el.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => onRow(tr.dataset.s));
   };
   render();
 }
 
-function agreement(id, r, quantity, title, unit, logx) {
+// One row per estimator with its 95% interval. Colour and shape both carry
+// model dependence; a hollow marker is an estimate with a caveat.
+function agreement(id, r, quantity, title, unit) {
   const es = r.estimates.filter(e => e.quantity === quantity);
   if (!es.length) return empty(id, 'No estimator of this quantity could run.');
-  const pooled = r.pooled[quantity], names = es.map(e => e.pooled === false ? `${e.estimator} (not pooled)` : e.estimator);
-  const traces = [{type: 'scatter', mode: 'markers', name: 'estimate', x: es.map(e => e.value), y: names,
-    error_x: {type: 'data', symmetric: false, array: es.map(e => e.high - e.value), arrayminus: es.map(e => e.value - e.low), color: INK, thickness: 1.5},
-    marker: {size: 10, color: es.map(e => e.demography === 'none' ? ACCENT : WARN), symbol: es.map(e => e.pooled === false ? 'circle-open' : 'circle'), line: {width: 2}},
-    text: es.map(e => `${e.estimator}: ${fmt(e.value, 3)} (${fmt(e.low, 3)} to ${fmt(e.high, 3)})<br>model dependence: ${e.demography}<br>n = ${e.n}`), hoverinfo: 'text'}];
+  const groups = [{name: 'model-free', color: C.petrol, symbol: 'circle', rows: es.filter(e => e.demography === 'none')},
+    {name: 'model-dependent', color: C.rust, symbol: 'diamond', rows: es.filter(e => e.demography !== 'none')}];
+  const traces = groups.filter(g => g.rows.length).map(g => ({type: 'scatter', mode: 'markers', name: g.name, x: g.rows.map(e => e.value), y: g.rows.map(e => e.estimator),
+    error_x: {type: 'data', symmetric: false, array: g.rows.map(e => e.high - e.value), arrayminus: g.rows.map(e => e.value - e.low), color: g.color, thickness: 2, width: 5},
+    marker: {size: 12, color: g.rows.map(e => caveated(e) ? '#FFFFFF' : g.color), symbol: g.symbol, line: {width: 2, color: g.color}},
+    text: g.rows.map(e => `<b>${e.estimator}</b>: ${fmtRate(e.value)} (${fmtRate(e.low)} to ${fmtRate(e.high)})<br>model dependence: ${e.demography} · n = ${e.n}` + (caveated(e) ? '<br>caveat: callset has lost its singletons' : '')),
+    hoverinfo: "text", cliponaxis: false}));
+  if (es.some(caveated)) traces.push({type: 'scatter', mode: 'markers', name: 'caveat (see note)', x: [null], y: [null], marker: {size: 12, color: '#FFFFFF', line: {width: 2, color: C.muted}}});
   const shapes = [];
-  if (pooled) shapes.push({type: 'rect', xref: 'x', yref: 'paper', x0: pooled.low, x1: pooled.high, y0: 0, y1: 1, fillcolor: ACCENT, opacity: 0.12, line: {width: 0}},
-    {type: 'line', xref: 'x', yref: 'paper', x0: pooled.value, x1: pooled.value, y0: 0, y1: 1, line: {color: ACCENT, width: 1.5}});
   if (r.truth) { const t = r.truth[quantity];
-    shapes.push({type: 'line', xref: 'x', yref: 'paper', x0: t, x1: t, y0: 0, y1: 1, line: {color: GOOD, width: 2, dash: 'dash'}});
-    traces.push({type: 'scatter', mode: 'lines', name: 'simulated truth', x: [null], y: [null], line: {color: GOOD, dash: 'dash'}}); }
-  draw(id, traces, base(title, {shapes, xaxis: {title: {text: unit}, type: logx ? 'log' : 'linear', gridcolor: '#eeede8'},
-    yaxis: {automargin: true, autorange: 'reversed'}, margin: {l: 160, r: 18, t: 42, b: 60}}));
+    shapes.push({type: 'line', xref: 'x', yref: 'paper', x0: t, x1: t, y0: 0, y1: 1, line: {color: C.teal, width: 2, dash: 'dash'}});
+    traces.push({type: 'scatter', mode: 'lines', name: 'simulated truth', x: [null], y: [null], line: {color: C.teal, dash: 'dash'}}); }
+  const names = es.map(e => e.estimator);
+  draw(id, traces, base(title, {shapes, xaxis: {title: axisTitle(unit), rangemode: quantity === "fp_per_mb" ? "tozero" : "normal"},
+    yaxis: {autorange: 'reversed', type: 'category', categoryorder: 'array', categoryarray: names, gridcolor: C.grid, showline: false, ticks: ''},
+    margin: {l: 110, r: 18, t: 44, b: 60}, height: Math.max(300, 150 + 46 * names.length)}));
 }
 
 function overview() {
-  const r = R(), s = r.score, m = r.meta, t = r.truth;
-  // A callset without singletons is a property of the data the reader must see before any number (decision 0018).
-  const sg = m.singletons;
-  $('redflags').innerHTML = sg && sg.flagged ? `<div class="verdict redflag"><b>Red flag: this callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown, but they are not pooled into the score; their fits describe a spectrum whose first class is missing.</div>` : '';
+  const r = R(), m = r.meta, t = r.truth;
   docFor('cards', $('cards'));
-  const truthLine = (k, d = 3, mult = 1) => t ? `<div class="s truth">simulated truth ${fmt(t[k] * mult, d)}</div>` : '';
-  $('cards').innerHTML = s ? `
-    <div class="card hero"><div class="k">Overall score <span class="grade">grade ${s.grade}</span></div><div class="v">${fmt(s.value, 1)}</div><div class="s">${fmt(s.low, 1)} to ${fmt(s.high, 1)}</div>${truthLine('score', 1)}</div>
-    <div class="card"><div class="k">Estimated precision</div><div class="v">${fmt(s.precision[0], 4)}</div><div class="s">${fmt(s.precision[1], 4)} to ${fmt(s.precision[2], 4)}</div>${truthLine('precision', 4)}</div>
-    <div class="card"><div class="k">Estimated sensitivity</div><div class="v">${fmt(s.sensitivity[0], 3)}</div><div class="s">${fmt(s.sensitivity[1], 3)} to ${fmt(s.sensitivity[2], 3)}</div>${truthLine('sensitivity', 3)}</div>
-    <div class="card"><div class="k">False positives per sample per Mb</div><div class="v">${fmt(r.pooled.fp_per_mb.value, 2)}</div><div class="s">${fmt(r.pooled.fp_per_mb.low, 2)} to ${fmt(r.pooled.fp_per_mb.high, 2)} of ${fmt(m.calls_per_mb, 0)} calls</div>${truthLine('fp_per_mb', 2)}</div>`
-    : '<div class="card"><div class="k">Overall score</div><div class="v">–</div><div class="s">Not enough estimators could run. See the skipped list below.</div></div>';
+  const tt = m.territory, exome = m.assay === 'exome';
+  const snv = (m.class_sites || {}).snv, indel = ((m.class_sites || {}).ins || 0) + ((m.class_sites || {}).del || 0);
+  const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+  const stats = [
+    stat('Samples', m.n_samples.toLocaleString(), `${m.n_founders.toLocaleString()} unrelated founders${m.n_trios ? `, ${m.n_trios} trios` : ''}`),
+    stat('Variant sites', m.n_sites.toLocaleString(), snv != null ? `${snv.toLocaleString()} SNVs, ${indel.toLocaleString()} indels` : ''),
+    stat('Calls per sample per Mb', fmt(m.calls_per_mb, 0), 'non-reference genotypes'),
+    stat(exome ? 'Target territory' : 'Territory', `${fmt(m.autosome_mb, 1)} Mb`, exome && tt ? `autosomes of ${tt.targets}` : 'autosomes analysed'),
+  ].join('');
+  // One card per estimator, in the order the estimates are reported.
+  const names = [...new Set(r.estimates.map(e => e.estimator))];
+  const line = (e, label, d) => e ? `<div class="row"><span class="k">${label}</span><span class="v">${d(e.value)}</span></div><div class="ci">${d(e.low)} to ${d(e.high)}</div>`
+    + (t && t[e.quantity] != null ? `<div class="ci truth">simulated truth ${d(t[e.quantity])}</div>` : '')
+    : `<div class="row"><span class="k">${label}</span><span class="v none">–</span></div><div class="ci">&nbsp;</div>`;
+  const cards = names.map(n => {
+    const fp = est(r, n, 'fp_per_mb'), sn = est(r, n, 'sensitivity'), any = fp || sn, warn = (fp && caveated(fp)) || (sn && caveated(sn));
+    const dep = any.demography === 'none' ? `<span class="tag"><i style="background:${C.petrol}"></i>model-free</span>` : `<span class="tag"><i style="background:${C.rust}"></i>model: ${any.demography}</span>`;
+    return `<div class="est${warn ? ' caveat' : ''}"><h3>${n} ${dep}</h3>${line(fp, 'False positives / sample / Mb', fmtRate)}${line(sn, n === 'controls' ? 'Recall' : 'Sensitivity', x => fmt(x, 3))}`
+      + (warn ? '<div class="warn">Caveat: built on singletons the callset has lost.</div>' : '') + '</div>';
+  }).join('');
+  $('cards').innerHTML = `<div class="stats">${stats}</div>` + (names.length ? `<div class="ests">${cards}</div>` : '<p class="notice">No estimator could run. See the list of skipped estimators below.</p>');
   const v = [];
-  if (s) {
-    v.push(`About ${fmt(100 * (1 - s.precision[0]), 2)}% of non-reference calls are estimated to be false, and about ${fmt(100 * (1 - s.sensitivity[0]), 1)}% of real non-reference genotypes are estimated to be missed.`);
-    v.push(`Evidence grade ${s.grade}: ${s.grade_reason}.`);
-    const fp = r.estimates.filter(e => e.quantity === 'fp_per_mb'), lo = Math.min(...fp.map(e => e.value)), hi = Math.max(...fp.map(e => e.value));
-    if (fp.length > 1) v.push(hi / Math.max(lo, 1e-9) > 2 ? `The false-positive estimators disagree by more than a factor of two (${fmt(lo)} to ${fmt(hi)} per Mb), so treat precision with caution and read the notes below.` : `The ${fp.length} false-positive estimators agree within a factor of two (${fmt(lo)} to ${fmt(hi)} per Mb).`);
-  }
+  let ranged = false;
+  const span = (q, what, d) => { const es = r.estimates.filter(e => e.quantity === q && !caveated(e));
+    if (es.length < 2) return; ranged = true; const lo = Math.min(...es.map(e => e.value)), hi = Math.max(...es.map(e => e.value));
+    if (q === 'fp_per_mb') v.push(hi > 2 * Math.max(lo, 1e-9) ? `The ${es.length} ${what} estimators range from ${d(lo)} to ${d(hi)} per Mb, more than a factor of two apart: read each one's note before trusting any of them.` : `The ${es.length} ${what} estimators agree within a factor of two (${d(lo)} to ${d(hi)} per Mb).`);
+    else v.push(`The ${es.length} ${what} estimators range from ${d(lo)} to ${d(hi)}.`); };
+  span('fp_per_mb', 'false-positive', fmtRate);
+  span('sensitivity', 'sensitivity', x => fmt(x, 3));
+  if (ranged && r.estimates.some(caveated)) v.push('Estimates with a caveat are left out of these ranges.');
   const drop = r.windows.filter(w => w.flag === 'dropout').length, out = r.samples.filter(x => x.outlier).length;
-  if (drop) v.push(`${drop} genomic window${drop > 1 ? 's' : ''} look like dropout (see the Genome tab).`);
-  if (out) v.push(`${out} sample${out > 1 ? 's are' : ' is'} flagged as outlier${out > 1 ? 's' : ''} (see the Samples tab).`);
-  const c = r.pedigree_check, a = r.ancestry;
+  if (drop) v.push(`${drop} genomic window${drop > 1 ? 's' : ''} look like dropout (see Genome summary).`);
+  if (out) v.push(`${out} sample${out > 1 ? 's are' : ' is'} flagged as outlier${out > 1 ? 's' : ''} (see Sample Summary).`);
+  const c = r.pedigree_check, a = r.ancestry, dim = [];
   if (c && c.status === 'ok') {
     const bad = (c.pairs || []).filter(p => p.contradicts), dup = bad.filter(p => p.relationship === 'duplicate').length, trios = (c.excluded_trios || []).length;
-    if (m.pedigree) v.push(bad.length ? `${bad.length} sample pair${bad.length > 1 ? 's' : ''} contradict the pedigree${dup ? ` (${dup} duplicate${dup > 1 ? 's' : ''})` : ''}; ${trios} trio${trios === 1 ? ' was' : 's were'} excluded from transmission (see the Relatedness tab).` : 'The pedigree agrees with the genotypes.');
-    else v.push(bad.length ? `${bad.length - dup} unexpected related pair${bad.length - dup === 1 ? '' : 's'}${dup ? ` and ${dup} duplicate sample${dup > 1 ? 's' : ''}` : ''} (see the Relatedness tab). Nobody is excluded for this.` : `No unexpected relatives or duplicates among ${c.n_pairs.toLocaleString()} pairs.`);
-  } else if (c) v.push(`<span style="color:#6b6a64">Relatedness not checked: ${c.reason}</span>`);
-  if (a && a.status === 'ok') v.push(`Ancestry: ${Object.entries(a.counts).map(([k, n]) => `${k} ${n}`).join(', ')}. Outlier flags compare each sample with its own group (see the Ancestry tab).`);
-  else if (a && a.status) v.push(`<span style="color:#6b6a64">Ancestry not estimated: ${a.reason}</span>`);
+    if (m.pedigree) v.push(bad.length ? `${bad.length} sample pair${bad.length > 1 ? 's' : ''} contradict the pedigree${dup ? ` (${dup} duplicate${dup > 1 ? 's' : ''})` : ''}; ${trios} trio${trios === 1 ? ' was' : 's were'} excluded from transmission (see Relatedness).` : 'The pedigree agrees with the genotypes.');
+    else v.push(bad.length ? `${bad.length - dup} unexpected related pair${bad.length - dup === 1 ? '' : 's'}${dup ? ` and ${dup} duplicate sample${dup > 1 ? 's' : ''}` : ''} (see Relatedness). Nobody is excluded for this.` : `No unexpected relatives or duplicates among ${c.n_pairs.toLocaleString()} pairs.`);
+  } else if (c) dim.push(`Relatedness not checked: ${c.reason}`);
+  if (a && a.status === 'ok') v.push(`Ancestry: ${Object.entries(a.counts).map(([k, n]) => `${k} ${n}`).join(', ')}. Outlier flags compare each sample with its own group (see Sample Summary).`);
+  else if (a && a.status) dim.push(`Ancestry not estimated: ${a.reason}`);
   const sp = r.spectrum;
-  if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the carrier spectrum as close relatives (see the Spectrum tab).`);
+  if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the carrier spectrum as close relatives (see Popgen Summary).`);
   if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
   const nv = m.novelty;
-  if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants are listed in novel_sites.tsv. Not part of the score.`);
+  if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants are listed in novel_sites.tsv.`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
-  $('verdicts').innerHTML = v.map(x => `<div class="verdict">${x}</div>`).join('');
-  agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb', false);
-  agreement('agree_sens', r, 'sensitivity', 'Sensitivity', 'fraction of real non-reference genotypes detected', false);
-  table('est_table', r.estimates.map(e => ({estimator: e.estimator, quantity: e.quantity, value: e.value, low: e.low, high: e.high, n: e.n, model_dependence: e.demography, pooled: e.pooled === false ? 'no' : 'yes', note: e.note})));
-  $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2>' + r.skipped.map(k => `<div class="verdict" style="border-color:${GREY}"><b>${k.estimator}</b>: ${k.reason}</div>`).join('') : '';
+  $('verdicts').innerHTML = v.map(x => `<li>${x}</li>`).join('') + dim.map(x => `<li class="dim">${x}</li>`).join('');
+  agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb');
+  agreement('agree_sens', r, 'sensitivity', 'Sensitivity', 'fraction of real non-reference genotypes detected');
+  table('est_table', r.estimates.map(e => ({estimator: e.estimator, quantity: e.quantity, value: e.value, low: e.low, high: e.high, n: e.n, model_dependence: e.demography, note: cleanNote(e.note)})));
+  $('skipped').innerHTML = r.skipped.length ? '<h2>Estimators that could not run</h2><ul class="skips">' + r.skipped.map(k => `<li><b>${k.estimator}</b>: ${k.reason}</li>`).join('') + '</ul>' : '';
 }
 
 // novel_per_mb is offered only when a callset has it (a gnomAD bundle with variant positions).
 const METRICS = ['nonref_per_mb', 'het_hom_ratio', 'titv', 'singletons', 'x_het', 'mean_het_allele_fraction', 'missing', 'het', 'hom_alt', 'het_residual_z', 'homalt_residual_z', 'novel_per_mb']
   .filter(k => k !== 'novel_per_mb' || (DATA || []).some(r => r.samples.some(s => s.novel_per_mb != null)));
+// Colour follows the entity (an ancestry, a sex), never its rank in the legend.
+const groupColour = (cby, g, i) => (cby === 'ancestry' ? ANCESTRY_COLOURS[g] : cby === 'sex' ? SEX_COLOURS[g]
+  : cby === 'founder' ? {founder: C.petrol, child: C.rust}[g] : {outlier: C.crimson, typical: C.grey}[g]) || (g === 'not estimated' || g === 'unknown' ? C.grey : PALETTE[i % PALETTE.length]);
 function samples() {
   const r = R(), xs = $('sx').value, ys = $('sy').value, cby = $('sc').value;
   const groups = {}; r.samples.forEach(s => { const g = cby === 'ancestry' ? (s.ancestry || 'not estimated') : cby === 'sex' ? s.sex : cby === 'founder' ? (s.founder ? 'founder' : 'child') : (s.outlier ? 'outlier' : 'typical'); (groups[g] = groups[g] || []).push(s); });
   const kind = r.samples.length > 5000 ? 'scattergl' : 'scatter';
-  const traces = Object.entries(groups).map(([g, rows], i) => ({type: kind, mode: 'markers', name: g, x: rows.map(s => s[xs]), y: rows.map(s => s[ys]),
+  // Larger groups draw first so small ones (outliers, a rare ancestry) stay visible on top;
+  // legendrank keeps the legend alphabetical.
+  const names = Object.keys(groups).sort(), order = [...names].sort((a, b) => groups[b].length - groups[a].length);
+  const traces = order.map(g => { const rows = groups[g], i = names.indexOf(g); return {type: kind, mode: "markers", name: `${g} (${rows.length.toLocaleString()})`, legendrank: 1000 + i, x: rows.map(s => s[xs]), y: rows.map(s => s[ys]),
     text: rows.map(s => s.sample + (s.ancestry ? ' · ' + s.ancestry + ' (p ' + s.ancestry_probability + ')' : '') + (s.outlier ? ' (outlier vs ' + s.outlier_reference + ': ' + s.outlier + ')' : '')), customdata: rows.map(s => s.sample), hovertemplate: '%{text}<br>%{x}, %{y}<extra></extra>',
-    marker: {size: 8, color: PALETTE[i % PALETTE.length], opacity: 0.8}}));
+    marker: {size: 8, color: groupColour(cby, g, i), opacity: 0.75, line: {width: 0.5, color: '#FFFFFF'}}}; });
   const sel = r.samples.find(s => s.sample === selected);
-  if (sel) traces.push({type: kind, mode: 'markers', name: 'selected', x: [sel[xs]], y: [sel[ys]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
-  draw('sample_scatter', traces, base('', {xaxis: {title: {text: xs.replace(/_/g, ' ')}, gridcolor: '#eeede8'}, yaxis: {title: {text: ys.replace(/_/g, ' ')}, gridcolor: '#eeede8'}, margin: {l: 70, r: 18, t: 16, b: 70}}));
+  if (sel) traces.push({type: kind, mode: 'markers', name: 'selected', x: [sel[xs]], y: [sel[ys]], hoverinfo: 'skip', marker: SELECTED_MARKER});
+  draw('sample_scatter', traces, base('', {xaxis: {title: axisTitle(xs.replace(/_/g, ' '))}, yaxis: {title: axisTitle(ys.replace(/_/g, ' '))}, margin: {l: 70, r: 18, t: 16, b: 70}}));
   $('sample_scatter').removeAllListeners && $('sample_scatter').removeAllListeners('plotly_click');
   $('sample_scatter').on('plotly_click', ev => select(ev.points[0].customdata));
-  $('selname').innerHTML = selected ? `selected: <b>${selected}</b>` : '';
+  $('selname').innerHTML = selected ? `selected: <b>${selected}</b>` : 'click a point or row to select a sample';
   table('sample_table', r.samples, null, select);
 }
 function select(name) { if (!name) return; selected = selected === name ? null : name; render(); }
@@ -587,73 +732,78 @@ function frequency() {
   const r = R(), rf = est(r, 'rarefaction', 'fp_per_mb');
   if (rf) { const d = rf.details;
     draw('rare_curve', [
-      {x: d.n, y: d.expected, name: 'expected (reference panel)', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
+      {x: d.n, y: d.expected, name: 'expected (reference panel)', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
       {x: d.n, y: d.fitted, name: 'fitted (expected + errors, thinned by misses)', mode: 'lines', line: {color: GREY, width: 2}},
-      {x: d.n, y: d.observed, name: 'observed', mode: 'markers', marker: {color: WARN, size: 8}}],
-      base('Distinct variant sites per Mb', {xaxis: {title: {text: 'unrelated samples subsampled (n)'}, type: 'log', gridcolor: '#eeede8'}, yaxis: {title: {text: 'sites per Mb'}, gridcolor: '#eeede8'}}));
+      {x: d.n, y: d.observed, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}}}],
+      base('Distinct variant sites per Mb', {xaxis: {title: axisTitle('unrelated samples subsampled (n)'), type: 'log'}, yaxis: {title: axisTitle('sites per Mb')}}));
     draw('rare_private', [
-      {x: d.n, y: d.private_expected, name: 'expected', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
-      {x: d.n, y: d.private_observed, name: 'observed', mode: 'lines+markers', line: {color: WARN, width: 2}, marker: {size: 7, symbol: 'square'}}],
-      base('Private variants per sample per Mb', {xaxis: {title: {text: 'unrelated samples subsampled (n)'}, type: 'log', gridcolor: '#eeede8'}, yaxis: {title: {text: 'private sites per sample per Mb'}, type: 'log', gridcolor: '#eeede8'}}));
-    if (d.sfs) draw('sfs', [{type: 'bar', x: d.sfs.map(b => b.bin), y: d.sfs.map(b => b.observed / b.expected), marker: {color: d.sfs.map(b => Math.abs(Math.log(b.observed / b.expected)) > 0.2 ? WARN : ACCENT)},
-        text: d.sfs.map(b => fmt(b.observed / b.expected, 2)), textposition: 'outside', hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
-      base('Site frequency spectrum: observed over expected', {showlegend: false, shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
-        xaxis: {title: {text: 'number of carriers among unrelated samples'}, type: 'category'}, yaxis: {title: {text: 'observed / expected'}, gridcolor: '#eeede8'}}));
+      {x: d.n, y: d.private_expected, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
+      {x: d.n, y: d.private_observed, name: 'observed', mode: 'lines+markers', line: {color: C.rust, width: 2}, marker: {size: 7, symbol: 'square'}}],
+      base('Private variants per sample per Mb', {xaxis: {title: axisTitle('unrelated samples subsampled (n)'), type: 'log'}, yaxis: {title: axisTitle('private sites per sample per Mb'), type: 'log'}}));
+    if (d.sfs) draw('sfs', [{type: 'bar', x: d.sfs.map(b => b.bin), y: d.sfs.map(b => b.observed / b.expected), marker: {color: d.sfs.map(b => Math.abs(Math.log(b.observed / b.expected)) > 0.2 ? C.rust : C.petrol)},
+        text: d.sfs.map(b => fmt(b.observed / b.expected, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
+      base('Site frequency spectrum: observed over expected', {showlegend: false, bargap: 0.35, shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
+        xaxis: {title: axisTitle('number of carriers among unrelated samples'), type: 'category'}, yaxis: {title: axisTitle('observed / expected')}}));
     else empty('sfs', 'The cohort has more unrelated samples than the reference panel, so the spectrum cannot be projected.');
   } else { ['rare_curve', 'rare_private', 'sfs'].forEach(id => empty(id, 'Needs an expectations bundle (run with --bundle).')); }
   const tv = est(r, 'titv');
-  if (tv) draw('titv', [{type: 'bar', x: ['singletons', 'common variants', 'random errors'], y: [tv.details.titv_singleton, tv.details.titv_common, 0.5], marker: {color: [WARN, ACCENT, GREY]},
-      text: [tv.details.titv_singleton, tv.details.titv_common, 0.5].map(x => fmt(x, 2)), textposition: 'outside'}],
-    base('Transition / transversion ratio by class', {showlegend: false, yaxis: {title: {text: 'Ti/Tv'}, gridcolor: '#eeede8'}}));
-  else empty('titv', 'Too few SNVs for the Ti/Tv estimator.');
+  if (tv) draw('titv', [{type: 'bar', x: ['singletons', 'common variants', 'random errors'], y: [tv.details.titv_singleton, tv.details.titv_common, 0.5], marker: {color: [C.rust, C.petrol, GREY]},
+      text: [tv.details.titv_singleton, tv.details.titv_common, 0.5].map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false}],
+    base('Transition / transversion ratio by class', {showlegend: false, bargap: 0.45, yaxis: {title: axisTitle('Ti/Tv')}}));
+  else empty('titv', `The Ti/Tv estimator did not run: ${(r.skipped.find(k => k.estimator === 'titv') || {}).reason || 'too few SNVs'}.`);
   const ab = est(r, 'allele_fraction');
   if (ab) { const d = ab.details, n = d.real.length, x = d.real.map((_, i) => (i + 0.5) / n);
-    draw('ab', [{type: 'bar', x, y: d.test, name: 'singleton hets', marker: {color: '#d3d1c7'}},
-      {x, y: d.real, name: 'real shape (hets at common sites)', mode: 'lines', line: {color: ACCENT, width: 2.5}},
-      {x, y: d.error, name: d.error_shape_learned ? 'error shape (learned from male X hets)' : 'error shape (assumed)', mode: 'lines', line: {color: WARN, width: 2.5, dash: 'dash'}}],
-      base(`Allele fraction: ${fmt(100 * d.error_fraction, 1)}% of singleton hets fit the error shape`, {xaxis: {title: {text: 'alternate allele fraction'}, range: [0, 1]}, yaxis: {title: {text: 'share of hets'}, gridcolor: '#eeede8'}}));
-  } else empty('ab', 'Needs AD in the VCF.');
+    draw('ab', [{type: 'bar', x, y: d.test, name: 'singleton hets', marker: {color: C.greyLight}},
+      {x, y: d.real, name: 'real shape (hets at common sites)', mode: 'lines', line: {color: C.petrol, width: 2.5}},
+      {x, y: d.error, name: d.error_shape_learned ? 'error shape (learned from male X hets)' : 'error shape (assumed)', mode: 'lines', line: {color: C.rust, width: 2.5, dash: 'dash'}}],
+      base(`Allele fraction: ${fmt(100 * d.error_fraction, 1)}% of singleton hets fit the error shape`, {bargap: 0.08, xaxis: {title: axisTitle('alternate allele fraction'), range: [0, 1]}, yaxis: {title: axisTitle('share of hets')}}));
+  } else empty('ab', `The allele-fraction estimator did not run: ${(r.skipped.find(k => k.estimator === 'allele_fraction') || {}).reason || 'needs AD in the VCF'}.`);
 }
 
 function genome() {
   const r = R(), c = r.chromosomes;
   const order = c.samples.map((_, i) => i);
   draw('chrom_heat', [{type: 'heatmap', z: order.map(i => c.ratio.map(row => row[i])), x: c.names, y: order.map(i => c.samples[i]), zmin: 0.4, zmax: 1.6, zmid: 1,
-    colorscale: [[0, '#185fa5'], [0.5, '#f1efe8'], [1, '#a32d2d']], colorbar: {title: {text: 'obs / exp'}, thickness: 12},
+    colorscale: DIVERGING, colorbar: {title: {text: 'obs / exp', font: {size: 12}}, thickness: 10, outlinewidth: 0, tickvals: [0.4, 0.7, 1, 1.3, 1.6]},
     hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
-    base(`Observed over expected (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 42, b: 40},
-      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed'},
+    base(`Observed over expected (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 44, b: 40},
+      xaxis: {showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
+      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed', showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
       shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
   $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
   $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
   const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
-  draw('windows', [{type: 'bar', x: lab, y: w.map(x => x.ratio), marker: {color: w.map(x => x.flag === 'dropout' ? WARN : x.flag === 'excess' ? '#a32d2d' : ACCENT)},
-    hovertemplate: '%{x} Mb: %{y:.2f} of the median window<extra></extra>'}],
-    base('Genotype density per window, relative to the median window', {showlegend: false, xaxis: {title: {text: 'window (chromosome:start in Mb)'}, type: 'category', tickangle: -45, nticks: 40},
-      yaxis: {title: {text: 'window / median window'}, gridcolor: '#eeede8'}, margin: {l: 62, r: 18, t: 42, b: 90},
+  // One trace per flag so the legend names the colours; the category order keeps the genome order.
+  const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
+  draw('windows', kinds.map(([name, color, keep]) => ({type: 'bar', name, x: lab.filter((_, i) => keep(w[i])), y: w.filter(keep).map(x => x.ratio), marker: {color},
+    hovertemplate: '%{x} Mb: %{y:.2f} of the median window<extra></extra>'})),
+    base('Genotype density per window, relative to the median window', {barmode: 'overlay', bargap: 0.1,
+      legend: {orientation: 'h', x: 1, xanchor: 'right', y: 1.02, yanchor: 'bottom', font: {size: 12}},
+      xaxis: {title: axisTitle('window (chromosome:start in Mb)'), type: 'category', categoryorder: 'array', categoryarray: lab, tickangle: -45, nticks: 40},
+      yaxis: {title: axisTitle('window / median window')}, margin: {l: 62, r: 18, t: 44, b: 90},
       shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
 }
 
 // A check that did not run says why, instead of leaving an empty panel.
 const notice = (id, check, what) => {
-  if (!check || !check.status) { $(id).innerHTML = `<div class="verdict" style="border-color:${GREY}">${what} is not in this report (it was made by an older vcq).</div>`; return false; }
-  if (check.status !== 'ok') { $(id).innerHTML = `<div class="verdict" style="border-color:${GREY}">${what} was not run: ${check.reason}</div>`; return false; }
+  if (!check || !check.status) { $(id).innerHTML = `<p class="notice">${what} is not in this report (it was made by an older vcq).</p>`; return false; }
+  if (check.status !== 'ok') { $(id).innerHTML = `<p class="notice">${what} was not run: ${check.reason}</p>`; return false; }
   $(id).innerHTML = ''; return true;
 };
-const ANCESTRY_COLOURS = {AFR: '#d1495b', AMR: '#edae49', EAS: '#00798c', EUR: '#2a78d6', SAS: '#6250d6', UNKNOWN: GREY};
 
 function ancestry() {
   const r = R(), a = r.ancestry;
-  if (!notice('anc_note', a, 'Ancestry estimation')) { ['anc_pc12', 'anc_pc34'].forEach(id => empty(id, '')); $('anc_table').innerHTML = ''; return; }
-  const pops = [...new Set(a.samples.map(s => s.ancestry))].sort();
+  if (!notice('anc_note', a, 'Ancestry estimation')) { ['anc_pc12', 'anc_pc34'].forEach(id => empty(id, '')); table('anc_table', []); return; }
+  const pops = [...new Set(a.samples.map(s => s.ancestry))].sort((p, q) => (p === 'UNKNOWN') - (q === 'UNKNOWN') || p.localeCompare(q));
   const sel = a.samples.find(s => s.sample === selected);
   const plot = (id, px, py) => {
-    const traces = pops.map(p => { const rows = a.samples.filter(s => s.ancestry === p);
-      return {type: 'scatter', mode: 'markers', name: `${p} (${rows.length})`, x: rows.map(s => s[px]), y: rows.map(s => s[py]),
+    const bySize = [...pops].sort((p, q) => a.samples.filter(s => s.ancestry === q).length - a.samples.filter(s => s.ancestry === p).length);
+    const traces = bySize.map(p => { const rows = a.samples.filter(s => s.ancestry === p);
+      return {type: "scatter", mode: "markers", name: `${p} (${rows.length.toLocaleString()})`, legendrank: 1000 + pops.indexOf(p), x: rows.map(s => s[px]), y: rows.map(s => s[py]),
         customdata: rows.map(s => s.sample), text: rows.map(s => `${s.sample}: ${s.ancestry} (p ${fmt(s.probability, 2)})`), hovertemplate: '%{text}<extra></extra>',
-        marker: {size: 8, color: ANCESTRY_COLOURS[p] || INK, opacity: 0.8, line: {width: rows.map(s => s.probability < 0.8 ? 1.5 : 0), color: INK}}}; });
-    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel[px]], y: [sel[py]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
-    draw(id, traces, base(`${px} and ${py} of the 1000 Genomes reference`, {xaxis: {title: {text: px}, gridcolor: '#eeede8'}, yaxis: {title: {text: py}, gridcolor: '#eeede8'}}));
+        marker: {size: 8, color: ANCESTRY_COLOURS[p] || INK, opacity: 0.75, line: {width: rows.map(s => s.probability < 0.8 ? 1.5 : 0.5), color: rows.map(s => s.probability < 0.8 ? INK : '#FFFFFF')}}}; });
+    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel[px]], y: [sel[py]], hoverinfo: 'skip', marker: SELECTED_MARKER});
+    draw(id, traces, base(`${px} and ${py} of the 1000 Genomes reference`, {xaxis: {title: axisTitle(px)}, yaxis: {title: axisTitle(py)}}));
     $(id).removeAllListeners && $(id).removeAllListeners('plotly_click');
     $(id).on('plotly_click', ev => select(ev.points[0].customdata));
   };
@@ -663,29 +813,28 @@ function ancestry() {
     outlier_reference: (byName[s.sample] || {}).outlier_reference, outlier: (byName[s.sample] || {}).outlier, PC1: s.PC1, PC2: s.PC2})), null, select);
 }
 
-const RELATIONSHIP_COLOURS = {duplicate: '#a32d2d', 'parent-child': WARN, siblings: '#edae49', 'second-degree': ACCENT, unrelated: GREY, 'not judged': '#d3d1c7'};
 function relatedness() {
   const r = R(), c = r.pedigree_check, hasPed = !!r.meta.pedigree;
-  if (!notice('rel_note', c, hasPed ? 'The pedigree and relatedness check' : 'The relatedness check')) { empty('rel_scatter', ''); $('rel_table').innerHTML = ''; $('rel_trios').innerHTML = ''; return; }
+  if (!notice('rel_note', c, hasPed ? 'The pedigree and relatedness check' : 'The relatedness check')) { empty('rel_scatter', ''); table('rel_table', []); $('rel_trios').innerHTML = ''; return; }
   const pairs = c.pairs || [];
   const kinds = [...new Set(pairs.map(p => p.relationship || 'not judged'))];
   const traces = kinds.map(k => { const rows = pairs.filter(p => (p.relationship || 'not judged') === k);
     return {type: 'scatter', mode: 'markers', name: `${k} (${rows.length})`, x: rows.map(p => p.n ? p.ibs0 / p.n : 0), y: rows.map(p => p.rel),
       customdata: rows.map(p => p.sample_a), text: rows.map(p => `${p.sample_a} – ${p.sample_b}: ${k}, relatedness ${fmt(p.rel, 2)}` + (p.contradicts ? `<br>${p.reason}` : '')),
-      hovertemplate: '%{text}<extra></extra>', marker: {size: 11, color: RELATIONSHIP_COLOURS[k] || INK, symbol: rows.map(p => p.contradicts ? 'x' : 'circle'), opacity: 0.85}}; });
+      hovertemplate: '%{text}<extra></extra>', marker: {size: 11, color: RELATIONSHIP_COLOURS[k] || INK, symbol: rows.map(p => p.contradicts ? 'x' : 'circle'), opacity: 0.85, line: {width: 0.5, color: '#FFFFFF'}}}; });
   const sel = pairs.filter(p => selected && (p.sample_a === selected || p.sample_b === selected));
-  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.ibs0 / p.n), y: sel.map(p => p.rel), hoverinfo: 'skip', marker: {size: 18, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.ibs0 / p.n), y: sel.map(p => p.rel), hoverinfo: 'skip', marker: Object.assign({}, SELECTED_MARKER, {size: 18})});
   const n = c.n_contradicted_pairs, dup = pairs.filter(p => p.relationship === 'duplicate').length;
   const title = hasPed ? `${n} pair${n === 1 ? '' : 's'} contradict the pedigree (${c.n_pairs.toLocaleString()} pairs checked)` : `${n} unexpected related pair${n === 1 ? '' : 's'}${dup ? `, ${dup} duplicate${dup > 1 ? 's' : ''}` : ''} (${c.n_pairs.toLocaleString()} pairs checked)`;
-  if (pairs.length) draw('rel_scatter', traces, base(title, {xaxis: {title: {text: 'share of sites with opposite homozygotes (IBS0)'}, gridcolor: '#eeede8', rangemode: 'tozero'},
-      yaxis: {title: {text: 'relatedness (1 = same person, 0.5 = first degree)'}, gridcolor: '#eeede8'}}));
+  if (pairs.length) draw('rel_scatter', traces, base(title, {xaxis: {title: axisTitle('share of sites with opposite homozygotes (IBS0)'), rangemode: 'tozero'},
+      yaxis: {title: axisTitle('relatedness (1 = same person, 0.5 = first degree)')}}));
   else empty('rel_scatter', `No related pairs among ${c.n_pairs.toLocaleString()} pairs checked.`);
   $('rel_scatter').removeAllListeners && $('rel_scatter').removeAllListeners('plotly_click');
   if (pairs.length) $('rel_scatter').on('plotly_click', ev => select(ev.points[0].customdata));
   table('rel_table', pairs.map(p => ({sample: p.sample_a, sample_b: p.sample_b, relationship: p.relationship, relatedness: p.rel,
     ...(hasPed ? {pedigree_expects: p.pedigree_relatedness} : {}), ibs0: p.ibs0, sites: p.n, problem: p.reason})), null, select);
   const trios = c.excluded_trios || [], xh = c.excess_het || [];
-  $('rel_trios').innerHTML = (xh.length ? `<div class="verdict">${xh.length} sample${xh.length === 1 ? '' : 's'} with excess heterozygosity (possible contamination; het share ${xh.map(s => `${s.sample} ${fmt(s.het_ratio, 2)}×`).join(', ')} of the ${xh.length === 1 ? 'group' : 'groups'}' median) ${xh.length === 1 ? 'was' : 'were'} not judged: such a sample reads as related to everyone.</div>` : '') + (hasPed ? `<h2>Trios excluded from transmission</h2>` + (trios.length ? '<div class="scroll"><table id="rel_trio_table"></table></div>' : '<p class="lead">None: every listed trio is consistent with the genotypes.</p>') : '');
+  $('rel_trios').innerHTML = (xh.length ? `<p class="notice">${xh.length} sample${xh.length === 1 ? '' : 's'} with excess heterozygosity (possible contamination; het share ${xh.map(s => `${s.sample} ${fmt(s.het_ratio, 2)}×`).join(', ')} of the ${xh.length === 1 ? 'group' : 'groups'}' median) ${xh.length === 1 ? 'was' : 'were'} not judged: such a sample reads as related to everyone.</p>` : '') + (hasPed ? `<h2>Trios excluded from transmission</h2>` + (trios.length ? '<div class="scroll"><table id="rel_trio_table"></table></div>' : '<p class="lead">None: every listed trio is consistent with the genotypes.</p>') : '');
   if (trios.length) table('rel_trio_table', trios.map(t => ({sample: t.child, father: t.father, mother: t.mother, reason: t.reason})), null, select);
 }
 
@@ -694,41 +843,20 @@ function transmission() {
   if (!t) return empty('trio', 'No trios: supply a pedigree with --ped to enable transmission estimates.');
   const d = t.details, n = d.per_trio_common.length;
   draw('trio', [{type: 'scatter', mode: 'markers', x: d.per_trio_common, y: d.per_trio_singleton, name: 'trio',
-      text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: ACCENT, opacity: 0.8}},
-    {type: 'scatter', mode: 'markers', x: [d.t_common], y: [d.t_singleton], name: 'all trios pooled', marker: {size: 16, color: WARN, symbol: 'diamond'}}],
+      text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: C.petrol, opacity: 0.75, line: {width: 0.5, color: '#FFFFFF'}}},
+    {type: 'scatter', mode: 'markers', x: [d.t_common], y: [d.t_singleton], name: 'all trios pooled', marker: {size: 16, color: C.rust, symbol: 'diamond', line: {width: 1.5, color: '#FFFFFF'}}}],
     base(`Transmission in ${n} trios: ${fmt(100 * d.error_fraction, 1)}% of parental singletons estimated false`, {
-      xaxis: {title: {text: 'transmission rate of common parental hets'}, range: [0.3, 0.6], gridcolor: '#eeede8'}, yaxis: {title: {text: 'transmission rate of singleton parental hets'}, range: [0, 0.65], gridcolor: '#eeede8'},
+      xaxis: {title: axisTitle('transmission rate of common parental hets'), range: [0.3, 0.6]}, yaxis: {title: axisTitle('transmission rate of singleton parental hets'), range: [0, 0.65]},
       shapes: [{type: 'line', x0: 0.3, x1: 0.6, y0: 0.3, y1: 0.6, line: {color: INK, width: 1, dash: 'dot'}}, {type: 'line', x0: 0.5, x1: 0.5, y0: 0, y1: 0.65, line: {color: GREY, width: 1}}]}));
 }
 
 function controls() {
   const r = R(), c = est(r, 'controls');
-  if (!c) { empty('ctrl_bar', 'No positive controls: supply them with --controls to measure recall directly.'); $('ctrl_table').innerHTML = ''; return; }
+  if (!c) { empty('ctrl_bar', 'No positive controls: supply them with --controls to measure recall directly.'); table('ctrl_table', []); return; }
   const counts = c.details.status_counts, keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-  draw('ctrl_bar', [{type: 'bar', orientation: 'h', y: keys, x: keys.map(k => counts[k]), marker: {color: keys.map(k => k.startsWith('detected') ? ACCENT : WARN)}, text: keys.map(k => counts[k]), textposition: 'outside'}],
-    base(`Recall ${fmt(100 * c.value, 1)}% (${fmt(100 * c.low, 1)} to ${fmt(100 * c.high, 1)}) of ${c.n} controls` + (c.details.n_outside_targets ? `; ${c.details.n_outside_targets} outside targets` : ''), {showlegend: false, yaxis: {automargin: true, autorange: 'reversed'}, xaxis: {title: {text: 'controls'}, gridcolor: '#eeede8'}, margin: {l: 170, r: 30, t: 42, b: 48}}));
+  draw('ctrl_bar', [{type: 'bar', orientation: 'h', y: keys, x: keys.map(k => counts[k]), marker: {color: keys.map(k => k.startsWith('detected') ? C.petrol : C.rust)}, text: keys.map(k => counts[k]), textposition: 'outside', cliponaxis: false}],
+    base(`Recall ${fmt(100 * c.value, 1)}% (${fmt(100 * c.low, 1)} to ${fmt(100 * c.high, 1)}) of ${c.n} controls` + (c.details.n_outside_targets ? `; ${c.details.n_outside_targets} outside targets` : ''), {showlegend: false, bargap: 0.35, yaxis: {autorange: 'reversed', showline: false, ticks: ''}, xaxis: {title: axisTitle('controls')}, margin: {l: 170, r: 40, t: 44, b: 48}}));
   table('ctrl_table', [...c.details.table].sort((a, b) => (a.status.startsWith('detected') ? 1 : 0) - (b.status.startsWith('detected') ? 1 : 0)), null, select);
-}
-
-function compare() {
-  const labels = DATA.map(r => r.label), ok = DATA.filter(r => r.score);
-  draw('cmp_score', [{type: 'scatter', mode: 'markers', name: 'estimated score', x: ok.map(r => r.label), y: ok.map(r => r.score.value), marker: {size: 14, color: ACCENT},
-      error_y: {type: 'data', symmetric: false, array: ok.map(r => r.score.high - r.score.value), arrayminus: ok.map(r => r.score.value - r.score.low), color: INK, thickness: 1.5}},
-    ...(DATA.some(r => r.truth) ? [{type: 'scatter', mode: 'markers', name: 'simulated truth', x: DATA.filter(r => r.truth).map(r => r.label), y: DATA.filter(r => r.truth).map(r => r.truth.score), marker: {size: 12, color: GOOD, symbol: 'diamond-open', line: {width: 2}}}] : [])],
-    base('Overall score by callset', {xaxis: {type: 'category'}, yaxis: {title: {text: 'score (0 to 100)'}, gridcolor: '#eeede8'}}));
-  const panel = (id, q, title, log) => {
-    const names = [...new Set(DATA.flatMap(r => r.estimates.filter(e => e.quantity === q).map(e => e.estimator)))];
-    const traces = names.map((n, i) => { const pts = DATA.map(r => est(r, n, q));
-      return {type: 'scatter', mode: 'lines+markers', name: n, x: labels, y: pts.map(e => e ? e.value : null), marker: {size: 9, color: PALETTE[i % PALETTE.length], symbol: i}, line: {color: PALETTE[i % PALETTE.length], width: 1},
-        error_y: {type: 'data', symmetric: false, array: pts.map(e => e ? e.high - e.value : 0), arrayminus: pts.map(e => e ? e.value - e.low : 0), thickness: 1}}; });
-    if (DATA.some(r => r.truth)) traces.push({type: 'scatter', mode: 'markers', name: 'simulated truth', x: DATA.filter(r => r.truth).map(r => r.label), y: DATA.filter(r => r.truth).map(r => r.truth[q]), marker: {size: 13, color: GOOD, symbol: 'diamond-open', line: {width: 2}}});
-    draw(id, traces, base(title, {xaxis: {type: 'category'}, yaxis: {type: log ? 'log' : 'linear', gridcolor: '#eeede8'}}));
-  };
-  panel('cmp_fp', 'fp_per_mb', 'False positives per sample per Mb, by estimator', true);
-  panel('cmp_sens', 'sensitivity', 'Sensitivity, by estimator', false);
-  table('cmp_table', DATA.map(r => ({callset: r.label, score: r.score ? r.score.value : null, low: r.score ? r.score.low : null, high: r.score ? r.score.high : null, grade: r.score ? r.score.grade : '',
-    precision: r.score ? r.score.precision[0] : null, sensitivity: r.score ? r.score.sensitivity[0] : null, fp_per_mb: r.pooled.fp_per_mb ? r.pooled.fp_per_mb.value : null,
-    ...(r.truth ? {true_score: r.truth.score, true_precision: r.truth.precision, true_sensitivity: r.truth.sensitivity} : {}), sites: r.meta.n_sites})));
 }
 
 function spectrum() {
@@ -743,24 +871,30 @@ function spectrum() {
     const out = Object.entries(sp.not_covered || {});
     if (out.length) notes.push(`Left out of the fit, not covered by the bundle: ${out.map(([k, n]) => `${k} ${n}`).join(', ')}.`);
   }
-  $('spec_note').innerHTML = notes.map(x => `<div class="verdict">${x}</div>`).join('');
+  if (f && caveated(f)) notes.push('<b>Caveat:</b> this callset has lost its singletons, so the fit below describes a spectrum whose first class is missing.');
+  $('spec_note').innerHTML = `<ul class="notes">${notes.map(x => `<li>${x}</li>`).join('')}</ul>`;
   table('spec_pruned', (sp.pruned || []).map(p => ({sample: p.sample, close_pairs: p.pairs, relationships: p.relationships.join('; '), missing_genotypes: p.missing})), null, select);
   if (f) { const d = f.details;
-    draw('spec_ratio', [{type: 'bar', x: d.bins, y: d.ratio, marker: {color: d.ratio.map(x => Math.abs(Math.log(x)) > 0.2 ? WARN : ACCENT)},
-        text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
-      base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: false,
+    draw('spec_ratio', [{type: 'bar', x: d.bins, y: d.ratio, marker: {color: d.ratio.map(x => Math.abs(Math.log(x)) > 0.2 ? C.rust : C.petrol)},
+        text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'}],
+      base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: false, bargap: 0.35,
         shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
-        xaxis: {title: {text: `carriers among ${d.n} unrelated samples`}, type: 'category'}, yaxis: {title: {text: 'observed / expected (same total)'}, gridcolor: '#eeede8'}}));
+        xaxis: {title: axisTitle(`carriers among ${d.n} unrelated samples`), type: 'category'}, yaxis: {title: axisTitle('observed / expected (same total)')}}));
     draw('spec_counts', [
-      {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: ACCENT, dash: 'dash', width: 2}},
+      {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
       {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
-      {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: WARN, size: 9}}],
-      base('Sites per Mb by number of carriers', {xaxis: {title: {text: 'carriers'}, type: 'category'}, yaxis: {title: {text: 'sites per Mb'}, type: 'log', gridcolor: '#eeede8'}}));
+      {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 9, line: {width: 1, color: '#FFFFFF'}}}],
+      base('Sites per Mb by number of carriers', {xaxis: {title: axisTitle('carriers'), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}}));
     table('spec_labels', (d.by_label || []).map(x => ({label: x.label, gnomad_group: x.group || '', people: x.people, status: x.status,
       fp_per_mb: x.fp_per_mb, sensitivity: x.sensitivity, shape_kl_bits: x.shape_kl_bits, scale_ratio: x.scale_ratio})));
-    if (!(d.by_label || []).length) $('spec_labels').innerHTML = '<tr><td>Fits by ancestry label need a gnomAD bundle and inferred ancestry.</td></tr>';
+    $('spec_labels_note').innerHTML = (d.by_label || []).length ? '' : '<p class="notice">Fits by ancestry label need a gnomAD bundle and inferred ancestry.</p>';
   } else { const why = (r.skipped.find(k => k.estimator === 'spectrum') || {}).reason || 'not run';
-    ['spec_ratio', 'spec_counts'].forEach(id => empty(id, `The spectrum fit did not run: ${why}.`)); $('spec_labels').innerHTML = ''; }
+    ['spec_ratio', 'spec_counts'].forEach(id => empty(id, `The spectrum fit did not run: ${why}.`)); table('spec_labels', []); $('spec_labels_note').innerHTML = ''; }
+}
+
+// Per-sample het and hom-alt against gnomAD, one box per ancestry label.
+function residuals() {
+  const r = R();
   const resid = (id, key, title) => {
     const rows = r.samples.filter(x => x[key] != null);
     if (!rows.length) return empty(id, 'Needs a gnomAD bundle, inferred ancestry, and at least three chromosomes.');
@@ -768,10 +902,10 @@ function spectrum() {
     const traces = labels.map(l => { const g = rows.filter(x => x.ancestry === l);
       return {type: 'box', name: l, y: g.map(x => x[key]), boxpoints: 'all', jitter: 0.5, pointpos: 0, customdata: g.map(x => x.sample),
         text: g.map(x => `${x.sample} (${x.expectation_group})`), hovertemplate: '%{text}: %{y:.1f} SE<extra></extra>',
-        marker: {size: 6, color: ANCESTRY_COLOURS[l] || INK}, line: {color: ANCESTRY_COLOURS[l] || INK}}; });
+        marker: {size: 5, color: ANCESTRY_COLOURS[l] || INK, opacity: 0.7}, line: {color: ANCESTRY_COLOURS[l] || INK, width: 1.5}, fillcolor: 'rgba(0,0,0,0)'}; });
     const sel = rows.find(x => x.sample === selected);
-    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel.ancestry], y: [sel[key]], hoverinfo: 'skip', marker: {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
-    draw(id, traces, base(title, {showlegend: false, yaxis: {title: {text: 'observed - expected, in jackknife SE'}, gridcolor: '#eeede8', zeroline: true}}));
+    if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel.ancestry], y: [sel[key]], hoverinfo: 'skip', marker: SELECTED_MARKER});
+    draw(id, traces, base(title, {showlegend: false, yaxis: {title: axisTitle('observed − expected, in jackknife SE'), zeroline: true, zerolinecolor: C.axis}}));
     $(id).removeAllListeners && $(id).removeAllListeners('plotly_click');
     $(id).on('plotly_click', ev => select(ev.points[0].customdata));
   };
@@ -782,26 +916,26 @@ function spectrum() {
 function sharing() {
   const r = R(), s = est(r, 'sharing', 'fp_per_mb');
   if (!s) { const why = (r.skipped.find(k => k.estimator === 'sharing') || {}).reason || 'not run';
-    ['share_rel', 'share_pairs'].forEach(id => empty(id, `Rare-variant sharing did not run: ${why}.`)); $('share_rel_table').innerHTML = ''; $('share_pair_table').innerHTML = ''; return; }
+    ['share_rel', 'share_pairs'].forEach(id => empty(id, `Rare-variant sharing did not run: ${why}.`)); table('share_rel_table', []); table('share_pair_table', []); return; }
   const d = s.details, rel = d.by_relationship;
   draw('share_rel', [
-    {type: 'bar', name: 'nominal r', x: rel.map(x => x.relationship), y: rel.map(x => x.r), marker: {color: '#d3d1c7'}},
-    {type: 'bar', name: 'rare, also outside the family', x: rel.map(x => x.relationship), y: rel.map(x => x.rare_sharing), marker: {color: ACCENT}},
-    {type: 'bar', name: 'private to the family', x: rel.map(x => x.relationship), y: rel.map(x => x.private_sharing), marker: {color: WARN}}],
+    {type: 'bar', name: 'nominal r', x: rel.map(x => x.relationship), y: rel.map(x => x.r), marker: {color: C.greyLight}},
+    {type: 'bar', name: 'rare, also outside the family', x: rel.map(x => x.relationship), y: rel.map(x => x.rare_sharing), marker: {color: C.petrol}},
+    {type: 'bar', name: 'private to the family', x: rel.map(x => x.relationship), y: rel.map(x => x.private_sharing), marker: {color: C.rust}}],
     base(`Share of one relative's rare variants the other carries · ${fmt(100 * d.false_fraction_private, 1)}% of family-private calls estimated false`,
-      {barmode: 'group', xaxis: {type: 'category'}, yaxis: {title: {text: 'share carried by the relative'}, gridcolor: '#eeede8', range: [0, 1.05]}}));
+      {barmode: 'group', bargap: 0.3, bargroupgap: 0.08, xaxis: {type: 'category'}, yaxis: {title: axisTitle('share carried by the relative'), range: [0, 1.05]}}));
   table('share_rel_table', rel.map(x => ({relationship: x.relationship, r: x.r, pairs: x.pairs, rare_sharing: x.rare_sharing, private_sharing: x.private_sharing,
     sensitivity: x.sensitivity, fp_per_mb: x.fp_per_mb, rare_calls: x.rare_calls, private_calls: x.private_calls})));
   const kinds = [...new Set(d.pairs.map(p => p.relationship))];
   const traces = kinds.map(k => { const rows = d.pairs.filter(p => p.relationship === k);
     return {type: 'scatter', mode: 'markers', name: k, x: rows.map(p => p.rare_sharing), y: rows.map(p => p.private_sharing), customdata: rows.map(p => p.sample_a),
       text: rows.map(p => `${p.sample_a} – ${p.sample_b} (${p.relationship}, from ${p.source}): ${p.private_calls} family-private calls`), hovertemplate: '%{text}<br>rare %{x:.3f}, private %{y:.3f}<extra></extra>',
-      marker: {size: 10, color: RELATIONSHIP_COLOURS[k] || INK, opacity: 0.85}}; });
+      marker: {size: 10, color: RELATIONSHIP_COLOURS[k] || INK, opacity: 0.85, line: {width: 0.5, color: '#FFFFFF'}}}; });
   const sel = d.pairs.filter(p => selected && (p.sample_a === selected || p.sample_b === selected));
-  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.rare_sharing), y: sel.map(p => p.private_sharing), hoverinfo: 'skip', marker: {size: 18, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}}});
+  if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.rare_sharing), y: sel.map(p => p.private_sharing), hoverinfo: 'skip', marker: Object.assign({}, SELECTED_MARKER, {size: 18})});
   draw('share_pairs', traces, base('Each pair: sharing of rare and of family-private variants (below the diagonal: false calls)', {
-    xaxis: {title: {text: 'share of rare variants (also outside the family) the relative carries'}, gridcolor: '#eeede8', range: [0, 1.05]},
-    yaxis: {title: {text: 'share of family-private variants the relative carries'}, gridcolor: '#eeede8', range: [0, 1.05]},
+    xaxis: {title: axisTitle('share of rare variants (also outside the family) the relative carries'), range: [0, 1.05]},
+    yaxis: {title: axisTitle('share of family-private variants the relative carries'), range: [0, 1.05]},
     shapes: [{type: 'line', x0: 0, x1: 1, y0: 0, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
   $('share_pairs').removeAllListeners && $('share_pairs').removeAllListeners('plotly_click');
   $('share_pairs').on('plotly_click', ev => select(ev.points[0].customdata));
@@ -809,29 +943,47 @@ function sharing() {
     rare_sharing: p.rare_sharing, private_sharing: p.private_sharing, private_calls: p.private_calls})), null, select);
 }
 
-const TABS = {overview, samples, ancestry, relatedness, spectrum, sharing, transmission, frequency, genome, controls, compare};
+// Five tabs. Each draws every view it holds, so a selection made in one view
+// shows in the others when the tab is redrawn.
+const TABS = {
+  'genome-summary': genome,
+  'sample-summary'() { samples(); ancestry(); residuals(); },
+  'popgen-summary'() { spectrum(); frequency(); },
+  relatedness() { relatedness(); sharing(); },
+  'error-profiles'() { overview(); controls(); transmission(); },
+};
+const TAB_LABELS = {'genome-summary': 'Genome summary', 'sample-summary': 'Sample Summary', 'popgen-summary': 'Popgen Summary',
+  relatedness: 'Relatedness', 'error-profiles': 'Error Profiles'};
+// Deep links made for older tab names still land on the tab that now holds the view.
+const TAB_ALIASES = {overview: 'error-profiles', controls: 'error-profiles', transmission: 'error-profiles', errors: 'error-profiles',
+  samples: 'sample-summary', ancestry: 'sample-summary', relatives: 'relatedness', sharing: 'relatedness',
+  spectrum: 'popgen-summary', frequency: 'popgen-summary', genome: 'genome-summary'};
 function render() {
   const m = R().meta;
-  const tt = m.territory, assay = m.assay === 'exome' && tt ? `exome (${fmt(tt.autosome_mb, 1)} Mb targets, ${tt.targets})` : (m.assay || 'genome');
-  $('meta').textContent = `${R().label} · ${assay} · ${m.n_samples} samples (${m.n_founders} unrelated, ${m.n_trios} trios) · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}, score version ${m.score_version}`;
+  // A callset without singletons is a property of the data the reader must
+  // see before any number, so it leads every tab (decisions 0018, 0019).
+  const sg = m.singletons;
+  $('redflags').innerHTML = sg && sg.flagged ? `<div class="flagbox" role="alert"><b>Red flag</b><b>This callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown with a caveat: their fits describe a spectrum whose first class is missing, so do not trust their numbers.</div>` : '';
+  const tt = m.territory, assay = m.assay === 'exome' && tt ? `exome, ${fmt(tt.autosome_mb, 1)} Mb of targets` : (m.assay || 'genome');
+  $('meta').textContent = `${R().label} · ${assay} · ${m.n_samples.toLocaleString()} samples · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}`;
   TABS[tab]();
 }
 function init() {
-  const names = Object.keys(TABS).filter(t => t !== 'compare' || DATA.length > 1);
-  $('nav').innerHTML = names.map(t => `<button data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('');
-  const show = t => { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-    document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === t)); render(); };
-  document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.t));
-  if (DATA.length > 1) { $('pick').innerHTML = '<span class="meta">callset</span>' + DATA.map((r, i) => `<button data-i="${i}">${r.label}</button>`).join('');
-    const mark = () => document.querySelectorAll('#pick button').forEach(b => b.classList.toggle('on', +b.dataset.i === cur));
-    document.querySelectorAll('#pick button').forEach(b => b.onclick = () => { cur = +b.dataset.i; mark(); render(); }); mark(); }
+  const names = Object.keys(TABS);
+  $('nav').innerHTML = names.map(t => `<button role="tab" data-t="${t}">${TAB_LABELS[t]}</button>`).join('');
+  const show = t => { tab = t; document.querySelectorAll('nav button').forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-selected', b.dataset.t === t); });
+    document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "tab-" + t)); render(); };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    show(b.dataset.t);
+    if (typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', '#' + b.dataset.t);
+  });
   ['sx', 'sy'].forEach((id, k) => { $(id).innerHTML = METRICS.map(mm => `<option>${mm}</option>`).join(''); $(id).value = METRICS[k === 0 ? 0 : 3]; $(id).onchange = render; });
   $('sc').onchange = render;
-  // Deep links: report.html#genome or report.html#genome:unfiltered
-  const [wantTab, wantSet] = decodeURIComponent(location.hash.slice(1)).split(':');
-  const idx = DATA.findIndex(r => r.label === wantSet);
-  if (idx >= 0) { cur = idx; document.querySelectorAll('#pick button').forEach(b => b.classList.toggle('on', +b.dataset.i === cur)); }
-  show(names.includes(wantTab) ? wantTab : (DATA.length > 1 ? 'compare' : 'overview'));
+  // Deep links: report.html#popgen-summary (an old "#tab:callset" link still opens the tab).
+  const fromHash = () => { const want = decodeURIComponent(location.hash.slice(1)).split(':')[0], t = TAB_ALIASES[want] || want;
+    return names.includes(t) ? t : 'genome-summary'; };
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('hashchange', () => { const t = fromHash(); if (t !== tab) show(t); });
+  show(fromHash());
 }
 $('dl_json').onclick = () => download(`${fileStem()}_report.json`, JSON.stringify(R(), null, 1), 'application/json');
 init();
