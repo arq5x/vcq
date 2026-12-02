@@ -31,6 +31,20 @@ least squares over a grid of `miss`. Small `n` pins down `miss` (a single
 genome loses a share `miss` of everything); large `n` pins down `e`. The
 interval is a block jackknife over genomic windows.
 
+`details["neutral"]` and `details["private_neutral"]` are the same curves
+for a neutral population of constant size: `theta * a(2n)` distinct sites
+per Mb, with `a(2n) = sum(1 / j, j < 2n)`, and the singleton class per
+person. Theta is Watterson's estimate from the spectrum set's sites with two
+or more carriers (`vcq.stats.neutral.theta_from_shared`), so false-positive
+singletons do not inflate it; one theta serves every `n` because a random
+subset of a neutral sample is itself neutral. Neither enters the fit.
+
+`details["sfs"]` bins the carrier spectrum (1, 2, 3-5, 6-10, 11+) with the
+observed and expected sites per Mb and, as a reference, the neutral
+constant-size spectrum, with theta from the observed sites with two or more
+carriers (`neutral`; see
+`docs/estimators/spectrum.md`).
+
 ## When it fails
 
 - No bundle, or fewer than ten unrelated samples: skipped.

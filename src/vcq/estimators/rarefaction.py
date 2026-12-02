@@ -18,6 +18,13 @@ from scipy.stats import hypergeom
 
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.expectations.empirical import observed_sites
+from vcq.stats.neutral import (
+    neutral_carrier_spectrum,
+    private_sites,
+    scale_to_shared,
+    segregating_sites,
+    theta_from_shared,
+)
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
 N_BLOCKS = 20
@@ -95,21 +102,31 @@ class Rarefaction:
             float((hist * hypergeom.pmf(1, people, c, m)).sum() / m / ctx.autosome_mb) for m in n
         ]
         private_exp = [float(exp.carrier_spectrum(int(m))[1] / m) for m in n]
+        # Neutral constant-size reference, theta from the whole set's shared
+        # sites (false positives are singletons). Subsampling people from a
+        # neutral sample gives a neutral sample, so one theta serves every n.
+        theta = theta_from_shared(hist) / ctx.autosome_mb
         details = {
             "n": n.tolist(),
+            "people": people,
             "observed": np.round(observed, 3).tolist(),
             "expected": np.round(thinned[0], 3).tolist(),
             "fitted": np.round(thinned[int(np.argmin(np.abs(MISS_GRID - miss)))] + e * n, 3).tolist(),
             "private_observed": np.round(private_obs, 3).tolist(),
             "private_expected": np.round(private_exp, 3).tolist(),
+            "neutral": [round(theta * segregating_sites(int(m)), 3) for m in n],
+            "private_neutral": [round(theta * private_sites(int(m)) / int(m), 3) for m in n],
         }
         if people <= exp.max_n:
             spectrum = exp.carrier_spectrum(people)
             edges = [(1, 1), (2, 2), (3, 5), (6, 10), (11, people)]
+            # Theta from shared sites only: false positives are singletons.
+            neutral = scale_to_shared(neutral_carrier_spectrum(people), hist) / ctx.autosome_mb
             details["sfs"] = [
                 {"bin": f"{a}" if a == b_ else f"{a}-{b_}",
                  "observed": float(hist[a:b_ + 1].sum() / ctx.autosome_mb),
-                 "expected": float(spectrum[a:b_ + 1].sum())}
+                 "expected": float(spectrum[a:b_ + 1].sum()),
+                 "neutral": float(neutral[a:b_ + 1].sum())}
                 for a, b_ in edges if a <= people
             ]
         note = ("Depends on the reference panel matching this cohort's ancestry. "

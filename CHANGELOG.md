@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Neutral reference on the spectrum and discovery plots.** The carrier
+  spectrum, SFS, discovery curve and private-variant plots draw the
+  neutral constant-size expectation (`vcq.stats.neutral`), with Watterson's
+  theta from sites with two or more carriers. Reference only; no estimate
+  uses it.
+- **Sample sizes marked.** The discovery and private-variant plots mark the
+  VCF's sample count, the unrelated set, the people the fit counts and any
+  bundle limit; the carrier-spectrum axes state them.
+- JSON schema 9: `neutral_per_mb`/`neutral_ratio` (spectrum),
+  `neutral`/`private_neutral`/`people` and `sfs[].neutral` (rarefaction).
+
 - **No summary score** (decision 0021, superseding 0013). The overall
   score, pooled precision and sensitivity, the evidence grade, pooling,
   `vcq.Score`, `vcq.scoring` and score versions are removed, with

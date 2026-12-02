@@ -31,8 +31,13 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: positions). 7: ``meta.singletons``, the missing-singletons check
 #: (``SingletonCheck.to_dict()``, docs/decisions/0018). 8: no summary score
 #: (docs/decisions/0021): ``score``, ``pooled``, ``meta.score_version`` and
-#: each estimate's ``pooled`` are removed.
-SCHEMA_VERSION = 8
+#: each estimate's ``pooled`` are removed. 9: the neutral constant-size
+#: spectrum beside the expectation: ``neutral_per_mb`` and ``neutral_ratio``
+#: in the spectrum estimate's details (and each ``by_label`` row), and
+#: rarefaction's ``people`` (the samples its curves count), its ``neutral``
+#: and ``private_neutral`` curves and ``neutral``
+#: in each of its ``sfs`` bins.
+SCHEMA_VERSION = 9
 
 
 @dataclass

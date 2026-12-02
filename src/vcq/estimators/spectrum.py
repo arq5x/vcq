@@ -21,6 +21,7 @@ import numpy as np
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
+from vcq.stats.neutral import neutral_carrier_spectrum, scale_to_shared
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
@@ -52,16 +53,25 @@ def fit(observed: np.ndarray, grid: np.ndarray, n: int, mb: float) -> tuple[floa
 
 
 def diagnostics(observed: np.ndarray, expected_per_mb: np.ndarray, n: int, mb: float) -> dict:
-    """Binned observed and expected sites per Mb, shape KL and scale ratio."""
+    """Binned observed and expected sites per Mb, shape KL and scale ratio.
+
+    Also the neutral constant-size spectrum (:mod:`vcq.stats.neutral`), with
+    theta from the observed sites with two or more carriers:
+    ``neutral_per_mb``, and its share over the expected share
+    (``neutral_ratio``, on the same axis as ``ratio``).
+    """
     bins = default_bins(n)
     obs = bin_spectrum(observed, bins)
     exp = bin_spectrum(expected_per_mb, bins)
     shape, scale = shape_fit(obs, exp), scale_fit(obs, exp, mb)
+    neutral = bin_spectrum(scale_to_shared(neutral_carrier_spectrum(n), observed), bins) / mb
     return {
         "bins": [f"{a}" if a == b else f"{a}-{b}" for a, b in bins],
         "observed_per_mb": np.round(obs / mb, 3).tolist(),
         "expected_per_mb": np.round(exp, 3).tolist(),
         "ratio": [_finite(r) for r in np.round(shape.ratio, 4)],
+        "neutral_per_mb": np.round(neutral, 3).tolist(),
+        "neutral_ratio": [_finite(r) for r in np.round(shape_fit(neutral, exp).ratio, 4)],
         "shape_kl_bits": _finite(shape.kl_bits),
         "scale_ratio": _finite(scale.ratio),
     }

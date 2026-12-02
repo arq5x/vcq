@@ -44,6 +44,23 @@ diagnostics are repeated for each ancestry label against its own gnomAD
 group (`details["by_label"]`): a misfit in one label points to the panel, a
 misfit in every label to the call set.
 
+### Neutral reference
+
+Beside the panel's expectation, the details carry the spectrum of a neutral
+population of constant size (`vcq.stats.neutral`). With `2n` chromosomes the
+expected number of sites with `j` derived alleles is `theta / j`; pairing
+the chromosomes at random into `n` people gives the chance of `c` carriers
+given `j` alleles,
+
+    P(c | j) = C(n, h) * C(n - h, c - h) * 2^(c - h) / C(2n, j),   h = j - c
+
+(`h` homozygous and `c - h` heterozygous carriers). The non-reference allele
+is taken as derived. `theta` is Watterson's estimate from the observed
+sites with two or more carriers (Achaz 2008), because false positives are
+almost all singletons and would inflate it; `neutral_per_mb` is the result
+per Mb. `neutral_ratio` is its share in each bin over the expected share, on
+the same axis as `ratio` (shape only, so theta cancels). It is a reference shape for the report; no estimate uses it.
+
 ## When it fails
 
 - No bundle, or fewer than ten unrelated people the bundle covers: skipped.
