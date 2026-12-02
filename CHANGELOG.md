@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **Spectrum fit about 15 times faster.** The miss-rate grid thins one
+  expected spectrum (`vcq.stats.binomial.thin`) instead of recomputing the
+  provider's spectrum at each of 101 miss rates, and gnomAD spectra use a
+  log-gamma binomial (`vcq.stats.binomial.binom_pmf`) instead of
+  `scipy.stats.binom.pmf`. Both are exact to rounding: estimates on two
+  real exome callsets were unchanged. A 2,924-sample exome run fell from
+  about 34 minutes to about 2.
+
+- **Per-chromosome expectations** (decision 0022). The chromosome heatmap
+  compares each autosome with its own expectation: gnomAD's density on that
+  chromosome for the sample's gnomAD group (bundle version 5,
+  `GnomadProvider.nonref_per_mb_by_contig`), else the median of the same
+  chromosome in the sample's ancestry group. Columns are now comparable.
+  gnomAD `BUNDLE_VERSION` 5; versions 2 to 4 still load and fall back.
+- **Neutral reference on the spectrum and discovery plots.** The carrier
+  spectrum, SFS, discovery curve and private-variant plots draw the
+  neutral constant-size expectation (`vcq.stats.neutral`), with Watterson's
+  theta from sites with two or more carriers. Reference only; no estimate
+  uses it.
+- **Sample sizes marked.** The discovery and private-variant plots mark the
+  VCF's sample count, the unrelated set, the people the fit counts and any
+  bundle limit; the carrier-spectrum axes state them.
+- JSON schema 9: `neutral_per_mb`/`neutral_ratio` (spectrum),
+  `neutral`/`private_neutral`/`people` and `sfs[].neutral` (rarefaction);
+  the chromosome table's `expected_per_mb` and `expected_by_group` are per
+  chromosome.
+
 - **No summary score** (decision 0021, superseding 0013). The overall
   score, pooled precision and sensitivity, the evidence grade, pooling,
   `vcq.Score`, `vcq.scoring` and score versions are removed, with

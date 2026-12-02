@@ -334,3 +334,49 @@ def test_non_par_x_variants_are_known_but_not_in_the_spectrum():
     assert exp.meta["n_sites"] == 2 and exp.meta["n_hemizygous_x"] == 1
     assert exp.known.contains("chrX", 3_000_000, "A", "G")
     assert (exp.q <= 1).all() and np.isfinite(exp.carrier_spectrum(50)).all()
+
+
+# ---------------------------------------------- per-contig expectations (decision 0022)
+
+
+def _two_contig_sites():
+    """chr1 (1 Mb) holds three times as many carriers per Mb as chr2 (2 Mb), in group a only."""
+    sites = []
+    for i in range(30):  # chr1: 30 sites, carrier frequency 0.1 in a, 0.2 in b
+        sites.append({"a": (100, 2000, 0), "b": (200, 2000, 0), "variant": ("chr1", 10 + i, "A", "G")})
+    for i in range(20):  # chr2: 20 sites, same frequencies, twice the territory
+        sites.append({"a": (100, 2000, 0), "b": (200, 2000, 0), "variant": ("chr2", 10 + i, "A", "G")})
+    territory = Territory.from_regions([("chr1", 1, 1_000_000), ("chr2", 1, 2_000_000)], SIMULATED)
+    return sites, territory
+
+
+def test_per_contig_density_is_carriers_per_contig_mb():
+    sites, territory = _two_contig_sites()
+    exp = build_provider(sites, {"a": 0.5, "b": 0.5}, territory=territory)
+    assert exp.nonref_per_mb_by_contig("a") == pytest.approx({"1": 30 * 0.1 / 1.0, "2": 20 * 0.1 / 2.0})
+    assert exp.nonref_per_mb_by_contig("b") == pytest.approx({"1": 30 * 0.2 / 1.0, "2": 20 * 0.2 / 2.0})
+    # The mix follows the weights, also after re-weighting.
+    assert exp.nonref_per_mb_by_contig()["1"] == pytest.approx(0.5 * 3.0 + 0.5 * 6.0)
+    assert exp.with_weights({"a": 1.0}).nonref_per_mb_by_contig() == pytest.approx(exp.nonref_per_mb_by_contig("a"))
+    with pytest.raises(ValueError, match="no group"):
+        exp.nonref_per_mb_by_contig("eas")
+
+
+def test_per_contig_densities_average_to_the_genome_wide_one():
+    sites, territory = _two_contig_sites()
+    exp = build_provider(sites, {"a": 1.0, "b": 0.0}, territory=territory)
+    by = exp.nonref_per_mb_by_contig()
+    assert (by["1"] * 1.0 + by["2"] * 2.0) / 3.0 == pytest.approx(exp.nonref_per_mb())
+
+
+def test_per_contig_sums_survive_save_and_load(tmp_path):
+    sites, territory = _two_contig_sites()
+    exp = build_provider(sites, {"a": 1.0}, territory=territory)
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    assert GnomadProvider.load(path).nonref_per_mb_by_contig() == pytest.approx(exp.nonref_per_mb_by_contig())
+
+
+def test_bundles_without_variant_positions_or_older_versions_have_no_per_contig_sums(one_group):
+    _, exp = one_group  # sites carry no "variant" key
+    assert exp.nonref_per_mb_by_contig() is None

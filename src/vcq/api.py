@@ -950,49 +950,77 @@ def _chromosome_table(
 
     ``lengths`` is the run's territory bp per contig with sites
     (``Territory.lengths``): whole contigs for a genome, target bases for an
-    exome; contigs absent from it are left out. Autosomes are compared
-    with the bundle's expected density when a bundle is given, otherwise with
-    the median of the sample's ancestry group (or of the whole cohort, as for
-    the outlier flags), because variant density differs by ancestry. X is
-    compared with the median of the same sex, because males and females
-    differ there.
+    exome; contigs absent from it are left out. Each autosome has its own
+    expectation, because chromosomes differ in GC, gene density and
+    selection (docs/decisions/0022):
+
+    * with a gnomAD bundle that keeps per-contig sums, gnomAD's density on
+      that chromosome over the same territory, for the sample's own gnomAD
+      group when its ancestry label maps to one, else for the run's mix;
+    * otherwise the median density on that chromosome of the sample's
+      ancestry group (the whole cohort for groups under 10).
+
+    Observed and expected use the same territory, so the chromosome's length
+    cancels in the ratio. X is compared with the median of the same sex.
     """
+    n_samples = len(ped.samples)
     names = [n for n in c.chrom_nonref if lengths.get(n, 0) > 0]
     density = {n: c.chrom_nonref[n] / (lengths[n] / 1e6) for n in names}
     autosomes = [n for n in names if not genome.is_x(n)]
-    if provider:
-        expected = provider.nonref_per_mb()
-    elif autosomes:
-        expected = float(np.median([np.median(density[n]) for n in autosomes]))
-    else:  # no scanned contig had a usable length
-        expected = 0.0
-    # Per-sample expected autosomal density: the bundle's, or the median of
-    # the sample's ancestry group (group 0 uses the whole cohort).
-    group, group_names = anc.groups(ancestry, len(ped.samples), _MIN_OUTLIER_SAMPLES)
-    per_sample = np.full(len(ped.samples), expected, dtype=float)
-    by_group = {"cohort": expected}
-    if not provider and autosomes:
+    by_contig = provider.nonref_per_mb_by_contig() if hasattr(provider, "nonref_per_mb_by_contig") else None
+    use_bundle = by_contig is not None and bool(autosomes) and all(core_name(n) in by_contig for n in autosomes)
+
+    expected = np.zeros((len(autosomes), n_samples))  # per autosome and sample, per Mb
+    by_group: dict[str, dict[str, float]] = {}
+    if use_bundle:
+        from vcq.expectations.gnomad import LABEL_TO_GROUP
+
+        expected[:] = np.array([by_contig[core_name(n)] for n in autosomes])[:, None]
+        by_group["cohort"] = {n: by_contig[core_name(n)] for n in autosomes}
+        labels = np.array(ancestry.label) if ancestry is not None and ancestry.status == "ok" else None
+        if labels is not None:
+            for label in sorted(set(labels.tolist())):
+                gnomad_group = LABEL_TO_GROUP.get(label)
+                if gnomad_group not in provider.groups:
+                    continue  # admixed or unknown: the run's mix stands
+                own = provider.nonref_per_mb_by_contig(gnomad_group)
+                expected[:, labels == label] = np.array([own[core_name(n)] for n in autosomes])[:, None]
+                by_group[label] = {n: own[core_name(n)] for n in autosomes}
+    else:
+        group, group_names = anc.groups(ancestry, n_samples, _MIN_OUTLIER_SAMPLES)
+        for i, n in enumerate(autosomes):
+            expected[i] = float(np.median(density[n]))
+        by_group["cohort"] = {n: float(np.median(density[n])) for n in autosomes}
         for g in np.unique(group):
             if g == 0:
                 continue
             members = group == g
-            value = float(np.median([np.median(density[n][members]) for n in autosomes]))
-            per_sample[members] = value
-            by_group[group_names[g]] = value
+            medians = {n: float(np.median(density[n][members])) for n in autosomes}
+            for i, n in enumerate(autosomes):
+                expected[i, members] = medians[n]
+            by_group[group_names[g]] = medians
+
     ratio = []
     for n in names:
         if genome.is_x(n):
-            row = np.ones(len(ped.samples))
+            row = np.ones(n_samples)
             for sex in np.unique(ped.sex):
                 mask = ped.sex == sex
                 row[mask] = density[n][mask] / max(1e-9, np.median(density[n][mask]))
         else:
-            row = np.divide(density[n], per_sample, out=np.zeros(len(ped.samples)), where=per_sample > 0)
+            exp = expected[autosomes.index(n)]
+            row = np.divide(density[n], exp, out=np.zeros(n_samples), where=exp > 0)
         ratio.append(np.round(row, 3).tolist())
+    if use_bundle:
+        reference = "gnomAD per chromosome"
+    elif provider is not None:
+        reference = "ancestry-group median per chromosome (the bundle has no per-chromosome sums)"
+    else:
+        reference = "ancestry-group median per chromosome"
     return {"names": names, "samples": list(ped.samples), "ratio": ratio,
-            "expected_per_mb": expected,
-            "reference": "bundle" if provider else "ancestry-group median",
-            "expected_by_group": {k: round(v, 3) for k, v in by_group.items()}}
+            "expected_per_mb": {k: round(v, 3) for k, v in by_group.get("cohort", {}).items()},
+            "reference": reference,
+            "expected_by_group": {g: {k: round(v, 3) for k, v in d.items()} for g, d in by_group.items()}}
 
 
 def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float | None, float | None]:

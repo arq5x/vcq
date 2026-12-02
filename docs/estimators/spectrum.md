@@ -27,7 +27,11 @@ people of the spectrum set. Its expectation over `L` Mb is
     E_k(miss, e) = L * Phi_k(miss) + e * n * L * [k == 1]
 
 where `Phi_k(miss)` is the provider's spectrum per Mb after each true
-genotype is missed with probability `miss`. Counts are binned (1, 2, 3-5,
+genotype is missed with probability `miss`. Missing each carrier
+independently thins `k` carriers to `Binomial(k, 1 - miss)`, and thinning
+commutes with subsampling and with summing ancestry groups, so `Phi(miss)`
+is computed once at `miss = 0` and thinned for every grid point
+(`vcq.stats.binomial.thin`); this is exact. Counts are binned (1, 2, 3-5,
 6-10, 11-20, ...) and `miss` and `e` maximize the Poisson composite
 likelihood (`vcq.stats.sfs_fit.fit_errors`): for each `miss` on a grid from
 0 to 0.5, `e` has a closed form from the singleton bin. Sensitivity is
@@ -43,6 +47,23 @@ blocks and resampled 200 times. With a gnomAD bundle, the fit and both
 diagnostics are repeated for each ancestry label against its own gnomAD
 group (`details["by_label"]`): a misfit in one label points to the panel, a
 misfit in every label to the call set.
+
+### Neutral reference
+
+Beside the panel's expectation, the details carry the spectrum of a neutral
+population of constant size (`vcq.stats.neutral`). With `2n` chromosomes the
+expected number of sites with `j` derived alleles is `theta / j`; pairing
+the chromosomes at random into `n` people gives the chance of `c` carriers
+given `j` alleles,
+
+    P(c | j) = C(n, h) * C(n - h, c - h) * 2^(c - h) / C(2n, j),   h = j - c
+
+(`h` homozygous and `c - h` heterozygous carriers). The non-reference allele
+is taken as derived. `theta` is Watterson's estimate from the observed
+sites with two or more carriers (Achaz 2008), because false positives are
+almost all singletons and would inflate it; `neutral_per_mb` is the result
+per Mb. `neutral_ratio` is its share in each bin over the expected share, on
+the same axis as `ratio` (shape only, so theta cancels). It is a reference shape for the report; no estimate uses it.
 
 ## When it fails
 

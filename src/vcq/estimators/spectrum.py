@@ -21,6 +21,8 @@ import numpy as np
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
 from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
+from vcq.stats.binomial import thin
+from vcq.stats.neutral import neutral_carrier_spectrum, scale_to_shared
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
@@ -35,6 +37,18 @@ def project(hist: np.ndarray, m: int) -> np.ndarray:
     """A carrier histogram over ``N`` people projected to a random ``m`` of them (hypergeometric)."""
     n = len(hist) - 1
     return hist if m == n else subsample_pmf(n, m) @ hist
+
+
+def expected_grid(exp, n: int) -> np.ndarray:
+    """Expected spectra per Mb on :data:`MISS_GRID`, shape ``(len(MISS_GRID), n + 1)``.
+
+    The provider's spectrum is computed once, with no missed genotypes, and
+    thinned for each miss rate (:func:`vcq.stats.binomial.thin`): exact,
+    because ``miss`` removes each carrier independently, and about a hundred
+    times cheaper than one provider call per miss rate.
+    """
+    spectrum = exp.carrier_spectrum(n)
+    return np.stack([thin(spectrum, float(m)) for m in MISS_GRID])
 
 
 def fit(observed: np.ndarray, grid: np.ndarray, n: int, mb: float) -> tuple[float, float]:
@@ -52,16 +66,25 @@ def fit(observed: np.ndarray, grid: np.ndarray, n: int, mb: float) -> tuple[floa
 
 
 def diagnostics(observed: np.ndarray, expected_per_mb: np.ndarray, n: int, mb: float) -> dict:
-    """Binned observed and expected sites per Mb, shape KL and scale ratio."""
+    """Binned observed and expected sites per Mb, shape KL and scale ratio.
+
+    Also the neutral constant-size spectrum (:mod:`vcq.stats.neutral`), with
+    theta from the observed sites with two or more carriers:
+    ``neutral_per_mb``, and its share over the expected share
+    (``neutral_ratio``, on the same axis as ``ratio``).
+    """
     bins = default_bins(n)
     obs = bin_spectrum(observed, bins)
     exp = bin_spectrum(expected_per_mb, bins)
     shape, scale = shape_fit(obs, exp), scale_fit(obs, exp, mb)
+    neutral = bin_spectrum(scale_to_shared(neutral_carrier_spectrum(n), observed), bins) / mb
     return {
         "bins": [f"{a}" if a == b else f"{a}-{b}" for a, b in bins],
         "observed_per_mb": np.round(obs / mb, 3).tolist(),
         "expected_per_mb": np.round(exp, 3).tolist(),
         "ratio": [_finite(r) for r in np.round(shape.ratio, 4)],
+        "neutral_per_mb": np.round(neutral, 3).tolist(),
+        "neutral_ratio": [_finite(r) for r in np.round(shape_fit(neutral, exp).ratio, 4)],
         "shape_kl_bits": _finite(shape.kl_bits),
         "scale_ratio": _finite(scale.ratio),
     }
@@ -98,7 +121,7 @@ class SpectrumFit:
         blocks = np.array_split(np.arange(len(keys)), min(N_BLOCKS, len(keys)))
         parts = np.stack([project(sum(windows[keys[i]] for i in b), n) for b in blocks])
         observed = parts.sum(axis=0)
-        grid = np.stack([exp.carrier_spectrum(n, float(m)) for m in MISS_GRID])
+        grid = expected_grid(exp, n)
         e, miss = fit(observed, grid, n, mb)
 
         if len(blocks) < 5:  # too few windows for an interval: be wide
@@ -180,7 +203,7 @@ class SpectrumFit:
                 rows.append({"label": label, "people": size, "status": f"fewer than {MIN_PEOPLE} people"})
                 continue
             observed = project(ctx.counters.total_carrier_hist(label), n)
-            grid = np.stack([one.carrier_spectrum(n, float(m)) for m in MISS_GRID])
+            grid = expected_grid(one, n)
             e, miss = fit(observed, grid, n, mb)
             rows.append(
                 {

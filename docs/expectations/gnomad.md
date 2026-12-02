@@ -30,6 +30,18 @@ including the random-mating and Wahlund terms, is exact for any weights.
 Novelty uses a leave-one-out (Good-Turing) argument: a new person carries as
 many variants absent from the panel as one panel member carries privately.
 
+## Expectations per chromosome
+
+A version 5 bundle also keeps, for each contig and group, the summed
+carrier frequency of its sites divided by the territory's Mb on that contig
+(`sums["by_contig"]`, contigs in `meta["by_contig_names"]`):
+`GnomadProvider.nonref_per_mb_by_contig(group)` gives the expected
+non-reference genotypes per sample per Mb on each chromosome. The
+chromosome table compares each sample with its own group's value
+(docs/decisions/0022). Older bundles load but have no per-contig sums; the
+table then falls back to the cohort's median per chromosome. Rebuild the
+bundle to get them.
+
 ## Marking a cohort's variants as in gnomAD or novel
 
 A version 4 bundle also records which variants gnomAD holds in its territory:

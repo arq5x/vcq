@@ -37,7 +37,7 @@ def test_exome_rates_use_target_mb(exome_run, genome_run):
     assert r.meta["n_off_target"] > 0
     assert r.meta["n_sites"] + r.meta["n_off_target"] == genome_run.meta["n_sites"]
     assert r.meta["territory"]["targets"] == "t.bed" and r.meta["territory"]["padding"] == 0
-    assert r.to_dict()["schema_version"] == 8
+    assert r.to_dict()["schema_version"] == 9
     # The genome run of the same file reports its assay and no off-target sites.
     assert genome_run.meta["assay"] == "genome" and genome_run.meta["n_off_target"] == 0
     assert genome_run.meta["territory"]["assay"] == "genome"
@@ -59,8 +59,9 @@ def test_exome_chromosome_table_uses_target_bases(exome_run, genome_run):
     """
     table = exome_run.chromosomes
     assert set(table["names"]) == {"chr1", "chr2", "chrX"}
-    ratio = exome_run.chromosomes["expected_per_mb"] / genome_run.chromosomes["expected_per_mb"]
-    assert 0.75 < ratio < 1.33
+    for chrom in ("chr1", "chr2"):
+        ratio = exome_run.chromosomes["expected_per_mb"][chrom] / genome_run.chromosomes["expected_per_mb"][chrom]
+        assert 0.75 < ratio < 1.33, chrom
 
 
 def test_exome_rejects_sampled_modes(tiny, bed):

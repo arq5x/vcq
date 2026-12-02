@@ -39,14 +39,15 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.signal import fftconvolve
-from scipy.stats import binom
 
+from vcq.config import core_name
 from vcq.expectations.base import territory_meta
 from vcq.expectations.known import KeyCollector, KnownVariants
 from vcq.scan.territory import Territory
+from vcq.stats.binomial import binom_pmf
 
-BUNDLE_VERSION = 4
-LOADABLE_VERSIONS = (2, 3, 4)
+BUNDLE_VERSION = 5
+LOADABLE_VERSIONS = (2, 3, 4, 5)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -193,7 +194,7 @@ class GnomadProvider:
                 mean = n_g * p
                 top = float((mean + TAIL_SD * np.sqrt(mean * (1.0 - p)) + TAIL_SD).max())
                 k = np.arange(min(n_g, int(np.ceil(top))) + 1)[None, :]
-                group = binom.pmf(k, n_g, p[:, None])
+                group = binom_pmf(k, n_g, p[:, None])
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
             out[: pmf.shape[1]] += self.cells_per_mb[rows] @ np.clip(pmf, 0.0, None)
         return out
@@ -209,6 +210,33 @@ class GnomadProvider:
 
     def nonref_per_mb(self) -> float:
         return float(self.cells_per_mb @ (self.q @ self.weights))
+
+    def nonref_per_mb_by_contig(self, group: str | None = None) -> dict[str, float] | None:
+        """Expected non-reference genotypes per sample per Mb on each contig.
+
+        Parameters
+        ----------
+        group
+            A gnomAD group the bundle holds; ``None`` uses the bundle's
+            weights (the run's ancestry mix).
+
+        Returns
+        -------
+        dict or None
+            Core contig name (``"1"``, ``"X"``) to density over the bundle's
+            territory on that contig. ``None`` for bundles built before
+            version 5, which keep no per-contig sums (docs/decisions/0022).
+        """
+        if "by_contig" not in self.sums:
+            return None
+        if group is None:
+            w = self.weights
+        else:
+            w = (np.array(self.groups) == group).astype(float)
+            if not w.any():
+                raise ValueError(f"the bundle has no group {group!r}; it has {list(self.groups)}")
+        by_contig = self.sums["by_contig"].reshape(-1, len(self.groups)) @ w
+        return dict(zip(self.meta["by_contig_names"], by_contig.tolist()))
 
     # ------------------------------------------------------------- genotypes
     @property
@@ -422,6 +450,9 @@ def build_provider(
     n_used = n_skipped = n_filtered = n_hemizygous_x = 0
     genome = territory.genome
     saw_total = False
+    # Summed carrier frequency per contig and group: expected non-reference
+    # genotypes per person on that contig (docs/decisions/0022).
+    by_contig: dict[str, np.ndarray] = {}
     collector = KeyCollector()
 
     for site in sites:
@@ -450,6 +481,9 @@ def build_provider(
                 private += carriers == 1
         if not (q > 0).any():
             continue
+        if VARIANT in site:
+            core = core_name(site[VARIANT][0])
+            by_contig[core] = by_contig.get(core, np.zeros(k)) + q
         p = ac / (2.0 * people)
         cell = cells.setdefault(frequency_bins(q), [0, np.zeros(k)])
         cell[0] += 1
@@ -472,6 +506,10 @@ def build_provider(
     }
     count = np.array([c[0] for c in cells.values()], dtype=float)
     q_mean = np.array([c[1] for c in cells.values()]).reshape(-1, k) / count[:, None]
+    contig_mb = {core: float((iv[:, 1] - iv[:, 0] + 1).sum()) / 1e6 for core, iv in territory.intervals.items()}
+    contig_names = [c for c in by_contig if contig_mb.get(c, 0.0) > 0]
+    if contig_names:
+        sums["by_contig"] = np.array([by_contig[c] / contig_mb[c] for c in contig_names])
     meta = {
         "bundle_kind": BUNDLE_KIND,
         "bundle_version": BUNDLE_VERSION,
@@ -487,6 +525,7 @@ def build_provider(
         "n_filtered": n_filtered,
         "n_hemizygous_x": n_hemizygous_x,
         "n_cells": len(cells),
+        "by_contig_names": contig_names,
     }
     known = collector.finish() if len(collector) else None
     if known is not None:

@@ -89,7 +89,11 @@ ruff check src tests && ruff format --check src tests
   `vcq compare` was removed (decision 0020, superseding 0010): callsets are
   assessed one at a time with `vcq run`.
 - Positive controls measure recall directly (implemented).
-- Per-chromosome variant distribution view (implemented).
+- Per-chromosome variant distribution view (implemented). Each autosome has
+  its own expectation: gnomAD's density on that chromosome for the
+  sample's group (bundle version 5), else the same chromosome's ancestry-
+  group median (decision 0022). Accessible-base denominators and a GC
+  residual diagnostic are deferred.
 
 ## What the prototype has not seen
 
