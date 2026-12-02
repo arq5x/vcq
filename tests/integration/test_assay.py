@@ -59,8 +59,9 @@ def test_exome_chromosome_table_uses_target_bases(exome_run, genome_run):
     """
     table = exome_run.chromosomes
     assert set(table["names"]) == {"chr1", "chr2", "chrX"}
-    ratio = exome_run.chromosomes["expected_per_mb"] / genome_run.chromosomes["expected_per_mb"]
-    assert 0.75 < ratio < 1.33
+    for chrom in ("chr1", "chr2"):
+        ratio = exome_run.chromosomes["expected_per_mb"][chrom] / genome_run.chromosomes["expected_per_mb"][chrom]
+        assert 0.75 < ratio < 1.33, chrom
 
 
 def test_exome_rejects_sampled_modes(tiny, bed):

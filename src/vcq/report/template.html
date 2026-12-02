@@ -185,7 +185,7 @@
 
   <section id="tab-genome-summary">
     <h2>Are variants distributed across chromosomes as expected?</h2>
-    <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome. A cold column is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
+    <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome, each chromosome against its own expectation. A cold column (with a gnomAD reference) is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
     <h2>Where is the genome incomplete?</h2>
     <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
@@ -473,10 +473,11 @@ const DOCS = {
     limits: 'Needs AD. Callers or filters that remove low-fraction hets truncate the error shape and hide errors. Errors with balanced fractions (paralogous mapping, duplications) are invisible. Counts singleton errors only.',
     src: 'docs/estimators/allele_fraction.md'},
   chrom_heat: {title: 'Observed over expected genotypes per chromosome',
-    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by an expectation. Autosomes: the bundle\'s non-reference density per Mb, or without a bundle the median density of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The diverging colour runs from 0.4 (blue, fewer than expected) through 1 (neutral grey) to 1.6 (red, more than expected).',
-    read: 'A cold column is a chromosome lost or thinned in calling (for every sample). A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. Click a cell to select the sample.',
-    limits: 'On an exome the density depends on how much of each chromosome is targeted, so compare cells within a column rather than across columns.',
-    src: 'docs/architecture.md'},
+    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by that chromosome\'s own expectation, because chromosomes differ in GC content, gene density and selection. With a gnomAD bundle (version 5 or later) the expectation is gnomAD\'s density on the same chromosome and territory, for the sample\'s gnomAD group (the run\'s ancestry mix for admixed or unknown samples). Otherwise it is the median density on that chromosome of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The title names the reference used. The diverging colour runs from 0.4 (cold) through 1 to 1.6 (hot).',
+    read: 'A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. With a gnomAD reference, a cold column is a chromosome lost or thinned in calling for every sample. With the cohort median as reference every column centres on 1 by construction, so only sample-level events show. Click a cell to select the sample.',
+    theory: 'Observed and expected densities are measured over the same territory, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
+    limits: 'An older gnomAD bundle or an empirical panel has no per-chromosome sums; the table then uses the cohort median (rebuild the bundle for per-chromosome gnomAD expectations). gnomAD exomes mix capture kits, so targets your kit captures poorly read as low on both sides.',
+    src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
     how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
     read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',

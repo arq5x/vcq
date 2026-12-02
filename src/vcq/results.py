@@ -37,6 +37,8 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: rarefaction's ``people`` (the samples its curves count), its ``neutral``
 #: and ``private_neutral`` curves and ``neutral``
 #: in each of its ``sfs`` bins.
+#: The chromosome table's ``expected_per_mb`` and ``expected_by_group`` are
+#: per chromosome (docs/decisions/0022).
 SCHEMA_VERSION = 9
 
 
