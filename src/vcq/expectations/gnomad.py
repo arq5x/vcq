@@ -39,12 +39,12 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.signal import fftconvolve
-from scipy.stats import binom
 
 from vcq.config import core_name
 from vcq.expectations.base import territory_meta
 from vcq.expectations.known import KeyCollector, KnownVariants
 from vcq.scan.territory import Territory
+from vcq.stats.binomial import binom_pmf
 
 BUNDLE_VERSION = 5
 LOADABLE_VERSIONS = (2, 3, 4, 5)
@@ -194,7 +194,7 @@ class GnomadProvider:
                 mean = n_g * p
                 top = float((mean + TAIL_SD * np.sqrt(mean * (1.0 - p)) + TAIL_SD).max())
                 k = np.arange(min(n_g, int(np.ceil(top))) + 1)[None, :]
-                group = binom.pmf(k, n_g, p[:, None])
+                group = binom_pmf(k, n_g, p[:, None])
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
             out[: pmf.shape[1]] += self.cells_per_mb[rows] @ np.clip(pmf, 0.0, None)
         return out

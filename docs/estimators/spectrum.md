@@ -27,7 +27,11 @@ people of the spectrum set. Its expectation over `L` Mb is
     E_k(miss, e) = L * Phi_k(miss) + e * n * L * [k == 1]
 
 where `Phi_k(miss)` is the provider's spectrum per Mb after each true
-genotype is missed with probability `miss`. Counts are binned (1, 2, 3-5,
+genotype is missed with probability `miss`. Missing each carrier
+independently thins `k` carriers to `Binomial(k, 1 - miss)`, and thinning
+commutes with subsampling and with summing ancestry groups, so `Phi(miss)`
+is computed once at `miss = 0` and thinned for every grid point
+(`vcq.stats.binomial.thin`); this is exact. Counts are binned (1, 2, 3-5,
 6-10, 11-20, ...) and `miss` and `e` maximize the Poisson composite
 likelihood (`vcq.stats.sfs_fit.fit_errors`): for each `miss` on a grid from
 0 to 0.5, `e` has a closed form from the singleton bin. Sensitivity is

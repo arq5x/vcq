@@ -16,13 +16,14 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
-from scipy.stats import binom, hypergeom
+from scipy.stats import hypergeom
 
 from vcq.config import RunConfig
 from vcq.expectations.base import territory_meta
 from vcq.scan.reader import sample_names
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
+from vcq.stats.binomial import thin
 
 BUNDLE_VERSION = 2
 LOADABLE_VERSIONS = (1, 2)
@@ -109,8 +110,7 @@ class EmpiricalProvider:
             return spectrum
         # Missing genotypes after subsampling people equals subsampling after
         # missing them, and thinning the small (n + 1)-long spectrum is cheaper.
-        k = np.arange(n + 1)
-        return binom.pmf(k[:, None], k[None, :], 1.0 - miss) @ spectrum
+        return thin(spectrum, miss)
 
     def nonref_per_mb(self) -> float:
         return self.nonref

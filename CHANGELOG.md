@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Spectrum fit about 15 times faster.** The miss-rate grid thins one
+  expected spectrum (`vcq.stats.binomial.thin`) instead of recomputing the
+  provider's spectrum at each of 101 miss rates, and gnomAD spectra use a
+  log-gamma binomial (`vcq.stats.binomial.binom_pmf`) instead of
+  `scipy.stats.binom.pmf`. Both are exact to rounding: estimates on two
+  real exome callsets were unchanged. A 2,924-sample exome run fell from
+  about 34 minutes to about 2.
+
 - **Per-chromosome expectations** (decision 0022). The chromosome heatmap
   compares each autosome with its own expectation: gnomAD's density on that
   chromosome for the sample's gnomAD group (bundle version 5,
