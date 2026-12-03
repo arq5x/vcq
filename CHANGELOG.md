@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Calls by gnomAD status per chromosome.** Under the chromosome heatmap,
+  the share of each chromosome's calls at variants gnomAD filtered and at
+  variants gnomAD lacks. gnomAD's expectation counts PASS variants only, so
+  these shares explain hot columns: on a real exome callset chr7, chr15
+  and chr21 matched gnomAD at PASS variants. gnomAD `BUNDLE_VERSION` 6
+  stores the filtered variants' keys (`<bundle>.filtered.npy`); older
+  bundles still load without the breakdown. JSON schema 10: the chromosome
+  table's `gnomad_status`.
+
 - **Spectrum fit about 15 times faster.** The miss-rate grid thins one
   expected spectrum (`vcq.stats.binomial.thin`) instead of recomputing the
   provider's spectrum at each of 101 miss rates, and gnomAD spectra use a

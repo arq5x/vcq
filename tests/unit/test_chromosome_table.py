@@ -83,6 +83,19 @@ def test_a_per_contig_bundle_gives_each_sample_its_groups_chromosome_density():
     assert "AMR" not in table["expected_by_group"]
 
 
+def test_gnomad_status_gives_each_chromosomes_share_of_calls():
+    c = _counters({"chr1": [3.0, 3.0], "chr2": [1.0, 1.0]})  # 6 and 4 calls in total
+    c.chrom_gnomad_filtered = {"chr1": np.array([1, 0])}
+    c.chrom_novel = {"chr1": np.array([0, 1]), "chr2": np.array([1, 0])}
+    args = (c, Pedigree.unrelated(["a", "b"]), LENGTHS, GENOME, None)
+    status = _chromosome_table(*args, gnomad_status=True)["gnomad_status"]
+    assert status["chr1"] == {
+        "calls": 6, "pass": round(4 / 6, 4), "filtered": round(1 / 6, 4), "absent": round(1 / 6, 4)
+    }
+    assert status["chr2"] == {"calls": 4, "pass": 0.75, "filtered": 0.0, "absent": 0.25}
+    assert _chromosome_table(*args)["gnomad_status"] is None
+
+
 def test_a_bundle_without_per_contig_sums_falls_back_to_the_cohort():
     bundle = _bundle()
     bundle.sums.pop("by_contig")

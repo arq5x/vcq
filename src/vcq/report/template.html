@@ -187,6 +187,7 @@
     <h2>Are variants distributed across chromosomes as expected?</h2>
     <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome, each chromosome against its own expectation. A cold column (with a gnomAD reference) is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
+    <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
     <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
     <div class="plot" id="windows"></div>
@@ -477,6 +478,12 @@ const DOCS = {
     read: 'A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. With a gnomAD reference, a cold column is a chromosome lost or thinned in calling for every sample. With the cohort median as reference every column centres on 1 by construction, so only sample-level events show. Click a cell to select the sample.',
     theory: 'Observed and expected densities are measured over the same territory, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
     limits: 'An older gnomAD bundle or an empirical panel has no per-chromosome sums; the table then uses the cohort median (rebuild the bundle for per-chromosome gnomAD expectations). gnomAD exomes mix capture kits, so targets your kit captures poorly read as low on both sides.',
+    src: 'docs/decisions/0022-per-chromosome-expectations.md'},
+  chrom_gnomad: {title: 'Calls per chromosome at variants gnomAD filtered or lacks',
+    how: 'For each chromosome, the share of the cohort\'s non-reference genotype calls at variants gnomAD holds but failed in its own QC (filtered: mainly AS_VQSR and InbreedingCoeff), and at variants gnomAD does not hold at all (absent; this includes gnomAD\'s AC0 variants, which no gnomAD sample carries after its genotype filters). The rest, not drawn, are at gnomAD PASS variants. Needs a gnomAD bundle of version 6 or later, which records which of its variants were filtered.',
+    read: 'gnomAD\'s per-chromosome expectation counts PASS variants only, so a chromosome with a tall bar here reads hot in the heatmap above even when its calls at PASS variants match gnomAD. Tall filtered bars usually mean segmental duplications or paralogous genes in the targets (reads from several copies collapse onto one, and gnomAD\'s excess-heterozygosity filter catches them). A tall absent bar on one chromosome often points to a reference difference, such as a region GRCh38 falsely duplicates that one pipeline masked and the other did not.',
+    theory: 'If the callset matched gnomAD everywhere, a chromosome\'s observed over expected ratio would be about 1 / (pass share): the excess in the heatmap is roughly the filtered and absent share.',
+    limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
     how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
@@ -807,6 +814,19 @@ function genome() {
       shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
   $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
   $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
+  const st = c.gnomad_status;
+  if (st) {
+    // Autosomes only: the heatmap compares X with the same sex, not with gnomAD.
+    const auto = c.names.filter(n => !/^(chr)?X$/i.test(n));
+    const share = k => auto.map(n => st[n] && st[n][k] != null ? 100 * st[n][k] : null);
+    draw('chrom_gnomad', [
+      {type: 'bar', name: 'at variants gnomAD filtered', x: auto, y: share('filtered'), marker: {color: C.rust},
+        hovertemplate: '%{x}: %{y:.1f}% of calls at gnomAD-filtered variants<extra></extra>'},
+      {type: 'bar', name: 'at variants not in gnomAD', x: auto, y: share('absent'), marker: {color: C.crimson},
+        hovertemplate: '%{x}: %{y:.1f}% of calls at variants gnomAD lacks<extra></extra>'}],
+      base('Share of calls at variants gnomAD filtered or lacks', {barmode: 'stack', bargap: 0.25,
+        yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
+  } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
   const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
   // One trace per flag so the legend names the colours; the category order keeps the genome order.
   const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];

@@ -38,8 +38,11 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: and ``private_neutral`` curves and ``neutral``
 #: in each of its ``sfs`` bins.
 #: The chromosome table's ``expected_per_mb`` and ``expected_by_group`` are
-#: per chromosome (docs/decisions/0022).
-SCHEMA_VERSION = 9
+#: per chromosome (docs/decisions/0022). 10: the chromosome table's
+#: ``gnomad_status``: per chromosome, ``calls`` and the shares at gnomAD
+#: ``pass``, ``filtered`` and ``absent`` variants (``None`` unless the
+#: bundle is version 6 or later).
+SCHEMA_VERSION = 10
 
 
 @dataclass

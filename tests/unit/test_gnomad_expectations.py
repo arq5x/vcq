@@ -1,11 +1,20 @@
 """Unit tests for the gnomAD expectation provider (fast, no simulation)."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from scipy.stats import hypergeom
 
 from vcq.config import SIMULATED
-from vcq.expectations.gnomad import GnomadProvider, allocate, ancestry_mix, build_provider, frequency_bins
+from vcq.expectations.gnomad import (
+    FILTERED_SUFFIX,
+    GnomadProvider,
+    allocate,
+    ancestry_mix,
+    build_provider,
+    frequency_bins,
+)
 from vcq.scan.territory import Territory
 
 _T1 = Territory.from_regions([("chr1", 1, 1_000_000)], SIMULATED)
@@ -312,6 +321,33 @@ def test_filtered_variants_are_known_but_not_in_the_spectrum(tmp_path):
     exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
     assert exp.meta["n_sites"] == 1 and exp.meta["n_filtered"] == 1
     assert exp.known.contains("chr1", 20, "A", "G") and not exp.known.contains("chr1", 30, "A", "G")
+    # Version 6 also records which known variants were filtered.
+    assert exp.filtered.contains("chr1", 20, "A", "G") and not exp.filtered.contains("chr1", 10, "A", "G")
+    assert exp.meta["n_filtered_variants"] == 1
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    back = GnomadProvider.load(path)
+    assert back.meta["filtered_file"] == "bundle.json" + FILTERED_SUFFIX
+    assert back.filtered.contains("chr1", 20, "A", "G") and len(back.filtered) == 1
+    assert back.with_weights({"nfe": 1.0}).filtered is back.filtered
+
+
+def test_an_empty_filtered_set_survives_save_and_load(tmp_path):
+    sites = [{"nfe": (3, 2000, 1), "variant": ("chr1", 10, "A", "G")}]
+    exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
+    assert len(exp.filtered) == 0
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    assert len(GnomadProvider.load(path).filtered) == 0
+
+
+def test_bundles_before_version_6_have_no_filtered_set(tmp_path):
+    sites = [{"nfe": (3, 2000, 1), "variant": ("chr1", 10, "A", "G")}]
+    exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
+    path = str(tmp_path / "bundle.json")
+    replace(exp, filtered=None, meta={**exp.meta, "bundle_version": 5}).save(path)
+    back = GnomadProvider.load(path)
+    assert back.filtered is None and back.known.contains("chr1", 10, "A", "G")
 
 
 def test_non_par_x_variants_are_known_but_not_in_the_spectrum():

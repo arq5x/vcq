@@ -61,3 +61,18 @@ from chromosome to value) and the expectation per comparison group
 - JSON schema 9: the chromosome table's `expected_per_mb` and
   `expected_by_group` are per chromosome.
 - The heatmap's columns become comparable with each other.
+
+## Addendum: calls at variants gnomAD filtered or lacks
+
+gnomAD's expectation counts PASS variants only, but the cohort's
+observed density counts every call. On a real exome callset the hot
+columns (chr7, chr15, chr21) matched gnomAD at PASS variants (0.96 to
+1.01); their excess was calls at variants gnomAD filtered (AS_VQSR,
+InbreedingCoeff: segmental duplications and paralogs) and, on chr21, at
+variants gnomAD lacks in a region GRCh38 falsely duplicates. The ratio
+is not changed: an excess where gnomAD's own QC failed is worth seeing.
+Instead, gnomAD `BUNDLE_VERSION` 6 keeps the filtered variants' keys, the
+scan counts calls per contig at filtered and at absent variants
+(`Counters.chrom_gnomad_filtered`, `chrom_novel`), and the chromosome
+table reports each chromosome's shares (`gnomad_status`, JSON schema 10),
+drawn under the heatmap.

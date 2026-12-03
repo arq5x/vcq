@@ -92,8 +92,10 @@ ruff check src tests && ruff format --check src tests
 - Per-chromosome variant distribution view (implemented). Each autosome has
   its own expectation: gnomAD's density on that chromosome for the
   sample's group (bundle version 5), else the same chromosome's ancestry-
-  group median (decision 0022). Accessible-base denominators and a GC
-  residual diagnostic are deferred.
+  group median (decision 0022). With a version 6 bundle the table also
+  splits each chromosome's calls into gnomAD PASS, filtered and absent
+  variants. Accessible-base denominators and a GC residual diagnostic are
+  deferred.
 
 ## What the prototype has not seen
 

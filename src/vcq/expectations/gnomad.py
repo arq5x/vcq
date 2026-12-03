@@ -46,8 +46,8 @@ from vcq.expectations.known import KeyCollector, KnownVariants
 from vcq.scan.territory import Territory
 from vcq.stats.binomial import binom_pmf
 
-BUNDLE_VERSION = 5
-LOADABLE_VERSIONS = (2, 3, 4, 5)
+BUNDLE_VERSION = 6
+LOADABLE_VERSIONS = (2, 3, 4, 5, 6)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -79,6 +79,9 @@ FILTERED = "filtered"
 
 #: Suffix of the file, next to the bundle's JSON, that holds its variant keys.
 VARIANTS_SUFFIX = ".variants.npy"
+
+#: Suffix of the file that holds the keys of variants that failed gnomAD's filters.
+FILTERED_SUFFIX = ".filtered.npy"
 
 #: One site: group name to ``(AC, AN, nhomalt)``.
 SiteCounts = Mapping[str, tuple[int, int, int]]
@@ -146,6 +149,10 @@ class GnomadProvider:
         (:class:`vcq.expectations.known.KnownVariants`), so a run can mark its
         own variants as in gnomAD or novel. ``None`` for bundles built without
         variant positions (versions 2 and 3).
+    filtered
+        The subset of ``known`` that failed gnomAD's filters, so a run can
+        split its calls into gnomAD PASS, gnomAD-filtered and absent sites
+        per chromosome. ``None`` for bundles built before version 6.
     """
 
     groups: tuple[str, ...]
@@ -155,6 +162,7 @@ class GnomadProvider:
     sums: dict[str, np.ndarray]
     meta: dict
     known: KnownVariants | None = None
+    filtered: KnownVariants | None = None
 
     # -------------------------------------------------- ExpectationProvider
     @property
@@ -309,14 +317,19 @@ class GnomadProvider:
     def save(self, path: str) -> None:
         """Write the bundle to ``path`` (JSON) and its variant keys beside it.
 
-        With ``known``, the keys go to ``path + ".variants.npy"`` and the
-        JSON names that file; keep the two files together.
+        With ``known``, the keys go to ``path + ".variants.npy"`` (and with
+        ``filtered``, to ``path + ".filtered.npy"``) and the JSON names those
+        files; keep them together.
         """
         meta = dict(self.meta)
         if self.known is not None:
             keys_path = path + VARIANTS_SUFFIX
             self.known.save(keys_path)
             meta.update(variants_file=os.path.basename(keys_path), n_variants=len(self.known))
+        if self.filtered is not None:
+            filtered_path = path + FILTERED_SUFFIX
+            self.filtered.save(filtered_path)
+            meta.update(filtered_file=os.path.basename(filtered_path), n_filtered_variants=len(self.filtered))
         with open(path, "w") as out:
             json.dump(
                 {
@@ -337,16 +350,8 @@ class GnomadProvider:
         if meta.get("bundle_kind") != BUNDLE_KIND or meta.get("bundle_version") not in LOADABLE_VERSIONS:
             raise ValueError(f"{path}: not a gnomAD bundle of a loadable version {LOADABLE_VERSIONS}")
         groups = tuple(data["groups"])
-        known = None
-        if meta.get("variants_file"):
-            keys_path = os.path.join(os.path.dirname(os.path.abspath(path)), meta["variants_file"])
-            if not os.path.exists(keys_path):
-                raise ValueError(f"{path}: its variant keys {meta['variants_file']} are missing; "
-                                 "keep the .variants.npy file next to the bundle")
-            known = KnownVariants.load(keys_path)
-            if len(known) != meta.get("n_variants"):
-                raise ValueError(f"{keys_path}: holds {len(known)} variants, the bundle expects "
-                                 f"{meta.get('n_variants')}")
+        known = _load_keys(path, meta, "variants_file", "n_variants")
+        filtered = _load_keys(path, meta, "filtered_file", "n_filtered_variants")
         return cls(
             groups,
             np.array(data["cells_per_mb"]),
@@ -355,7 +360,22 @@ class GnomadProvider:
             {k: np.array(v) for k, v in data["sums"].items()},
             meta,
             known,
+            filtered,
         )
+
+
+def _load_keys(path: str, meta: dict, file_key: str, count_key: str) -> KnownVariants | None:
+    """The key file a bundle's metadata names under ``file_key``, checked against ``count_key``."""
+    if not meta.get(file_key):
+        return None
+    keys_path = os.path.join(os.path.dirname(os.path.abspath(path)), meta[file_key])
+    if not os.path.exists(keys_path):
+        raise ValueError(f"{path}: its variant keys {meta[file_key]} are missing; "
+                         "keep the bundle's .npy files next to it")
+    keys = KnownVariants.load(keys_path)
+    if len(keys) != meta.get(count_key):
+        raise ValueError(f"{keys_path}: holds {len(keys)} variants, the bundle expects {meta.get(count_key)}")
+    return keys
 
 
 def ancestry_mix(labels: Iterable[str], groups: Iterable[str] | None = None) -> dict:
@@ -454,12 +474,15 @@ def build_provider(
     # genotypes per person on that contig (docs/decisions/0022).
     by_contig: dict[str, np.ndarray] = {}
     collector = KeyCollector()
+    filtered_collector = KeyCollector()
 
     for site in sites:
         if VARIANT in site:
             collector.add(*site[VARIANT])
         if site.get(FILTERED):
             n_filtered += 1
+            if VARIANT in site:
+                filtered_collector.add(*site[VARIANT])
             continue
         if VARIANT in site and genome.is_hemizygous_x(*site[VARIANT][:2]):
             n_hemizygous_x += 1
@@ -528,6 +551,10 @@ def build_provider(
         "by_contig_names": contig_names,
     }
     known = collector.finish() if len(collector) else None
+    filtered = None
     if known is not None:
         meta["n_variants"] = len(known)
-    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta, known)
+        # Recorded even when empty, so a run knows the split is available.
+        filtered = filtered_collector.finish()
+        meta["n_filtered_variants"] = len(filtered)
+    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta, known, filtered)

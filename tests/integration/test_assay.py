@@ -37,7 +37,7 @@ def test_exome_rates_use_target_mb(exome_run, genome_run):
     assert r.meta["n_off_target"] > 0
     assert r.meta["n_sites"] + r.meta["n_off_target"] == genome_run.meta["n_sites"]
     assert r.meta["territory"]["targets"] == "t.bed" and r.meta["territory"]["padding"] == 0
-    assert r.to_dict()["schema_version"] == 9
+    assert r.to_dict()["schema_version"] == 10
     # The genome run of the same file reports its assay and no off-target sites.
     assert genome_run.meta["assay"] == "genome" and genome_run.meta["n_off_target"] == 0
     assert genome_run.meta["territory"]["assay"] == "genome"
@@ -144,9 +144,9 @@ def test_sampled_genome_tables_keep_whole_contig_lengths(tiny, tiny_kwargs, monk
     for name in ("_chromosome_table", "_with_expectations"):
         original = getattr(api, name)
 
-        def spy(*args, _name=name, _original=original):
+        def spy(*args, _name=name, _original=original, **kwargs):
             seen[_name] = dict(args[2])
-            return _original(*args)
+            return _original(*args, **kwargs)
 
         monkeypatch.setattr(api, name, spy)
     r = vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs, mode="quick", windows=4, seed=1)
