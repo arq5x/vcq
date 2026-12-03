@@ -201,6 +201,9 @@ class RunConfig:
         Variants a gnomAD bundle holds. With it, the scan counts each
         sample's non-reference calls at variants absent from it (novel) and
         lists those variants. ``None`` skips the lookup.
+    known_filtered
+        The subset of ``known`` that failed gnomAD's filters (bundle version
+        6). With it, the scan also counts calls per contig at those variants.
     """
 
     genome: GenomeConfig = GRCH38
@@ -212,4 +215,5 @@ class RunConfig:
     input_type: str = "joint"
     targets: "Territory | None" = None
     known: "KnownVariants | None" = None
+    known_filtered: "KnownVariants | None" = None
     extra: dict = field(default_factory=dict)

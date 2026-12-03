@@ -44,6 +44,10 @@ MERGED = replace(CONFIG, input_type="merged")
 KNOWN = replace(CONFIG, known=KnownVariants.from_variants(
     (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(2, 5001, 2) for alt in "CGT"
 ))
+#: ... of which gnomAD filtered those at multiples of four (bundle version 6).
+KNOWN_FILTERED = replace(KNOWN, known_filtered=KnownVariants.from_variants(
+    (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(4, 5001, 4) for alt in "CGT"
+))
 TARGETED = replace(
     CONFIG,
     targets=Territory.from_regions([("chr1", 1, 2000), ("chrX", 3000, 4000)], SIMULATED, assay="exome"),
@@ -70,7 +74,8 @@ def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
 def assert_equal(a: Counters, b: Counters) -> None:
     for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO + Counters._PER_PAIR:
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
-    for name in ("chrom_nonref", "chrom_het", "chrom_homalt", "carrier_hist", "window_counts", "kb_sites"):
+    for name in ("chrom_nonref", "chrom_novel", "chrom_gnomad_filtered", "chrom_het", "chrom_homalt",
+                 "carrier_hist", "window_counts", "kb_sites"):
         x, y = getattr(a, name), getattr(b, name)
         assert x.keys() == y.keys(), name
         assert all(np.array_equal(x[k], y[k]) for k in x), name
@@ -242,6 +247,35 @@ def test_merge_equals_single_pass_with_known_variants(stream, cut):
     cut = min(cut, len(stream))
     merged = counters_of(stream[:cut], KNOWN).merge(counters_of(stream[cut:], KNOWN))
     assert_equal(merged, counters_of(stream, KNOWN))
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_filtered_variants(stream, cut):
+    cut = min(cut, len(stream))
+    merged = counters_of(stream[:cut], KNOWN_FILTERED).merge(counters_of(stream[cut:], KNOWN_FILTERED))
+    assert_equal(merged, counters_of(stream, KNOWN_FILTERED))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_calls_per_contig_split_by_gnomad_status(stream):
+    """Every call is at a PASS, a filtered or an absent variant; X included."""
+    c = counters_of(stream, KNOWN_FILTERED)
+    for chrom in {s.chrom for s in stream}:
+        here = [s for s in stream if s.chrom == chrom]
+
+        def nonref(keep, here=here):
+            return sum((((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in here if keep(s)),
+                       np.zeros(N, dtype=np.int64))
+
+        absent, filtered = nonref(lambda s: s.pos % 2 == 1), nonref(lambda s: s.pos % 4 == 0)
+        assert np.array_equal(c.chrom_novel.get(chrom, np.zeros(N, dtype=np.int64)), absent)
+        assert np.array_equal(c.chrom_gnomad_filtered.get(chrom, np.zeros(N, dtype=np.int64)), filtered)
+        assert (absent + filtered <= c.chrom_nonref[chrom]).all()
+    # Without the filtered set nothing is marked filtered; without either set, nothing at all.
+    assert counters_of(stream, KNOWN).chrom_gnomad_filtered == {}
+    assert counters_of(stream).chrom_novel == {} and counters_of(stream).chrom_gnomad_filtered == {}
 
 
 @settings(max_examples=40, deadline=None)

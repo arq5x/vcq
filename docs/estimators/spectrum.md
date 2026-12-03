@@ -48,6 +48,19 @@ diagnostics are repeated for each ancestry label against its own gnomAD
 group (`details["by_label"]`): a misfit in one label points to the panel, a
 misfit in every label to the call set.
 
+### The plotted curve
+
+The fit's classes (1, 2, 3-5, 6-10, 11-20, 21-50, ...) differ in width, so
+their summed counts zig-zag when drawn. For the report, `details["curve"]`
+gives the observed, expected, fitted and neutral spectra as sites per Mb
+*per carrier count*: carrier counts are grouped into log-spaced bins
+(`vcq.stats.sfs_fit.log_bins`: single counts first, then about eight bins
+per factor of ten, widths never shrinking, so a larger cohort gets more
+bins), and each bin's sites are divided by its width
+(`vcq.stats.sfs_fit.per_carrier`). Drawn on log axes this is the usual
+site frequency spectrum. It is for plotting only; the fit and its
+diagnostics keep the coarser classes.
+
 ### Neutral reference
 
 Beside the panel's expectation, the details carry the spectrum of a neutral

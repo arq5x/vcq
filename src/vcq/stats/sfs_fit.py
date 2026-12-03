@@ -37,6 +37,49 @@ def default_bins(n: int) -> list[tuple[int, int]]:
     return [(a, (starts[i + 1] - 1) if i + 1 < len(starts) else n) for i, a in enumerate(starts)]
 
 
+def log_bins(n: int, per_decade: int = 8) -> list[tuple[int, int]]:
+    """Log-spaced carrier-count bins ``(first, last)`` covering ``1..n``.
+
+    About ``per_decade`` bins per factor of ten, so a larger cohort gets more
+    bins but each spans the same share of the log axis; the first bins are
+    single counts (1, 2, 3, ...) until the spacing exceeds one. For plotting
+    the spectrum as a density (:func:`per_carrier`); the fit keeps
+    :func:`default_bins`.
+    """
+    if n < 1:
+        return []
+    steps = max(1, int(np.ceil(per_decade * np.log10(n + 1))))
+    bins: list[tuple[int, int]] = []
+    first, width = 1, 1
+    for edge in np.geomspace(1, n + 1, steps + 1)[1:]:
+        # Rounding the geometric edges can make a bin narrower than the one
+        # before it; never let the width shrink, or the curve gets a kink.
+        last = min(n, max(int(round(edge)) - 1, first + width - 1))
+        if last < first:
+            continue
+        bins.append((first, last))
+        first, width = last + 1, last - first + 1
+        if first > n:
+            break
+    if first <= n:
+        bins[-1] = (bins[-1][0], n)
+    return bins
+
+
+def per_carrier(spectrum: np.ndarray, bins: list[tuple[int, int]]) -> tuple[np.ndarray, np.ndarray]:
+    """A spectrum as a density: each bin's mean per carrier count, at the bin's geometric centre.
+
+    Returns
+    -------
+    centre, density
+        Shape ``(len(bins),)`` each: ``sqrt(first * last)`` and the bin's sum
+        divided by its width, so bins of any width sit on one smooth curve.
+    """
+    centre = np.array([np.sqrt(a * b) for a, b in bins])
+    width = np.array([b - a + 1 for a, b in bins], dtype=float)
+    return centre, bin_spectrum(spectrum, bins) / width
+
+
 def bin_spectrum(spectrum: np.ndarray, bins: list[tuple[int, int]]) -> np.ndarray:
     """Sum a carrier spectrum into bins. Entry 0 (invariant sites) is dropped."""
     return np.array([spectrum[a : b + 1].sum() for a, b in bins], dtype=float)

@@ -23,13 +23,18 @@ def _cohort_sites(vcf):
 
 @pytest.fixture(scope="module")
 def novelty(tiny, tmp_path_factory):
-    """A gnomAD-style bundle holding every cohort variant at an even position."""
+    """A gnomAD-style bundle holding every cohort variant at an even position.
+
+    Those at multiples of four failed gnomAD's filters: known, not in the spectrum.
+    """
     vcf = tiny["modes"]["balanced"]["vcf"]
     sites = _cohort_sites(vcf)
     rng = np.random.default_rng(2)
     panel = []
     for s in sites:
-        if s.pos % 2 == 0:
+        if s.pos % 4 == 0:
+            panel.append({"variant": (s.chrom, s.pos, s.ref, s.alt), "filtered": True})
+        elif s.pos % 2 == 0:
             ac = int(rng.integers(1, 50))
             panel.append({"nfe": (ac, 20_000, 0), "total": (ac, 20_000, 0),
                           "variant": (s.chrom, s.pos, s.ref, s.alt)})
@@ -74,9 +79,27 @@ def test_novel_calls_and_sites_match_a_direct_count(novelty, tiny, threads):
     assert [(r["chrom"], int(r["pos"]), r["ref"], r["alt"], int(r["carriers"])) for r in rows] == listed
 
 
+def test_chromosome_table_splits_calls_by_gnomad_status(novelty):
+    vcf, sites, bundle, _ = novelty
+    result = vcq.run(vcf, build="sim", bundle=bundle, threads=2, window=200_000)
+    status = result.chromosomes["gnomad_status"]
+    assert set(status) == set(result.chromosomes["names"])
+    for chrom, row in status.items():
+        calls = {"pass": 0, "filtered": 0, "absent": 0}
+        for s in sites:
+            if s.chrom == chrom:
+                kind = "absent" if s.pos % 2 else ("filtered" if s.pos % 4 == 0 else "pass")
+                calls[kind] += int(((s.gt == 1) | (s.gt == 2)).sum())
+        total = sum(calls.values())
+        assert row["calls"] == total
+        for kind, n in calls.items():
+            assert row[kind] == pytest.approx(n / total, abs=1e-4), (chrom, kind)
+
+
 def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):
     result = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", bundle=tiny["bundle"], window=200_000)
     assert result.meta["novelty"] is None
+    assert result.chromosomes["gnomad_status"] is None
     assert "novel_per_mb" not in result.samples[0]
     result.write(str(tmp_path / "run"))
     assert not (tmp_path / "run" / "novel_sites.tsv").exists()

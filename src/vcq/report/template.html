@@ -187,6 +187,7 @@
     <h2>Are variants distributed across chromosomes as expected?</h2>
     <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome, each chromosome against its own expectation. A cold column (with a gnomAD reference) is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
+    <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
     <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
     <div class="plot" id="windows"></div>
@@ -220,7 +221,8 @@
     <div class="scroll" style="margin-top:var(--s3)"><table id="spec_pruned"></table></div>
     <h2>Does the carrier spectrum have the expected shape and size?</h2>
     <p class="lead">Observed over expected sites by number of carriers. False positives raise the singleton bar; missed genotypes move sites to fewer carriers and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
-    <div class="grid2"><div class="plot" id="spec_ratio"></div><div class="plot" id="spec_counts"></div></div>
+    <div class="plot" id="spec_counts" style="min-height:480px"></div>
+    <div class="plot" id="spec_ratio" style="margin-top:var(--s4)"></div>
     <h2>Is the misfit in one ancestry or in all of them?</h2>
     <p class="lead">The same fit for each ancestry label against its own gnomAD group. A misfit in one label points to the reference panel; a misfit in every label points to the callset.</p>
     <div id="spec_labels_note"></div>
@@ -478,6 +480,12 @@ const DOCS = {
     theory: 'Observed and expected densities are measured over the same territory, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
     limits: 'An older gnomAD bundle or an empirical panel has no per-chromosome sums; the table then uses the cohort median (rebuild the bundle for per-chromosome gnomAD expectations). gnomAD exomes mix capture kits, so targets your kit captures poorly read as low on both sides.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
+  chrom_gnomad: {title: 'Calls per chromosome at variants gnomAD filtered or lacks',
+    how: 'For each chromosome, the share of the cohort\'s non-reference genotype calls at variants gnomAD holds but failed in its own QC (filtered: mainly AS_VQSR and InbreedingCoeff), and at variants gnomAD does not hold at all (absent; this includes gnomAD\'s AC0 variants, which no gnomAD sample carries after its genotype filters). The rest, not drawn, are at gnomAD PASS variants. Needs a gnomAD bundle of version 6 or later, which records which of its variants were filtered.',
+    read: 'gnomAD\'s per-chromosome expectation counts PASS variants only, so a chromosome with a tall bar here reads hot in the heatmap above even when its calls at PASS variants match gnomAD. Tall filtered bars usually mean segmental duplications or paralogous genes in the targets (reads from several copies collapse onto one, and gnomAD\'s excess-heterozygosity filter catches them). A tall absent bar on one chromosome often points to a reference difference, such as a region GRCh38 falsely duplicates that one pipeline masked and the other did not.',
+    theory: 'If the callset matched gnomAD everywhere, a chromosome\'s observed over expected ratio would be about 1 / (pass share): the excess in the heatmap is roughly the filtered and absent share.',
+    limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
+    src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
     how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
     read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
@@ -521,7 +529,7 @@ const DOCS = {
     limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate, so the spectrum is best read as a check beside the other estimators.',
     src: 'docs/estimators/spectrum.md'},
   spec_counts: {title: 'Carrier spectrum: sites per Mb',
-    how: 'Observed sites per Mb in each carrier class (points, log scale), the expectation (dashed), the neutral constant-size spectrum (green, dotted; Watterson\'s θ from observed sites with two or more carriers, so singleton errors do not inflate it) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
+    how: 'Observed sites per Mb per carrier count (points), on log axes: carrier counts are grouped into log-spaced bins (single counts first, then about eight bins per factor of ten, so larger cohorts get more bins) and each bin\'s sites are divided by its width, so bins of any width lie on one curve, as in a standard site frequency spectrum. The fit itself uses the coarser classes of the ratio plot below. Lines: the expectation (dashed), the neutral constant-size spectrum (green, dotted; Watterson\'s θ from observed sites with two or more carriers, so singleton errors do not inflate it) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
     read: 'The fitted line should pass through the points. If it cannot (a large gap in one bin), the model\'s assumptions do not hold for this callset and the spectrum estimates are unreliable. Interval: a block bootstrap over genomic windows (up to 50 blocks, 200 replicates).',
     theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
     limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow.',
@@ -807,6 +815,19 @@ function genome() {
       shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
   $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
   $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
+  const st = c.gnomad_status;
+  if (st) {
+    // Autosomes only: the heatmap compares X with the same sex, not with gnomAD.
+    const auto = c.names.filter(n => !/^(chr)?X$/i.test(n));
+    const share = k => auto.map(n => st[n] && st[n][k] != null ? 100 * st[n][k] : null);
+    draw('chrom_gnomad', [
+      {type: 'bar', name: 'at variants gnomAD filtered', x: auto, y: share('filtered'), marker: {color: C.rust},
+        hovertemplate: '%{x}: %{y:.1f}% of calls at gnomAD-filtered variants<extra></extra>'},
+      {type: 'bar', name: 'at variants not in gnomAD', x: auto, y: share('absent'), marker: {color: C.crimson},
+        hovertemplate: '%{x}: %{y:.1f}% of calls at variants gnomAD lacks<extra></extra>'}],
+      base('Share of calls at variants gnomAD filtered or lacks', {barmode: 'stack', bargap: 0.25,
+        yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
+  } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
   const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
   // One trace per flag so the legend names the colours; the category order keeps the genome order.
   const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
@@ -916,7 +937,18 @@ function spectrum() {
       base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: !!d.neutral_ratio, bargap: 0.35,
         shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
         xaxis: {title: axisTitle(carriersTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected (same total)')}}));
-    draw('spec_counts', [
+    if (d.curve) { const v = d.curve, span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
+      const line = (y, name, style) => ({x: v.carriers, y, name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
+        hovertemplate: `${name}, carriers %{customdata}: %{y:.3g} sites per Mb per carrier count<extra></extra>`});
+      draw('spec_counts', [
+        line(v.expected, 'expected', {color: C.petrol, dash: 'dash'}),
+        line(v.fitted, 'fitted (errors and misses)', {color: GREY}),
+        line(v.neutral, 'neutral, constant size', {color: C.teal, dash: 'dot'}),
+        {x: v.carriers, y: v.observed, name: 'observed', mode: 'markers', customdata: span, marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}},
+          hovertemplate: 'observed, carriers %{customdata}: %{y:.3g} sites per Mb per carrier count<extra></extra>'}],
+        base('Sites per Mb by number of carriers', {xaxis: {title: axisTitle(carriersTitle(d.n, d.people, r.meta)), type: 'log'},
+          yaxis: {title: axisTitle('sites per Mb per carrier count'), type: 'log', exponentformat: 'power'}}));
+    } else draw('spec_counts', [
       {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
       {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
       ...(d.neutral_per_mb ? [{x: d.bins, y: d.neutral_per_mb, name: 'neutral, constant size', mode: 'lines', line: {color: C.teal, dash: 'dot', width: 2}}] : []),

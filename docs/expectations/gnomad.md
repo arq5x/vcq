@@ -42,6 +42,17 @@ chromosome table compares each sample with its own group's value
 table then falls back to the cohort's median per chromosome. Rebuild the
 bundle to get them.
 
+gnomAD's expectation counts PASS sites only, so calls the cohort makes at
+variants gnomAD filtered, or does not hold, read as excess. A version 6
+bundle also keeps the keys of its filtered variants (`<bundle>.filtered.npy`,
+`GnomadProvider.filtered`), and the chromosome table then reports, per
+chromosome, the share of the cohort's non-reference calls at gnomAD PASS,
+filtered and absent variants (`gnomad_status`). On a real 2,924-sample
+exome callset, the hot chromosomes (chr7, chr15, chr21) were 0.96 to 1.01
+of gnomAD at PASS variants alone; their excess was calls at variants gnomAD
+filtered (segmental duplications, paralogs) and, on chr21, a region GRCh38
+falsely duplicates.
+
 ## Marking a cohort's variants as in gnomAD or novel
 
 A version 4 bundle also records which variants gnomAD holds in its territory:
@@ -141,7 +152,7 @@ For the v4 joint release pass `field_format="{stat}_joint_{group}"`; the
 all-of-gnomAD totals are then read from `AC_joint`, `AN_joint` and
 `nhomalt_joint`. `gnomad_sites` stops with an error if a file lacks the
 total fields it expects (pass `with_total=False` to build without novelty).
-`exp.save(path)` writes `path` and `path.variants.npy`.
+`exp.save(path)` writes `path`, `path.variants.npy` and (version 6) `path.filtered.npy`.
 
 ## Exomes
 

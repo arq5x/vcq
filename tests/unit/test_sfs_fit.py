@@ -9,6 +9,8 @@ from vcq.stats.sfs_fit import (
     compare,
     default_bins,
     fit_errors,
+    log_bins,
+    per_carrier,
     poisson_deviance,
     scale_fit,
     shape_fit,
@@ -96,3 +98,26 @@ def test_compare_prefers_the_cleaner_call_set():
 def test_compare_rejects_mismatched_windows():
     with pytest.raises(ValueError):
         compare(np.zeros((3, 5)), np.zeros((4, 5)), np.ones(5), 1.0)
+
+
+@pytest.mark.parametrize("n", [1, 2, 9, 60, 2723, 20000])
+def test_log_bins_tile_one_to_n_with_widths_that_never_shrink(n):
+    bins = log_bins(n)
+    assert bins[0][0] == 1 and bins[-1][1] == n
+    assert all(b[0] == a[1] + 1 for a, b in zip(bins, bins[1:]))  # contiguous, no gaps
+    widths = [b - a + 1 for a, b in bins]
+    assert all(w2 >= w1 for w1, w2 in zip(widths, widths[1:]))
+    assert len(bins) <= 8 * np.log10(n + 1) + 1  # grows with log n, not with n
+
+
+def test_per_carrier_density_is_flat_for_a_flat_spectrum_and_keeps_totals():
+    n = 500
+    bins = log_bins(n)
+    centre, density = per_carrier(np.r_[0.0, np.full(n, 2.0)], bins)
+    assert np.allclose(density, 2.0)
+    assert all(a <= c <= b for c, (a, b) in zip(centre, bins))
+    spectrum = 1.0 / np.arange(1, n + 1)
+    _, density = per_carrier(np.r_[0.0, spectrum], bins)
+    widths = np.array([b - a + 1 for a, b in bins])
+    assert (density * widths).sum() == pytest.approx(spectrum.sum())
+    assert (np.diff(density) < 0).all()  # a 1/k spectrum falls smoothly

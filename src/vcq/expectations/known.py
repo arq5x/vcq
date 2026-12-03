@@ -81,7 +81,11 @@ class KnownVariants:
 
     def contains(self, chrom: str, pos: int, ref: str, alt: str) -> bool:
         """True if the variant is in the set."""
-        key = np.uint64(variant_key(chrom, pos, ref, alt))
+        return self.contains_key(variant_key(chrom, pos, ref, alt))
+
+    def contains_key(self, key: int) -> bool:
+        """True if a key from :func:`variant_key` is in the set."""
+        key = np.uint64(key)
         i = int(np.searchsorted(self.keys, key))
         return i < len(self.keys) and self.keys[i] == key
 

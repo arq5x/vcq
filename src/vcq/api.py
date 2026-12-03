@@ -172,7 +172,7 @@ def run(
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
         if getattr(provider, "known", None) is not None:
             # The scan marks each variant as in the bundle's panel or novel.
-            config = replace(config, known=provider.known)
+            config = replace(config, known=provider.known, known_filtered=getattr(provider, "filtered", None))
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
@@ -283,7 +283,8 @@ def run(
             _sample_table(counters, ped, autosome_mb, ancestry, novelty=config.known is not None),
             counters, lengths, config.genome, provider, ancestry,
         ),
-        chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry),
+        chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry,
+                                      gnomad_status=config.known_filtered is not None),
         windows=_window_table(counters, config, provider, territory),
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
@@ -945,6 +946,7 @@ def _z(diff: float, se: float) -> float | None:
 def _chromosome_table(
     c: Counters, ped: Pedigree, lengths: dict[str, int], genome: GenomeConfig, provider,
     ancestry: anc.AncestryResult | None = None,
+    gnomad_status: bool = False,
 ) -> dict:
     """Observed over expected non-reference counts per sample and chromosome.
 
@@ -962,6 +964,14 @@ def _chromosome_table(
 
     Observed and expected use the same territory, so the chromosome's length
     cancels in the ratio. X is compared with the median of the same sex.
+
+    With ``gnomad_status`` (a version 6 gnomAD bundle, whose filtered
+    variants the scan looked up), ``gnomad_status`` in the result gives,
+    per chromosome, the share of the cohort's non-reference calls at
+    variants gnomAD passed, at variants it filtered, and at variants it
+    lacks. gnomAD's expectation counts PASS variants only, so a hot column
+    driven by the last two is calls where gnomAD's own QC failed or that it
+    never saw (segmental duplications, paralogs, reference artefacts).
     """
     n_samples = len(ped.samples)
     names = [n for n in c.chrom_nonref if lengths.get(n, 0) > 0]
@@ -1017,10 +1027,21 @@ def _chromosome_table(
         reference = "ancestry-group median per chromosome (the bundle has no per-chromosome sums)"
     else:
         reference = "ancestry-group median per chromosome"
+    status = None
+    if gnomad_status:
+        status = {}
+        for n in names:
+            calls = int(c.chrom_nonref[n].sum())
+            filtered = int(c.chrom_gnomad_filtered[n].sum()) if n in c.chrom_gnomad_filtered else 0
+            absent = int(c.chrom_novel[n].sum()) if n in c.chrom_novel else 0
+            share = (lambda x: round(x / calls, 4)) if calls else (lambda x: None)
+            status[n] = {"calls": calls, "pass": share(calls - filtered - absent),
+                         "filtered": share(filtered), "absent": share(absent)}
     return {"names": names, "samples": list(ped.samples), "ratio": ratio,
             "expected_per_mb": {k: round(v, 3) for k, v in by_group.get("cohort", {}).items()},
             "reference": reference,
-            "expected_by_group": {g: {k: round(v, 3) for k, v in d.items()} for g, d in by_group.items()}}
+            "expected_by_group": {g: {k: round(v, 3) for k, v in d.items()} for g, d in by_group.items()},
+            "gnomad_status": status}
 
 
 def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float | None, float | None]:

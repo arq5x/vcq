@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from vcq.config import RunConfig
+from vcq.expectations.known import variant_key
 from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
 from vcq.scan.sketch import Pedigree, families
 
@@ -138,6 +139,11 @@ class Counters:
         for hets at common sites, at founder singletons, and on non-PAR X.
     chrom_nonref
         Contig to per-sample non-reference genotype counts.
+    chrom_novel, chrom_gnomad_filtered
+        Contig to per-sample non-reference genotype counts at variants
+        absent from ``RunConfig.known``, and at variants in
+        ``RunConfig.known_filtered`` (gnomAD failed them). Empty without
+        those sets (docs/decisions/0022).
     chrom_het, chrom_homalt
         Contig to per-sample het and hom-alt counts on the autosomes (for a
         delete-one-contig jackknife of each sample's heterozygosity).
@@ -232,6 +238,8 @@ class Counters:
     rare_alt: np.ndarray = field(init=False)
     rare_alt_sq: np.ndarray = field(init=False)
     chrom_nonref: dict[str, np.ndarray] = field(default_factory=dict)
+    chrom_novel: dict[str, np.ndarray] = field(default_factory=dict)
+    chrom_gnomad_filtered: dict[str, np.ndarray] = field(default_factory=dict)
     chrom_het: dict[str, np.ndarray] = field(default_factory=dict)
     chrom_homalt: dict[str, np.ndarray] = field(default_factory=dict)
     carrier_hist: dict[tuple[str, int], np.ndarray] = field(default_factory=dict)
@@ -278,6 +286,8 @@ class Counters:
             getattr(self, name).__iadd__(getattr(other, name))
         for store, theirs in (
             (self.chrom_nonref, other.chrom_nonref),
+            (self.chrom_novel, other.chrom_novel),
+            (self.chrom_gnomad_filtered, other.chrom_gnomad_filtered),
             (self.chrom_het, other.chrom_het),
             (self.chrom_homalt, other.chrom_homalt),
             (self.carrier_hist, other.carrier_hist),
@@ -419,7 +429,17 @@ class Accumulator:
         c.chrom_nonref[site.chrom] += nonref
 
         known = self.config.known
-        novel = known is not None and not known.contains(site.chrom, site.pos, site.ref, site.alt)
+        novel = False
+        if known is not None:
+            key = variant_key(site.chrom, site.pos, site.ref, site.alt)
+            novel = not known.contains_key(key)
+            filtered = self.config.known_filtered
+            status = c.chrom_novel if novel else (
+                c.chrom_gnomad_filtered if filtered is not None and filtered.contains_key(key) else None)
+            if status is not None:
+                if site.chrom not in status:
+                    status[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
+                status[site.chrom] += nonref
         if novel:
             n_carriers = int(nonref.sum())
             if n_carriers:

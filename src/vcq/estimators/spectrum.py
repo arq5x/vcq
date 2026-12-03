@@ -23,7 +23,7 @@ from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
 from vcq.stats.binomial import thin
 from vcq.stats.neutral import neutral_carrier_spectrum, scale_to_shared
-from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, scale_fit, shape_fit
+from vcq.stats.sfs_fit import bin_spectrum, default_bins, fit_errors, log_bins, per_carrier, scale_fit, shape_fit
 
 MISS_GRID = np.linspace(0.0, 0.5, 101)
 #: Fewest people in the spectrum for a fit.
@@ -90,6 +90,45 @@ def diagnostics(observed: np.ndarray, expected_per_mb: np.ndarray, n: int, mb: f
     }
 
 
+def curve(observed: np.ndarray, expected: np.ndarray, fitted: np.ndarray, neutral: np.ndarray, mb: float) -> dict:
+    """The spectrum for plotting: sites per Mb per carrier count in log-spaced bins.
+
+    Parameters
+    ----------
+    observed
+        Observed carrier spectrum (site counts), length ``n + 1``.
+    expected, fitted, neutral
+        Spectra per Mb, length ``n + 1``: the expectation, the fit (misses
+        and false singletons) and the neutral constant-size spectrum.
+    mb
+        Territory in Mb, to put ``observed`` per Mb.
+
+    Returns
+    -------
+    dict
+        ``carriers`` (each bin's geometric centre), ``first`` and ``last``
+        (the bin's carrier counts), and ``observed``, ``expected``,
+        ``fitted`` and ``neutral`` as sites per Mb per carrier count (four
+        significant digits). An empty observed bin is ``None``, since the
+        plot's y axis is logarithmic.
+    """
+    bins = log_bins(len(observed) - 1)
+    centre, obs = per_carrier(observed / mb, bins)
+
+    def sig(values: np.ndarray, drop_zero: bool = False) -> list:
+        return [None if (drop_zero and v <= 0) or not np.isfinite(v) else float(f"{v:.4g}") for v in values]
+
+    return {
+        "carriers": sig(centre),
+        "first": [a for a, _ in bins],
+        "last": [b for _, b in bins],
+        "observed": sig(obs, drop_zero=True),
+        "expected": sig(per_carrier(expected, bins)[1]),
+        "fitted": sig(per_carrier(fitted, bins)[1]),
+        "neutral": sig(per_carrier(neutral, bins)[1]),
+    }
+
+
 def _finite(x: float) -> float | None:
     """``None`` (JSON null) where a ratio is undefined: observed sites in a bin the expectation calls empty."""
     return float(x) if np.isfinite(x) else None
@@ -136,14 +175,17 @@ class SpectrumFit:
             )
             (e_low, m_low), (e_high, m_high) = np.quantile(draws, [0.025, 0.975], axis=0)
 
-        fitted = bin_spectrum(grid[int(np.argmin(np.abs(MISS_GRID - miss)))], default_bins(n))
-        fitted[0] += e * n  # the singleton bin carries the false positives
+        fitted_full = grid[int(np.argmin(np.abs(MISS_GRID - miss)))].copy()
+        fitted_full[1] += e * n  # the singletons carry the false positives
+        fitted = bin_spectrum(fitted_full, default_bins(n))
+        neutral = scale_to_shared(neutral_carrier_spectrum(n), observed) / mb
         details = {
             "n": n,
             "people": people,
             "stratum": ctx.spectrum_stratum,
             **diagnostics(observed, grid[0], n, mb),
             "fitted_per_mb": np.round(fitted, 3).tolist(),
+            "curve": curve(observed, grid[0], fitted_full, neutral, mb),
             "by_label": self._by_label(ctx, mb),
         }
         note = (
