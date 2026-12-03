@@ -7,9 +7,10 @@ samples.
 
 ## Assumption
 
-The controls are correct, and the variants are represented in the VCF the
-same way as in the controls file (same position, reference, and alternate
-allele).
+The controls are correct. Without `--reference`, the variants must also be
+represented in the VCF the same way as in the controls file (same position,
+reference, and alternate allele). With `--reference`, any representation
+that gives the same haplotype counts.
 
 ## Formula
 
@@ -20,11 +21,13 @@ a Wilson interval. Each control is labelled:
 | --- | --- |
 | `detected` | Non-reference genotype called |
 | `detected, genotype differs` | Called, but not the expected zygosity |
+| `detected, different representation` | With `--reference`: the sample's calls near the control give the control's haplotype (`matched_as` lists them) |
 | `called reference` | Site present, sample called homozygous reference |
 | `no-call` | Site present, genotype missing |
 | `site absent` | No matching record in the VCF |
 | `sample absent` | The sample is not in the VCF (excluded from recall) |
 | `outside targets` | Exome runs only: the site is not in the capture targets, so it was never scanned (excluded from recall) |
+| `reference differs` | With `--reference`: the control's REF is not the reference sequence at its position, so the control itself is wrong (excluded from recall) |
 
 On an exome run, controls outside the targets are counted separately instead
 of as misses, because the scan drops those sites before the caller's
@@ -34,6 +37,23 @@ whose sample is in the VCF, with outside controls counted as missed. It
 shows how much of a control set the exome cannot reach. If every control is
 outside the targets, the estimator is skipped. Genome runs never use this
 label.
+
+## Matching on the reference
+
+One variant has many spellings: an indel can sit anywhere in a repeat
+(VCFs left-align, HGVS right-aligns), and a complex allele can be one
+record or several. With `--reference FASTA` (uncompressed, with a `.fai`
+index), the scan keeps every non-reference call of a control's sample
+within 100 bases of the control (`Counters.control_nearby`). A control
+that is not detected at its own site is then matched as a haplotype: the
+control is applied to the reference around it, and so is each subset of
+the sample's nearby calls (the ten nearest, smallest subsets first, since
+genotypes are unphased). If any subset gives the same sequence, the
+control is `detected, different representation`, and `matched_as` names
+the calls. A missed control's row lists the sample's nearby calls in
+`nearby`, with genotype and allele depths, with or without a reference:
+a call one base away, or with a different alternate allele, usually means
+a mistake in the control.
 
 ## Input format
 
@@ -45,6 +65,9 @@ Tab-separated with a header. Required columns: `sample`, `chrom`, `pos`,
 - No controls file: skipped.
 - Controls are ascertained, often from coding or clinically relevant loci,
   so recall on them may not represent the whole genome.
-- Alleles are matched exactly. Normalization (left-alignment, splitting
-  multi-allelic records) is not yet done by vcq; normalize both files first.
+- Without `--reference`, alleles are matched exactly; normalize both files
+  first (left-align, split multi-allelic records).
+- With `--reference`, a representation that spreads a variant over more
+  than 100 bases, or over more than ten nearby calls, is not matched.
+  Multi-allelic records are still skipped by the scan; split them first.
 - Measures sensitivity only; it says nothing about precision.

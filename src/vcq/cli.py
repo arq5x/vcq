@@ -138,6 +138,11 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--controls",
                    help="positive controls: tab-separated with header columns sample, chrom, pos, "
                         "ref, alt (variants known to be real in that sample); enables direct recall")
+    p.add_argument("--reference", metavar="FASTA",
+                   help="reference genome FASTA (uncompressed, with a .fai index); with --controls, "
+                        "matches a control written differently in the VCF (shifted in a repeat, "
+                        "split or merged) by comparing haplotypes, and sets aside controls whose REF "
+                        "disagrees with it")
     p.add_argument("--bundle", help="expectations bundle (JSON) from 'vcq bundle build', or a gnomAD "
                                     "bundle; enables spectrum and rarefaction, and with a gnomAD bundle "
                                     "that records variants, per-sample novelty. Must match --assay, "
@@ -284,7 +289,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
                      max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
                      peddy=args.peddy, input_type=args.input_type,
-                     assay=args.assay, targets=args.targets, padding=args.padding)
+                     assay=args.assay, targets=args.targets, padding=args.padding,
+                     reference=args.reference)
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")

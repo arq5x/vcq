@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Positive controls matched as haplotypes** (decision 0024, JSON schema
+  13). `vcq run --reference FASTA` (uncompressed, with a `.fai` index):
+  a control not found at its own site is matched against its sample's
+  calls within 100 bases by comparing haplotypes on the reference, so a
+  variant shifted within a repeat or split into several records counts as
+  `detected, different representation` (`matched_as` names the calls). A
+  control whose REF disagrees with the reference is `reference differs`
+  and left out of recall. Every missed control lists its sample's nearby
+  calls (`nearby`), with or without a reference.
 - **Windows against gnomAD** (decision 0023, JSON schema 12, bundle version
   7). With a version 7 gnomAD bundle, each window in "Where is the genome
   incomplete?" is its calls per person over gnomAD's expected non-reference

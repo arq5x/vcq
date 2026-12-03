@@ -112,6 +112,11 @@ samples, to measure recall directly:
 
     vcq run cohort.vcf.gz --controls controls.tsv --out report/
 
+Add `--reference GRCh38.fa` (uncompressed, with a `.fai` index) so a
+control written differently in the VCF, for example shifted within a
+repeat or split into two records by `bcftools norm`, still counts as found,
+and a control whose REF disagrees with the reference is set aside.
+
 **Add an expectations bundle** to unlock the rarefaction and spectrum
 estimators. Build one from gnomAD (next section) or from your own panel
 of unrelated samples (`vcq bundle build -h`):
