@@ -52,8 +52,10 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: haplotypes (docs/decisions/0024): ``meta.reference``; control table rows
 #: gain ``matched_as`` and ``nearby``; statuses ``detected, different
 #: representation`` and ``reference differs``; the controls estimate's
-#: details gain ``n_reference_differs`` and ``haplotype_matching``.
-SCHEMA_VERSION = 13
+#: details gain ``n_reference_differs`` and ``haplotype_matching``. 14: the
+#: spectrum estimate's ``details.curve`` gains ``sites`` (observed sites per
+#: bin) and ``total_sites``.
+SCHEMA_VERSION = 14
 
 
 @dataclass

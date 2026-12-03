@@ -115,3 +115,15 @@ def test_empirical_provider_thins_like_the_binomial():
     assert thinned.sum() == pytest.approx(exp.carrier_spectrum(20).sum())
     mean = (np.arange(21) * thinned).sum()
     assert mean == pytest.approx(0.9 * (np.arange(21) * exp.carrier_spectrum(20)).sum())
+
+
+def test_curve_carries_site_counts_and_their_total(provider):
+    details = SpectrumFit().estimate(context(provider, 60, 5.0, 0.05))[0].details
+    v = details["curve"]
+    widths = np.array(v["last"]) - np.array(v["first"]) + 1
+    assert len(v["sites"]) == len(widths) and all(isinstance(s, int) for s in v["sites"])
+    assert v["total_sites"] == sum(v["sites"])
+    # Site counts are the plotted density times the bin width and the territory.
+    density = np.array([0.0 if x is None else x for x in v["observed"]])
+    assert np.allclose(v["sites"], density * widths * MB, rtol=2e-3, atol=1)
+    assert v["total_sites"] == pytest.approx(sum(details["observed_per_mb"]) * MB, rel=2e-3)

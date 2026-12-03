@@ -61,6 +61,12 @@ bins), and each bin's sites are divided by its width
 site frequency spectrum. It is for plotting only; the fit and its
 diagnostics keep the coarser classes.
 
+`details["curve"]["sites"]` is each bin's observed site count and
+`total_sites` their sum, rounded to whole sites (a projected spectrum has
+fractional counts). The report's second spectrum plot divides each bin by
+the total, as the share of variants per bin, with the count on hover; the
+model curves are divided by their own totals, so it compares shape only.
+
 ### Neutral reference
 
 Beside the panel's expectation, the details carry the spectrum of a neutral

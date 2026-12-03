@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Frequency spectrum as shares of variants.** A second plot under "Does
+  the frequency spectrum have the expected shape and size?" shows each bin
+  of the number of individuals as its share of all variants, with the
+  bin's number of variants on hover and the total in the title. Expected,
+  fitted and neutral curves are scaled to their own totals (shape only).
+  JSON schema 14: the spectrum estimate's `details.curve` gains `sites`
+  and `total_sites`.
 - **Positive controls matched as haplotypes** (decision 0024, JSON schema
   13). `vcq run --reference FASTA` (uncompressed, with a `.fai` index):
   a control not found at its own site is matched against its sample's
