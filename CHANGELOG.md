@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Windows against gnomAD** (decision 0023, JSON schema 12, bundle version
+  7). With a version 7 gnomAD bundle, each window in "Where is the genome
+  incomplete?" is its calls per person over gnomAD's expected non-reference
+  genotypes per person in the same window and target bases, for the run's
+  ancestry mix, instead of over the median window; `meta.window_reference`
+  names the reference. Window rows give the share of calls at
+  gnomAD-filtered and absent variants (version 6+ bundles), shown in the
+  hover and as a line in the zoomed-in view. Exome windows need 5,000 target
+  bases (was 1,000). Rebuild bundles to get per-window expectations.
+- **Interactive genome windows.** "Where is the genome incomplete?" shows
+  the whole genome with chromosomes in karyotype order (1 to 22, X),
+  labelled once each; clicking a label or a window shows that chromosome's
+  windows by position, p arm to q arm, with buttons to step between
+  chromosomes. The y axis stops at 3.5 times the median window (clipped
+  windows are counted; hover gives values).
+- **"Individuals", not "carriers".** The report and the missing-singletons
+  red flag say "individuals" (sites in one individual, the number of
+  individuals with the variant) and "frequency spectrum". Code names, JSON
+  keys and the `novel_sites.tsv` column are unchanged.
+
 - **Smooth carrier spectrum plot.** "Sites per Mb by number of carriers" is
   full width, on log axes, as sites per Mb per carrier count in log-spaced
   bins whose number grows with the log of the cohort size

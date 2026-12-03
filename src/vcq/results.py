@@ -44,8 +44,12 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: bundle is version 6 or later). 11: the spectrum estimate's
 #: ``details.curve``: sites per Mb per carrier count in log-spaced bins
 #: (``carriers``, ``first``, ``last``, ``observed``, ``expected``,
-#: ``fitted``, ``neutral``), for plotting.
-SCHEMA_VERSION = 11
+#: ``fitted``, ``neutral``), for plotting. 12: windows against gnomAD
+#: (docs/decisions/0023): ``meta.window_reference``; window rows gain
+#: ``expected_per_person`` and ``observed_per_person`` (gnomAD reference),
+#: ``filtered`` and ``absent`` (bundle version 6 or later); ``ratio`` may be
+#: ``null`` where gnomAD expects nothing.
+SCHEMA_VERSION = 12
 
 
 @dataclass

@@ -275,6 +275,10 @@ def run(
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
     extra = {"novel_sites": counters.novel_sites} if config.known is not None else {}
+    windows, window_reference = _window_table(
+        counters, config, provider, territory, n_samples=len(samples),
+        sampled=windows_scanned < windows_total,
+    )
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         estimates=estimates,
@@ -285,7 +289,7 @@ def run(
         ),
         chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry,
                                       gnomad_status=config.known_filtered is not None),
-        windows=_window_table(counters, config, provider, territory),
+        windows=windows,
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
@@ -305,6 +309,7 @@ def run(
             "singletons": ctx.singletons.to_dict(),
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
+            "window_reference": window_reference,
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__,
         },
@@ -334,7 +339,7 @@ PRESCAN_RECORDS = 20_000
 OFF_TARGET_WARN = 0.10
 EXOME_OCCUPANCY = 0.25
 MIN_ASSAY_SITES = 5000  # fewer records say nothing either way
-MIN_WINDOW_TARGET_BP = 1000  # exome windows with fewer target bases are too noisy to rate
+MIN_WINDOW_TARGET_BP = 5000  # exome windows with fewer target bases are too noisy to rate (decision 0023)
 
 
 def _detect_input(vcf: str, ped: Pedigree, config: RunConfig, requested: str) -> input_kind.InputDetection:
@@ -1067,15 +1072,31 @@ def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float 
     return off, occupancy
 
 
-def _window_table(c: Counters, config: RunConfig, provider, territory: Territory | None = None) -> list[dict]:
-    """Non-reference genotype density per window, relative to the median window.
+def _window_table(
+    c: Counters, config: RunConfig, provider, territory: Territory | None = None,
+    n_samples: int = 0, sampled: bool = False,
+) -> tuple[list[dict], str]:
+    """Non-reference genotype density per window, against an expectation.
 
-    Genotype density (not site density) is used because a region where most
-    genotypes are dropped still keeps its common sites. Windows below 0.6 of
-    the median are flagged as dropout, above 1.6 as excess. For an exome
-    territory each window's count is divided by its target bases first, windows
-    with fewer than ``MIN_WINDOW_TARGET_BP`` are left out, and rows gain
-    ``target_bp``.
+    With a gnomAD bundle that keeps per-window sums (version 7), a run that
+    scanned every window, and a window size that is a multiple of the
+    bundle's bin, each window's calls per person (``nonref_genotypes /
+    n_samples``) are divided by gnomAD's expected non-reference genotypes
+    per person in the same window over the same territory, for the run's
+    ancestry mix (docs/decisions/0023). Otherwise each window's density is
+    divided by the median window's: per target base on an exome, per window
+    on a genome. Windows below 0.6 are flagged as dropout, above 1.6 as
+    excess. Exome windows with fewer than ``MIN_WINDOW_TARGET_BP`` target
+    bases are left out, and rows gain ``target_bp``.
+
+    With ``known_filtered`` in ``config``, rows also give the share of the
+    window's calls at variants gnomAD filtered (``filtered``) and at
+    variants it lacks (``absent``).
+
+    Returns
+    -------
+    rows, reference
+        One dict per window, and the name of the expectation used.
     """
     exome = territory is not None and territory.assay == "exome"
     keys = sorted(c.window_counts)
@@ -1085,17 +1106,35 @@ def _window_table(c: Counters, config: RunConfig, provider, territory: Territory
                      for chrom, idx in keys}
         keys = [k for k in keys if target_bp[k] >= MIN_WINDOW_TARGET_BP]
     counts = np.array([c.window_counts[k][1] for k in keys], dtype=float)
-    density = counts / np.array([target_bp[k] for k in keys], dtype=float) if exome else counts
-    median = float(np.median(density)) if len(density) else 0.0
+    expected = None
+    if not sampled and n_samples > 0 and hasattr(provider, "nonref_by_window"):
+        expected = provider.nonref_by_window(config.window)
+    if expected is not None:
+        reference = "gnomAD per window"
+        exp = np.array([expected.get((core_name(chrom), idx), 0.0) for chrom, idx in keys])
+        ratio = np.divide(counts / n_samples, exp, out=np.full(len(keys), np.nan), where=exp > 0)
+    else:
+        reference = "median window"
+        density = counts / np.array([target_bp[k] for k in keys], dtype=float) if exome else counts
+        median = float(np.median(density)) if len(density) else 0.0
+        ratio = density / median if median else np.zeros(len(keys))
+    status = config.known_filtered is not None
     rows = []
-    for key, count, d in zip(keys, counts, density):
+    for i, key in enumerate(keys):
         chrom, idx = key
-        ratio = d / median if median else 0.0
-        flag = "dropout" if ratio < 0.6 else ("excess" if ratio > 1.6 else "")
+        window = c.window_counts[key]
+        r = None if np.isnan(ratio[i]) else round(float(ratio[i]), 3)
+        flag = "" if r is None else ("dropout" if r < 0.6 else ("excess" if r > 1.6 else ""))
         row = {"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
-               "sites": int(c.window_counts[key][0]),
-               "nonref_genotypes": int(count), "ratio": round(float(ratio), 3), "flag": flag}
+               "sites": int(window[0]),
+               "nonref_genotypes": int(counts[i]), "ratio": r, "flag": flag}
+        if expected is not None:
+            row["expected_per_person"] = float(f"{exp[i]:.4g}")
+            row["observed_per_person"] = float(f"{counts[i] / n_samples:.4g}")
+        if status and len(window) > 3:
+            row["filtered"] = round(float(window[2] / counts[i]), 4) if counts[i] else None
+            row["absent"] = round(float(window[3] / counts[i]), 4) if counts[i] else None
         if exome:
             row["target_bp"] = int(target_bp[key])
         rows.append(row)
-    return rows
+    return rows, reference

@@ -53,6 +53,20 @@ of gnomAD at PASS variants alone; their excess was calls at variants gnomAD
 filtered (segmental duplications, paralogs) and, on chr21, a region GRCh38
 falsely duplicates.
 
+## Expectations per window
+
+A version 7 bundle also keeps, for each 100-kb bin of its territory and each
+group, the summed carrier frequency of its PASS sites (`sums["by_window"]`,
+bins in `meta["by_window_keys"]`, bin width `meta["window_bin"]`).
+`GnomadProvider.nonref_by_window(window)` adds the bins up into the run's
+windows (any multiple of 100 kb) under the current weights: the expected
+non-reference genotypes per person in each window. "Where is the genome
+incomplete?" divides each window's calls per person by it, and with a
+version 6+ bundle gives each window's share of calls at variants gnomAD
+filtered or lacks (docs/decisions/0023). Without per-window sums, in
+sampled modes, or with another window size, windows fall back to the median
+window.
+
 ## Marking a cohort's variants as in gnomAD or novel
 
 A version 4 bundle also records which variants gnomAD holds in its territory:

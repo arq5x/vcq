@@ -416,3 +416,29 @@ def test_per_contig_sums_survive_save_and_load(tmp_path):
 def test_bundles_without_variant_positions_or_older_versions_have_no_per_contig_sums(one_group):
     _, exp = one_group  # sites carry no "variant" key
     assert exp.nonref_per_mb_by_contig() is None
+
+
+def _windowed_bundle():
+    """nfe carrier frequency 0.1 at 10 sites in chr1's first 100 kb, 20 in its second, 5 on chr2 at 1.5 Mb."""
+    territory = Territory.from_regions([("chr1", 1, 2_000_000), ("chr2", 1, 2_000_000)], SIMULATED)
+    sites = [{"nfe": (100, 2000, 0), "variant": ("chr1", 10 + i, "A", "G")} for i in range(10)]
+    sites += [{"nfe": (100, 2000, 0), "variant": ("chr1", 100_010 + i, "A", "G")} for i in range(20)]
+    sites += [{"nfe": (100, 2000, 0), "variant": ("chr2", 1_500_010 + i, "A", "G")} for i in range(5)]
+    return build_provider(sites, {"nfe": 1.0}, territory=territory, min_people=10)
+
+
+def test_per_window_expectation_sums_carrier_frequency_in_each_window():
+    exp = _windowed_bundle()
+    assert exp.nonref_by_window(100_000) == pytest.approx({("1", 0): 1.0, ("1", 1): 2.0, ("2", 15): 0.5})
+    # A 1-Mb window adds up its ten 100-kb bins; other sizes need a multiple of the bin.
+    assert exp.nonref_by_window(1_000_000) == pytest.approx({("1", 0): 3.0, ("2", 1): 0.5})
+    assert exp.nonref_by_window(150_000) is None
+
+
+def test_per_window_sums_survive_save_and_load_and_older_bundles_have_none(tmp_path):
+    exp = _windowed_bundle()
+    path = str(tmp_path / "bundle.json")
+    exp.save(path)
+    assert GnomadProvider.load(path).nonref_by_window(1_000_000) == pytest.approx(exp.nonref_by_window(1_000_000))
+    exp.sums.pop("by_window")
+    assert exp.nonref_by_window(1_000_000) is None

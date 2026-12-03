@@ -157,8 +157,11 @@ class Counters:
     strata
         Stratum name to its number of samples; always holds :data:`ALL`.
     window_counts
-        ``(contig, window)`` to ``[sites, non-reference genotypes]`` summed
-        over all samples; the genotype count is what exposes dropout.
+        ``(contig, window)`` to ``[sites, non-reference genotypes, those at
+        variants gnomAD filtered, those at variants gnomAD lacks]`` summed
+        over all samples; the genotype count is what exposes dropout. The
+        last two stay zero without ``RunConfig.known_filtered`` and
+        ``RunConfig.known`` (docs/decisions/0023).
     kb_sites
         ``(contig, Mb)`` (``pos // 1_000_000``) to an int64 array of 1,000 site
         counts, one per 1-kb bin of that Mb. Counts every kept site; the
@@ -429,13 +432,13 @@ class Accumulator:
         c.chrom_nonref[site.chrom] += nonref
 
         known = self.config.known
-        novel = False
+        novel = gnomad_filtered = False
         if known is not None:
-            key = variant_key(site.chrom, site.pos, site.ref, site.alt)
-            novel = not known.contains_key(key)
+            vkey = variant_key(site.chrom, site.pos, site.ref, site.alt)
+            novel = not known.contains_key(vkey)
             filtered = self.config.known_filtered
-            status = c.chrom_novel if novel else (
-                c.chrom_gnomad_filtered if filtered is not None and filtered.contains_key(key) else None)
+            gnomad_filtered = not novel and filtered is not None and filtered.contains_key(vkey)
+            status = c.chrom_novel if novel else (c.chrom_gnomad_filtered if gnomad_filtered else None)
             if status is not None:
                 if site.chrom not in status:
                     status[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
@@ -482,8 +485,9 @@ class Accumulator:
             hist[int((g[idx] > 0).sum())] += 1
         window = c.window_counts.get(key)
         if window is None:
-            window = c.window_counts[key] = np.zeros(2, dtype=np.int64)
-        window += (1, int(nonref.sum()))
+            window = c.window_counts[key] = np.zeros(4, dtype=np.int64)
+        calls = int(nonref.sum())
+        window += (1, calls, calls if gnomad_filtered else 0, calls if novel else 0)
         if self.as_carrier:
             self._sharing(g)
         if carriers == 0:

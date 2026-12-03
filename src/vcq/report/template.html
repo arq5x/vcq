@@ -189,8 +189,9 @@
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
     <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
-    <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
-    <div class="plot" id="windows"></div>
+    <p class="lead">Each window's non-reference genotype calls against gnomAD's expectation for the same targeted bases (with a version 7 gnomAD bundle; otherwise against the median window). Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
+    <div class="controls" id="win_controls"></div>
+    <div class="plot" id="windows" style="min-height:420px"></div>
   </section>
 
   <section id="tab-sample-summary">
@@ -214,13 +215,13 @@
   </section>
 
   <section id="tab-popgen-summary">
-    <p class="eyebrow">Carrier spectrum</p>
-    <h2>Which samples does the carrier spectrum count?</h2>
+    <p class="eyebrow">Frequency spectrum</p>
+    <h2>Which samples does the frequency spectrum count?</h2>
     <p class="lead">The spectrum counts unrelated people: founders with duplicates and first- and second-degree relatives pruned, because relatives turn singletons into doubletons. With a gnomAD bundle, only samples whose ancestry it covers are counted, and the bundle is weighted by their ancestry labels.</p>
     <div id="spec_note"></div>
     <div class="scroll" style="margin-top:var(--s3)"><table id="spec_pruned"></table></div>
-    <h2>Does the carrier spectrum have the expected shape and size?</h2>
-    <p class="lead">Observed over expected sites by number of carriers. False positives raise the singleton bar; missed genotypes move sites to fewer carriers and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
+    <h2>Does the frequency spectrum have the expected shape and size?</h2>
+    <p class="lead">Observed over expected sites by the number of individuals with the variant. False positives raise the singleton bar; missed genotypes move sites to fewer individuals and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
     <div class="plot" id="spec_counts" style="min-height:480px"></div>
     <div class="plot" id="spec_ratio" style="margin-top:var(--s4)"></div>
     <h2>Is the misfit in one ancestry or in all of them?</h2>
@@ -343,11 +344,11 @@ function sampleMarks(m, people, shown) {
       xanchor: 'right', yanchor: 'top', xshift: -4, font: {size: 11, color: C.muted}, bgcolor: 'rgba(255,255,255,0.7)'})),
   };
 }
-// Axis title for a carrier spectrum over n people: says how many the VCF holds
+// Axis title for a frequency spectrum over n people: says how many the VCF holds
 // and, when the cohort was projected down to fit the bundle, from how many.
-function carriersTitle(n, people, m) {
+function individualsTitle(n, people, m) {
   const projected = people && people > n ? `, projected from ${count(people)}` : '';
-  return `carriers among ${count(n)} unrelated samples${projected} (VCF: ${count(m.n_samples)} samples)`;
+  return `individuals with the variant, among ${count(n)} unrelated samples${projected} (VCF: ${count(m.n_samples)} samples)`;
 }
 const SELECTED_MARKER = {size: 16, color: 'rgba(0,0,0,0)', line: {color: INK, width: 2.5}};
 // Exports: every plot and table can leave the report for external analysis.
@@ -423,7 +424,7 @@ const DOCS = {
   agree_fp: {title: 'Do the false-positive estimators agree?',
     how: 'Each row is one estimator of false-positive non-reference genotype calls per sample per Mb, with its 95% interval. Blue circles are model-free estimators (no population model); orange diamonds depend on a demographic or reference-panel model. Hollow markers carry a caveat (see the note in the table below). With simulated data, a dashed green line marks the truth.',
     read: 'Overlapping intervals mean independent methods, each with different assumptions, reach the same answer: trust it. A lone estimator outside the rest points to one of its assumptions failing on this callset, which is itself informative (see that estimator\'s note in the table below). The agreement statistic (Cochran\'s Q, I²) is in report.json under fit.',
-    theory: 'The estimators use unrelated evidence: impossible male X hets (hemizygous), allele-fraction shape (allele_fraction), Ti/Tv of singletons (titv), transmission to children (transmission), sharing between relatives (sharing) and the population discovery curve and carrier spectrum (rarefaction, spectrum). A failure mode that fools one rarely fools all of them.',
+    theory: 'The estimators use unrelated evidence: impossible male X hets (hemizygous), allele-fraction shape (allele_fraction), Ti/Tv of singletons (titv), transmission to children (transmission), sharing between relatives (sharing) and the population discovery curve and frequency spectrum (rarefaction, spectrum). A failure mode that fools one rarely fools all of them.',
     limits: 'Most estimators count only errors private to one sample. Errors that recur at the same site in many samples look like real variants to all of them except hemizygous.',
     src: 'docs/estimators/'},
   agree_sens: {title: 'Do the sensitivity estimators agree?',
@@ -446,20 +447,20 @@ const DOCS = {
     read: 'The outlier column lists which metrics are more than 4 robust standard deviations from the sample\'s reference group. Sort by a column to find the extremes.',
     src: 'docs/architecture.md'},
   rare_curve: {title: 'Discovery curve (rarefaction)',
-    how: 'For n unrelated samples drawn from the spectrum set, the observed curve is the expected number of distinct variant sites per Mb, computed exactly from the carrier histogram: a site carried by c of N people is variable among n of them with probability 1 − C(N−c, n)/C(N, n). No resampling is involved. The dashed line is the reference panel\'s curve (the expectations bundle); the grey line is the fit: the panel\'s curve thinned by a per-genotype miss rate, plus e new false sites per person. Vertical lines mark the number of samples in the VCF, the unrelated set, the people the fit counts (a gnomAD bundle leaves out ancestries it does not cover) and, if the bundle supports fewer people than that, where the curves end. The green dotted line is a neutral population of constant size: θ·Σ 1/j over j < 2n, with Watterson\'s θ from the observed sites with two or more carriers (so false-positive singletons do not inflate it).',
+    how: 'For n unrelated samples drawn from the spectrum set, the observed curve is the expected number of distinct variant sites per Mb, computed exactly from the histogram of individuals per site: a site seen in c of N individuals is variable among n of them with probability 1 − C(N−c, n)/C(N, n). No resampling is involved. The dashed line is the reference panel\'s curve (the expectations bundle); the grey line is the fit: the panel\'s curve thinned by a per-genotype miss rate, plus e new false sites per person. Vertical lines mark the number of samples in the VCF, the unrelated set, the people the fit counts (a gnomAD bundle leaves out ancestries it does not cover) and, if the bundle supports fewer people than that, where the curves end. The green dotted line is a neutral population of constant size: θ·Σ 1/j over j < 2n, with Watterson\'s θ from the observed sites in two or more individuals (so false-positive singletons do not inflate it).',
     read: 'Observed points above the expected line at large n indicate independent errors (a constant number of new sites per person). Points below at small n indicate missed genotypes: a single genome loses a share "miss" of everything. The fitted false-positive rate and sensitivity are the rarefaction rows in the estimates table. The neutral line shows how far the panel is from the textbook model: a growing population discovers new sites faster than it does.',
     theory: 'Real variants are shared, so distinct sites grow sublinearly with sample size (roughly logarithmically under a constant population size, faster under growth). Independent errors are never shared, so they add a linear term e × n. Small n pins the miss rate, large n pins e. S_obs(n) = S_exp(n, miss) + e·n, fitted by weighted least squares over a grid of miss; interval from a block jackknife over genomic windows.',
     limits: 'The most model-dependent estimator: a panel from a different ancestry or demography shifts the expected curve. Unresolved relatives (third degree or beyond) lower the observed curve. Recurrent artifacts look like shared variants. A callset without singletons cannot be fitted meaningfully, so the estimate then carries a caveat.',
     src: 'docs/estimators/rarefaction.md'},
   rare_private: {title: 'Private variants per sample',
-    how: 'For each subsample size n, the expected number of sites carried by exactly one of n unrelated samples, divided by n and by the Mb of territory: private sites per sample per Mb. Observed is computed from the cohort\'s carrier histogram by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people. The green dotted line is the neutral constant-size singleton class per person, with the same θ as the discovery curve. Vertical lines mark the VCF\'s sample count and the unrelated set, as on the discovery curve.',
+    how: 'For each subsample size n, the expected number of sites seen in exactly one of n unrelated individuals, divided by n and by the Mb of territory: private sites per sample per Mb. Observed is computed from the cohort\'s histogram of individuals per site by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people. The green dotted line is the neutral constant-size singleton class per person, with the same θ as the discovery curve. Vertical lines mark the VCF\'s sample count and the unrelated set, as on the discovery curve.',
     read: 'Real private variants fall as n grows (a sample\'s rare variants are increasingly found in someone else). Independent errors stay private at any n, so they form a floor: an observed line that flattens above the expected one at large n is the signature of false positives. An observed line below the expected one at every n means singletons are missing (missed calls, or a filter on singletons). Under neutrality the line falls as 1/n; a panel or cohort that falls more slowly carries the excess of rare variants that recent growth leaves.',
-    theory: 'With c carriers among N people, a site is private in a subsample of n with hypergeometric probability P(1 carrier | N, c, n). Under a constant population size the expected number of singleton sites in a sample is about θ whatever its size, so per person it falls as 1/n; recent growth slows the fall. Errors add a constant per person at every n.',
+    theory: 'With the variant in c of N individuals, a site is private in a subsample of n with hypergeometric probability P(1 individual | N, c, n). Under a constant population size the expected number of singleton sites in a sample is about θ whatever its size, so per person it falls as 1/n; recent growth slows the fall. Errors add a constant per person at every n.',
     src: 'docs/estimators/rarefaction.md'},
   sfs: {title: 'Site frequency spectrum, observed over expected',
-    how: 'Sites per Mb in each carrier class (1, 2, 3–5, 6–10, 11 or more carriers among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange; the others are blue. Green diamonds: the neutral spectrum of a population of constant size, over the same expectation. Its θ is Watterson\'s estimate from the observed sites with two or more carriers, so false-positive singletons do not inflate it.',
+    how: 'Sites per Mb in each class (1, 2, 3–5, 6–10, 11 or more individuals with the variant, among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange; the others are blue. Green diamonds: the neutral spectrum of a population of constant size, over the same expectation. Its θ is Watterson\'s estimate from the observed sites in two or more individuals, so false-positive singletons do not inflate it.',
     read: 'A bar above 1 in the singleton class suggests false positives; bars below 1 in the low classes with a ratio near 1 at common sites suggest missed genotypes (rare variants lose more to misses). All bars shifted together point to a reference panel that does not match the cohort or a different territory size. The diamonds show how far the reference panel is from neutrality: a panel from a growing population carries more singletons than a constant-size one, which puts the singleton diamond below 1. Bars that follow the diamonds rather than 1 describe a cohort whose spectrum looks like the textbook model, not like the panel.',
-    theory: 'False positives are almost all singletons. Missing each genotype with probability m moves sites from k carriers to fewer, and a singleton is lost entirely with probability m, so misses deplete the left of the spectrum.',
+    theory: 'False positives are almost all singletons. Missing each genotype with probability m moves sites from k individuals to fewer, and a singleton is lost entirely with probability m, so misses deplete the left of the spectrum.',
     limits: 'Only drawn when the cohort is no larger than the bundle supports. Ancestry or demography mismatch with the panel bends the whole spectrum.',
     src: 'docs/estimators/rarefaction.md'},
   titv: {title: 'Transition/transversion ratio by class',
@@ -487,10 +488,11 @@ const DOCS = {
     limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
-    read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
-    theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss.',
-    src: 'docs/architecture.md'},
+    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). Otherwise each window is divided by the median window (per targeted base on an exome). The title names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
+    read: 'Against gnomAD, a window near 1 has the variation gnomAD sees there, however gene-dense or diverse it is. Dropout windows (below 0.6) are regions where calling or capture failed in many samples: low mappability, a reference or liftover problem, targets this kit captures poorly. Excess windows (above 1.6) with a high share of calls at gnomAD-filtered variants are usually segmental duplications or paralogs, where mismapped reads make false variants; a high share at variants gnomAD lacks can be a reference artefact. A whole-genome offset (most windows at 1.1, say) is the cohort\'s overall level against gnomAD, as in the chromosome heatmap. Against the median window, windows also differ by gene content and diversity, so expect many more flags.',
+    theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss. gnomAD\'s per-window expectation is the summed carrier frequency of its PASS variants in the window, the expected number of non-reference genotypes one person carries there.',
+    limits: 'gnomAD exomes mix capture kits, so a target few gnomAD kits capture well looks low on both sides and may not flag. gnomAD\'s expectation counts PASS variants only, so windows full of variants gnomAD filtered read as excess even when those variants are real. Sampled runs, and window sizes that are not a multiple of 100 kb, use the median window. X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
+    src: 'docs/decisions/0023-window-expectations.md'},
   anc_pc12: {title: 'Ancestry: principal components 1 and 2',
     how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
     read: 'Clusters correspond to super-populations; samples between clusters are admixed or from populations the panel lacks, and get lower probabilities. Ancestry matters here because heterozygosity, variant density and the gnomAD expectation all differ by ancestry, so outlier flags and the spectrum expectation use these labels. Click a point to select the sample.',
@@ -506,7 +508,7 @@ const DOCS = {
     src: 'docs/decisions/0011'},
   rel_scatter: {title: 'Relatedness between pairs of samples',
     how: 'Every pair of samples is compared at the ~24,000 reference sites (genotypes with depth below 5 are not used) with the KING-robust estimator: relatedness = 2 × kinship, 1 for the same person, 0.5 for first-degree, 0.25 for second-degree relatives. The x axis is IBS0: the share of sites where the two are opposite homozygotes. Only pairs that are related, listed in the pedigree, or that contradict it are stored. Crosses mark pairs that contradict the pedigree or, without one, were not expected.',
-    read: 'Relationships are named by thresholds: above 0.85 duplicate; above 0.35 first-degree, split by IBS0 (below 0.003: parent-child, otherwise siblings); above 0.17 second-degree. Duplicates are the same person sequenced twice (or a sample swap). Without a pedigree any related pair is "unexpected", but nobody is excluded for it; relatives are pruned from the carrier spectrum and used by the sharing estimator.',
+    read: 'Relationships are named by thresholds: above 0.85 duplicate; above 0.35 first-degree, split by IBS0 (below 0.003: parent-child, otherwise siblings); above 0.17 second-degree. Duplicates are the same person sequenced twice (or a sample swap). Without a pedigree any related pair is "unexpected", but nobody is excluded for it; relatives are pruned from the frequency spectrum and used by the sharing estimator.',
     theory: 'A parent and child share one allele identical by descent at every site, so they are never opposite homozygotes: IBS0 ≈ 0 apart from genotyping error. Full siblings share no allele by descent at a quarter of sites, so their IBS0 is about a quarter of an unrelated pair\'s. KING-robust divides by heterozygosity, which keeps it unbiased under population structure.',
     limits: 'Samples with excess heterozygosity (more than 1.10 × their group\'s median) that also look related to most of their group are likely contaminated and are not judged: contamination makes a sample look related to everyone. Needs at least 5,000 sites shared by the pair.',
     src: 'docs/decisions/0014'},
@@ -518,18 +520,18 @@ const DOCS = {
     how: 'Trios from the pedigree whose genotypes contradict it (a parent who is not related to the child as a parent, or a duplicate) are removed before the transmission estimator runs. One row per excluded trio with the reason.',
     read: 'A trio listed here is usually a sample swap or a pedigree error. Fixing the pedigree recovers it for transmission.',
     src: 'docs/decisions/0014'},
-  spec_pruned: {title: 'Samples left out of the carrier spectrum',
+  spec_pruned: {title: 'Samples left out of the frequency spectrum',
     how: 'Starting from the founders, duplicates and first- and second-degree relatives are pruned greedily (the sample in the most close pairs first; ties go to the one with more missing genotypes) until no close pair remains. One row per pruned sample, with its close pairs and their relationships.',
     read: 'Relatives turn singletons into doubletons, which would read as missed calls. Pruning keeps the spectrum set as close to unrelated as relatedness can tell.',
     src: 'docs/decisions/0012'},
-  spec_ratio: {title: 'Carrier spectrum shape: observed over expected',
-    how: 'Sites in each carrier class (1, 2, 3–5, 6–10, 11–20, …) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%; the others are blue. Green diamonds: the neutral spectrum of a population of constant size (expected θ/j sites with j of 2n alleles, mapped to carriers by random pairing into people), normalised the same way, over the expectation.',
+  spec_ratio: {title: 'Frequency spectrum shape: observed over expected',
+    how: 'Sites in each class (1, 2, 3–5, 6–10, 11–20, … individuals with the variant) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%; the others are blue. Green diamonds: the neutral spectrum of a population of constant size (expected θ/j sites with j of 2n alleles, mapped to individuals by pairing chromosomes at random), normalised the same way, over the expectation.',
     read: 'The title gives the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit) and the scale (observed over expected number of variable sites). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
-    theory: 'Under population-genetic models the carrier spectrum has a predictable shape, dominated by rare variants (about 1/k under a constant size, more singletons under recent growth). Errors add singletons; independent misses move sites to fewer carriers. The neutral diamonds are a reference shape only; no estimate uses them. They take the non-reference allele as derived, which holds at most sites.',
+    theory: 'Under population-genetic models the frequency spectrum has a predictable shape, dominated by rare variants (about 1/k under a constant size, more singletons under recent growth). Errors add singletons; independent misses move sites to fewer individuals. The neutral diamonds are a reference shape only; no estimate uses them. They take the non-reference allele as derived, which holds at most sites.',
     limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate, so the spectrum is best read as a check beside the other estimators.',
     src: 'docs/estimators/spectrum.md'},
-  spec_counts: {title: 'Carrier spectrum: sites per Mb',
-    how: 'Observed sites per Mb per carrier count (points), on log axes: carrier counts are grouped into log-spaced bins (single counts first, then about eight bins per factor of ten, so larger cohorts get more bins) and each bin\'s sites are divided by its width, so bins of any width lie on one curve, as in a standard site frequency spectrum. The fit itself uses the coarser classes of the ratio plot below. Lines: the expectation (dashed), the neutral constant-size spectrum (green, dotted; Watterson\'s θ from observed sites with two or more carriers, so singleton errors do not inflate it) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
+  spec_counts: {title: 'Frequency spectrum: sites per Mb',
+    how: 'Observed sites per Mb per number of individuals (points), on log axes: the numbers of individuals are grouped into log-spaced bins (single counts first, then about eight bins per factor of ten, so larger cohorts get more bins) and each bin\'s sites are divided by its width, so bins of any width lie on one curve, as in a standard site frequency spectrum. The fit itself uses the coarser classes of the ratio plot below. Lines: the expectation (dashed), the neutral constant-size spectrum (green, dotted; Watterson\'s θ from observed sites in two or more individuals, so singleton errors do not inflate it) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
     read: 'The fitted line should pass through the points. If it cannot (a large gap in one bin), the model\'s assumptions do not hold for this callset and the spectrum estimates are unreliable. Interval: a block bootstrap over genomic windows (up to 50 blocks, 200 replicates).',
     theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
     limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow.',
@@ -724,7 +726,7 @@ function overview() {
   if (a && a.status === 'ok') v.push(`Ancestry: ${Object.entries(a.counts).map(([k, n]) => `${k} ${n}`).join(', ')}. Outlier flags compare each sample with its own group (see Sample Summary).`);
   else if (a && a.status) dim.push(`Ancestry not estimated: ${a.reason}`);
   const sp = r.spectrum;
-  if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the carrier spectrum as close relatives (see Popgen Summary).`);
+  if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the frequency spectrum as close relatives (see Popgen Summary).`);
   if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
   const nv = m.novelty;
   if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants are listed in novel_sites.tsv.`);
@@ -766,7 +768,7 @@ function select(name) { if (!name) return; selected = selected === name ? null :
 // constant-size spectrum (computed in Python; vcq.stats.neutral).
 function neutralTrace(x, y) {
   return {x, y, name: 'neutral, constant size', mode: 'lines+markers', line: {color: C.teal, dash: 'dot', width: 2},
-    marker: {size: 8, symbol: 'diamond'}, hovertemplate: 'carriers %{x}: neutral / expected %{y:.2f}<extra></extra>'};
+    marker: {size: 8, symbol: 'diamond'}, hovertemplate: 'individuals %{x}: neutral / expected %{y:.2f}<extra></extra>'};
 }
 function frequency() {
   const r = R(), rf = est(r, 'rarefaction', 'fp_per_mb');
@@ -783,10 +785,10 @@ function frequency() {
       {x: d.n, y: d.private_observed, name: 'observed', mode: 'lines+markers', line: {color: C.rust, width: 2}, marker: {size: 7, symbol: 'square'}}],
       base('Private variants per sample per Mb', {...sampleMarks(r.meta, d.people, d.n[d.n.length - 1]), xaxis: {title: axisTitle('unrelated samples subsampled (n)'), type: 'log'}, yaxis: {title: axisTitle('private sites per sample per Mb'), type: 'log'}}));
     if (d.sfs) draw('sfs', [{type: 'bar', x: d.sfs.map(b => b.bin), y: d.sfs.map(b => b.observed / b.expected), marker: {color: d.sfs.map(b => Math.abs(Math.log(b.observed / b.expected)) > 0.2 ? C.rust : C.petrol)},
-        name: 'observed', text: d.sfs.map(b => fmt(b.observed / b.expected, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'},
+        name: 'observed', text: d.sfs.map(b => fmt(b.observed / b.expected, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'individuals %{x}: observed / expected %{y:.2f}<extra></extra>'},
         ...(d.sfs[0].neutral == null ? [] : [neutralTrace(d.sfs.map(b => b.bin), d.sfs.map(b => b.neutral / b.expected))])],
       base('Site frequency spectrum: observed over expected', {showlegend: d.sfs[0].neutral != null, bargap: 0.35, shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
-        xaxis: {title: axisTitle(carriersTitle(d.people || r.meta.n_spectrum || r.meta.n_founders, null, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected')}}));
+        xaxis: {title: axisTitle(individualsTitle(d.people || r.meta.n_spectrum || r.meta.n_founders, null, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected')}}));
     else empty('sfs', 'The cohort has more unrelated samples than the reference panel, so the spectrum cannot be projected.');
   } else { ['rare_curve', 'rare_private', 'sfs'].forEach(id => empty(id, 'Needs an expectations bundle (run with --bundle).')); }
   const tv = est(r, 'titv');
@@ -828,16 +830,104 @@ function genome() {
       base('Share of calls at variants gnomAD filtered or lacks', {barmode: 'stack', bargap: 0.25,
         yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
   } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
-  const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
-  // One trace per flag so the legend names the colours; the category order keeps the genome order.
+  drawWindows(r);
+}
+
+// Chromosomes in karyotype order (1, 2, ..., 22, X, Y, M), with or without "chr".
+function chromRank(name) {
+  const core = String(name).replace(/^chr/i, '').toUpperCase();
+  if (/^\d+$/.test(core)) return [Number(core), ''];
+  return [{X: 23, Y: 24, M: 25, MT: 25}[core] || 100, core];
+}
+const byKaryotype = (a, b) => { const x = chromRank(a), y = chromRank(b); return x[0] - y[0] || x[1].localeCompare(y[1]); };
+
+// The window plot: the whole genome, or one chromosome after a click on its
+// label or on one of its windows. Remembered across re-renders.
+let winChrom = null;
+function focusWindows(chrom) { winChrom = chrom; drawWindows(R()); }
+
+function drawWindows(r) {
+  const w = r.windows || [];
+  if (!w.length) { $('win_controls').innerHTML = ''; return empty('windows', 'No windows: the scan found no sites in the territory.'); }
+  const chroms = [...new Set(w.map(x => x.chrom))].sort(byKaryotype);
+  if (winChrom && !chroms.includes(winChrom)) winChrom = null;
   const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
-  draw('windows', kinds.map(([name, color, keep]) => ({type: 'bar', name, x: lab.filter((_, i) => keep(w[i])), y: w.filter(keep).map(x => x.ratio), marker: {color},
-    hovertemplate: '%{x} Mb: %{y:.2f} of the median window<extra></extra>'})),
-    base('Genotype density per window, relative to the median window', {barmode: 'overlay', bargap: 0.1,
-      legend: {orientation: 'h', x: 1, xanchor: 'right', y: 1.02, yanchor: 'bottom', font: {size: 12}},
-      xaxis: {title: axisTitle('window (chromosome:start in Mb)'), type: 'category', categoryorder: 'array', categoryarray: lab, tickangle: -45, nticks: 40},
-      yaxis: {title: axisTitle('window / median window')}, margin: {l: 62, r: 18, t: 44, b: 90},
-      shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
+  const span = x => `${x.chrom}:${fmt(x.start / 1e6, 2)}–${fmt(x.end / 1e6, 2)} Mb`;
+  // gnomAD's expectation per window (decision 0023), or the median window.
+  const gnomad = (r.meta.window_reference || 'median window') !== 'median window';
+  const ofWhat = gnomad ? 'of gnomAD\'s expectation' : 'of the median window';
+  const yTitle = gnomad ? 'observed / gnomAD expected' : 'window / median window';
+  const titleOf = where => `${where}genotype density per window, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
+  const detail = x => [`<b>${span(x)}</b>`, `${fmt(x.ratio, 2)} ${ofWhat}`,
+    x.target_bp != null ? `${count(x.target_bp)} targeted bases` : '',
+    x.expected_per_person != null ? `${fmt(x.observed_per_person, 2)} calls per person; gnomAD expects ${fmt(x.expected_per_person, 2)}` : '',
+    x.filtered != null ? `${fmt(100 * x.filtered, 1)}% of calls at gnomAD-filtered variants, ${fmt(100 * x.absent, 1)}% at variants not in gnomAD` : '',
+  ].filter(Boolean).join('<br>');
+  const shareOf = x => x.filtered != null ? 100 * (x.filtered + x.absent) : null;
+  const guides = [1, 0.6, 1.6].map(y => ({type: 'line', xref: 'paper', x0: 0, x1: 1, y0: y, y1: y,
+    line: {color: y === 1 ? INK : GREY, width: 1, dash: 'dot'}}));
+  // A few extreme windows (segmental duplications) would flatten the rest: the
+  // y axis stops at YMAX and taller windows are clipped (hover gives the value).
+  const YMAX = 3.5;
+  const layoutFor = v => { const top = Math.max(0, ...v.filter(x => x.ratio != null).map(x => x.ratio)), over = v.filter(x => x.ratio > YMAX).length;
+    return {barmode: 'overlay', bargap: 0, legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
+      yaxis: {title: axisTitle(yTitle), range: [0, Math.min(YMAX, Math.max(1.8, top * 1.05))]},
+      clipNote: over ? [{xref: 'paper', yref: 'paper', x: 1, y: 1, xanchor: 'right', yanchor: 'bottom', showarrow: false,
+        text: `${over} window${over > 1 ? 's' : ''} above ${YMAX} clipped; hover for values`, font: {size: 11.5, color: C.muted}}] : []}; };
+  const esc = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  const el = $('windows');
+  el.removeAllListeners && el.removeAllListeners('plotly_click');
+  el.removeAllListeners && el.removeAllListeners('plotly_clickannotation');
+
+  if (!winChrom) {
+    // Whole genome: chromosomes laid end to end in karyotype order, each as long as its last window.
+    const offset = {}; let total = 0;
+    for (const c of chroms) { offset[c] = total; total += Math.max(...w.filter(x => x.chrom === c).map(x => x.end)); }
+    const centre = c => offset[c] + Math.max(...w.filter(x => x.chrom === c).map(x => x.end)) / 2;
+    const bands = chroms.map((c, i) => i % 2 ? null : {type: 'rect', xref: 'x', yref: 'paper', x0: offset[c], x1: offset[c] + 2 * (centre(c) - offset[c]), y0: 0, y1: 1,
+      fillcolor: C.neutral, line: {width: 0}, layer: 'below'}).filter(Boolean);
+    // Labels are the short names (1..22, X) so the small chromosomes do not
+    // collide; vertical on a narrow screen.
+    const narrow = (el.clientWidth || 1200) < 900;
+    const {clipNote, ...lay} = layoutFor(w);
+    draw('windows', kinds.map(([name, color, keep]) => { const v = w.filter(keep);
+      return {type: 'bar', name, x: v.map(x => offset[x.chrom] + (x.start + x.end) / 2), y: v.map(x => x.ratio), width: v.map(x => x.end - x.start),
+        marker: {color}, customdata: v.map(x => [x.chrom, detail(x)]), hovertemplate: '%{customdata[1]}<extra></extra>'}; }),
+      base(titleOf('Whole genome: '), {...lay,
+        xaxis: {range: [0, total], showticklabels: false, ticks: '', showgrid: false, zeroline: false,
+          title: {...axisTitle('chromosome (click a label or a window to zoom in)'), standoff: narrow ? 30 : 22}},
+        margin: {l: 62, r: 18, t: 72, b: narrow ? 84 : 64}, shapes: [...bands, ...guides],
+        annotations: [...clipNote, ...chroms.map(c => ({x: centre(c), y: 0, xref: 'x', yref: 'paper', yanchor: 'top', yshift: -4,
+          text: esc(String(c).replace(/^chr/i, '')), showarrow: false, textangle: narrow ? -90 : 0,
+          font: {size: 12, color: C.petrol}, captureevents: true, hovertext: `Zoom in on ${esc(c)}`}))]}));
+    el.on('plotly_clickannotation', ev => focusWindows(chroms[ev.index]));
+    el.on('plotly_click', ev => ev.points && ev.points[0] && focusWindows(ev.points[0].customdata[0]));
+    $('win_controls').innerHTML = `<span>Whole genome, ${chroms.length} chromosomes in order. Click a chromosome label or window to see its windows from the p arm to the q arm.</span>`;
+    return;
+  }
+
+  // One chromosome: its windows by position, p arm (start) to q arm (end).
+  const v = w.filter(x => x.chrom === winChrom), k = chroms.indexOf(winChrom);
+  // With a version 6+ bundle, a line on the right axis: the share of each
+  // window's calls at variants gnomAD filtered or lacks (segmental duplications).
+  const withShare = v.some(x => x.filtered != null);
+  draw('windows', [...kinds.map(([name, color, keep]) => { const u = v.filter(keep);
+    return {type: 'bar', name, x: u.map(x => (x.start + x.end) / 2e6), y: u.map(x => x.ratio), width: u.map(x => (x.end - x.start) / 1e6),
+      marker: {color}, customdata: u.map(detail), hovertemplate: '%{customdata}<extra></extra>'}; }),
+    // A gap (no windows, e.g. a centromere) breaks the line rather than bridging it.
+    ...(withShare ? [{x: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, (x.start + x.end) / 2e6] : [(x.start + x.end) / 2e6]),
+      y: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, shareOf(x)] : [shareOf(x)]), yaxis: 'y2', name: '% of calls gnomAD filtered or lacks',
+      mode: 'lines+markers', line: {color: INK, width: 1.2}, marker: {size: 4, color: INK}, hoverinfo: 'skip'}] : [])],
+    (({clipNote, ...lay}) => base(titleOf(`${winChrom}: `), {...lay, annotations: clipNote,
+      xaxis: {title: axisTitle(`${winChrom} position (Mb), p arm to q arm`), range: [0, Math.max(...v.map(x => x.end)) / 1e6], zeroline: false},
+      ...(withShare ? {yaxis2: {overlaying: 'y', side: 'right', range: [0, 100], tickmode: 'linear', dtick: 25, showgrid: false, zeroline: false, ticksuffix: '%',
+        title: axisTitle('calls at variants gnomAD filtered or lacks'), tickfont: {size: 11, color: C.muted}}} : {}),
+      margin: {l: 62, r: withShare ? 62 : 18, t: 72, b: 56}, shapes: guides}))(layoutFor(v)));
+  const nav = (c, label) => c ? `<button class="btn" onclick="focusWindows('${esc(c)}')">${label}</button>` : '';
+  const flagged = v.filter(x => x.flag).length;
+  $('win_controls').innerHTML = `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`
+    + nav(chroms[k - 1], `‹ ${esc(chroms[k - 1] || '')}`) + nav(chroms[k + 1], `${esc(chroms[k + 1] || '')} ›`)
+    + `<span>${esc(winChrom)}: ${v.length} windows, ${flagged} flagged.</span>`;
 }
 
 // A check that did not run says why, instead of leaving an empty panel.
@@ -932,28 +1022,28 @@ function spectrum() {
   table('spec_pruned', (sp.pruned || []).map(p => ({sample: p.sample, close_pairs: p.pairs, relationships: p.relationships.join('; '), missing_genotypes: p.missing})), null, select);
   if (f) { const d = f.details;
     draw('spec_ratio', [{type: 'bar', x: d.bins, y: d.ratio, marker: {color: d.ratio.map(x => Math.abs(Math.log(x)) > 0.2 ? C.rust : C.petrol)},
-        name: 'observed', text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'carriers %{x}: observed / expected %{y:.2f}<extra></extra>'},
+        name: 'observed', text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'individuals %{x}: observed / expected %{y:.2f}<extra></extra>'},
         ...(d.neutral_ratio ? [neutralTrace(d.bins, d.neutral_ratio)] : [])],
       base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: !!d.neutral_ratio, bargap: 0.35,
         shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
-        xaxis: {title: axisTitle(carriersTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected (same total)')}}));
+        xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected (same total)')}}));
     if (d.curve) { const v = d.curve, span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
       const line = (y, name, style) => ({x: v.carriers, y, name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
-        hovertemplate: `${name}, carriers %{customdata}: %{y:.3g} sites per Mb per carrier count<extra></extra>`});
+        hovertemplate: `${name}, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>`});
       draw('spec_counts', [
         line(v.expected, 'expected', {color: C.petrol, dash: 'dash'}),
         line(v.fitted, 'fitted (errors and misses)', {color: GREY}),
         line(v.neutral, 'neutral, constant size', {color: C.teal, dash: 'dot'}),
         {x: v.carriers, y: v.observed, name: 'observed', mode: 'markers', customdata: span, marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}},
-          hovertemplate: 'observed, carriers %{customdata}: %{y:.3g} sites per Mb per carrier count<extra></extra>'}],
-        base('Sites per Mb by number of carriers', {xaxis: {title: axisTitle(carriersTitle(d.n, d.people, r.meta)), type: 'log'},
-          yaxis: {title: axisTitle('sites per Mb per carrier count'), type: 'log', exponentformat: 'power'}}));
+          hovertemplate: 'observed, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>'}],
+        base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'log'},
+          yaxis: {title: axisTitle('sites per Mb per number of individuals'), type: 'log', exponentformat: 'power'}}));
     } else draw('spec_counts', [
       {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
       {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
       ...(d.neutral_per_mb ? [{x: d.bins, y: d.neutral_per_mb, name: 'neutral, constant size', mode: 'lines', line: {color: C.teal, dash: 'dot', width: 2}}] : []),
       {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 9, line: {width: 1, color: '#FFFFFF'}}}],
-      base('Sites per Mb by number of carriers', {xaxis: {title: axisTitle(carriersTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}}));
+      base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}}));
     table('spec_labels', (d.by_label || []).map(x => ({label: x.label, gnomad_group: x.group || '', people: x.people, status: x.status,
       fp_per_mb: x.fp_per_mb, sensitivity: x.sensitivity, shape_kl_bits: x.shape_kl_bits, scale_ratio: x.scale_ratio})));
     $('spec_labels_note').innerHTML = (d.by_label || []).length ? '' : '<p class="notice">Fits by ancestry label need a gnomAD bundle and inferred ancestry.</p>';

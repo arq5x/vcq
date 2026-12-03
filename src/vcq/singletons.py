@@ -102,7 +102,7 @@ def check_singletons(hist: np.ndarray, autosome_mb: float, expected_s1_per_mb: f
     reasons = []
     if people >= MIN_PEOPLE and ratio is not None and ratio < MIN_RATIO:
         reasons.append(
-            f"{s1:,} sites with one carrier against {s2:,} with two (ratio {ratio:.2f}; "
+            f"{s1:,} sites in one individual against {s2:,} in two (ratio {ratio:.2f}; "
             "an unfiltered cohort has about 2 or more)"
         )
     if people >= MIN_PEOPLE_EXPECTED and ooe is not None and ooe < MIN_OBSERVED_OVER_EXPECTED:
