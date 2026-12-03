@@ -1,39 +1,97 @@
-"""The per-window table divides exome windows by their target bases."""
+"""The per-window table: gnomAD's per-window expectation, else the median window (decision 0023)."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from vcq.api import _window_table
 from vcq.config import BUILDS, RunConfig
+from vcq.expectations.known import KnownVariants
 from vcq.scan.territory import Territory
 
 W = 100_000
+GENOME = BUILDS["sim"]
 
 
-def _counters(counts):
-    return SimpleNamespace(window_counts={k: np.array([5, v]) for k, v in counts.items()})
+def _counters(counts, filtered=None, absent=None):
+    """``counts``: window key to non-reference genotypes; optional calls at filtered and absent variants."""
+    filtered, absent = filtered or {}, absent or {}
+    return SimpleNamespace(window_counts={k: np.array([5, v, filtered.get(k, 0), absent.get(k, 0)])
+                                          for k, v in counts.items()})
 
 
-def test_exome_windows_divide_by_target_bases():
-    # Window 0 has 10,000 target bp, window 1 has 1,000, window 2 only 500.
+class _Bundle:
+    """A provider whose gnomAD expectation is ``per_window`` non-reference genotypes per person."""
+
+    def __init__(self, per_window):
+        self.per_window = per_window
+
+    def nonref_by_window(self, window):
+        return self.per_window if window == W else None
+
+
+def test_exome_windows_divide_by_target_bases_and_need_5000_of_them():
+    # Window 0 has 10,000 target bp, window 1 has 5,000, window 2 only 1,000.
     territory = Territory.from_regions(
-        [("chr1", 1, 10_000), ("chr1", W + 1, W + 1_000), ("chr1", 2 * W + 1, 2 * W + 500)],
-        BUILDS["sim"], assay="exome",
+        [("chr1", 1, 10_000), ("chr1", W + 1, W + 5_000), ("chr1", 2 * W + 1, 2 * W + 1_000)],
+        GENOME, assay="exome",
     )
-    c = _counters({("chr1", 0): 100, ("chr1", 1): 10, ("chr1", 2): 5})
-    rows = _window_table(c, RunConfig(genome=BUILDS["sim"], window=W), None, territory)
-    assert [r["start"] for r in rows] == [0, W]  # the 500-bp window is left out
-    assert [r["target_bp"] for r in rows] == [10_000, 1_000]
+    c = _counters({("chr1", 0): 100, ("chr1", 1): 50, ("chr1", 2): 10})
+    rows, reference = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory)
+    assert reference == "median window"
+    assert [r["start"] for r in rows] == [0, W]  # the 1,000-bp window is left out
+    assert [r["target_bp"] for r in rows] == [10_000, 5_000]
     assert [r["ratio"] for r in rows] == [1.0, 1.0]
     assert [r["flag"] for r in rows] == ["", ""]
 
 
-def test_genome_windows_unchanged():
-    territory = Territory.from_regions([("chr1", 1, 3 * W)], BUILDS["sim"])
+def test_genome_windows_against_the_median():
+    territory = Territory.from_regions([("chr1", 1, 3 * W)], GENOME)
     c = _counters({("chr1", 0): 100, ("chr1", 1): 10})
-    rows = _window_table(c, RunConfig(genome=BUILDS["sim"], window=W), None, territory)
-    assert "target_bp" not in rows[0]
+    rows, reference = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory)
+    assert reference == "median window"
+    assert "target_bp" not in rows[0] and "expected_per_person" not in rows[0]
     assert [r["nonref_genotypes"] for r in rows] == [100, 10]
+
+
+def test_windows_against_gnomad_use_calls_per_person():
+    """A gene-dense window gnomAD also expects to be dense is not excess; a thinned one is dropout."""
+    territory = Territory.from_regions([("chr1", 1, 3 * W)], GENOME)
+    c = _counters({("chr1", 0): 400, ("chr1", 1): 40, ("chr1", 2): 10})  # 4 people
+    bundle = _Bundle({("1", 0): 100.0, ("1", 1): 10.0, ("1", 2): 10.0})
+    rows, reference = _window_table(c, RunConfig(genome=GENOME, window=W), bundle, territory, n_samples=4)
+    assert reference == "gnomAD per window"
+    assert [r["ratio"] for r in rows] == [1.0, 1.0, 0.25]
+    assert [r["flag"] for r in rows] == ["", "", "dropout"]
+    assert rows[0]["expected_per_person"] == 100.0 and rows[0]["observed_per_person"] == 100.0
+
+
+def test_a_window_gnomad_expects_nothing_in_has_no_ratio():
+    territory = Territory.from_regions([("chr1", 1, 2 * W)], GENOME)
+    c = _counters({("chr1", 0): 40, ("chr1", 1): 40})
+    rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), _Bundle({("1", 0): 10.0}), territory, n_samples=4)
+    assert [r["ratio"] for r in rows] == [1.0, None]
+    assert rows[1]["flag"] == ""
+
+
+@pytest.mark.parametrize("why", ["sampled", "window", "old bundle"])
+def test_falls_back_to_the_median(why):
+    territory = Territory.from_regions([("chr1", 1, 2 * W)], GENOME)
+    c = _counters({("chr1", 0): 40, ("chr1", 1): 20})
+    bundle = _Bundle({("1", 0): 10.0, ("1", 1): 10.0}) if why != "old bundle" else SimpleNamespace()
+    config = RunConfig(genome=GENOME, window=2 * W if why == "window" else W)
+    rows, reference = _window_table(c, config, bundle, territory, n_samples=4, sampled=why == "sampled")
+    assert reference == "median window"
+
+
+def test_rows_give_shares_at_filtered_and_absent_variants():
+    territory = Territory.from_regions([("chr1", 1, W)], GENOME)
+    c = _counters({("chr1", 0): 40}, filtered={("chr1", 0): 10}, absent={("chr1", 0): 2})
+    config = RunConfig(genome=GENOME, window=W, known_filtered=KnownVariants.from_keys([]))
+    rows, _ = _window_table(c, config, None, territory)
+    assert rows[0]["filtered"] == 0.25 and rows[0]["absent"] == 0.05
+    rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory)
+    assert "filtered" not in rows[0]

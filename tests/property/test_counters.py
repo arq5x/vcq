@@ -289,3 +289,18 @@ def test_novel_counts_are_consistent(stream):
     carried = [s for s in novel if ((s.gt == 1) | (s.gt == 2)).any()]
     assert c.novel_sites == [(s.chrom, s.pos, s.ref, s.alt, int(((s.gt == 1) | (s.gt == 2)).sum())) for s in carried]
     assert counters_of(stream).novel.sum() == 0 and counters_of(stream).novel_sites == []
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_windows_split_calls_by_gnomad_status_like_the_contigs(stream):
+    """On autosomes, each contig's windows add up to its calls at filtered and absent variants."""
+    c = counters_of(stream, KNOWN_FILTERED)
+    for chrom in ("chr1", "chr2"):
+        windows = [v for (name, _), v in c.window_counts.items() if name == chrom]
+        filtered = sum(int(v[2]) for v in windows)
+        absent = sum(int(v[3]) for v in windows)
+        assert filtered == int(c.chrom_gnomad_filtered.get(chrom, np.zeros(N)).sum())
+        assert absent == int(c.chrom_novel.get(chrom, np.zeros(N)).sum())
+        assert all(v[2] + v[3] <= v[1] for v in windows)
+    assert all(v[2] == v[3] == 0 for v in counters_of(stream).window_counts.values())

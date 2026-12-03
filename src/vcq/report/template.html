@@ -189,7 +189,7 @@
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
     <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
-    <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
+    <p class="lead">Each window's non-reference genotype calls against gnomAD's expectation for the same targeted bases (with a version 7 gnomAD bundle; otherwise against the median window). Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
     <div class="controls" id="win_controls"></div>
     <div class="plot" id="windows" style="min-height:420px"></div>
   </section>
@@ -488,11 +488,11 @@ const DOCS = {
     limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. The y axis stops at 3.5 times the median so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Each bar is a window\'s non-reference genotype calls (default 1 Mb windows), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
-    read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
-    theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss.',
-    limits: 'X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
-    src: 'docs/architecture.md'},
+    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). Otherwise each window is divided by the median window (per targeted base on an exome). The title names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
+    read: 'Against gnomAD, a window near 1 has the variation gnomAD sees there, however gene-dense or diverse it is. Dropout windows (below 0.6) are regions where calling or capture failed in many samples: low mappability, a reference or liftover problem, targets this kit captures poorly. Excess windows (above 1.6) with a high share of calls at gnomAD-filtered variants are usually segmental duplications or paralogs, where mismapped reads make false variants; a high share at variants gnomAD lacks can be a reference artefact. A whole-genome offset (most windows at 1.1, say) is the cohort\'s overall level against gnomAD, as in the chromosome heatmap. Against the median window, windows also differ by gene content and diversity, so expect many more flags.',
+    theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss. gnomAD\'s per-window expectation is the summed carrier frequency of its PASS variants in the window, the expected number of non-reference genotypes one person carries there.',
+    limits: 'gnomAD exomes mix capture kits, so a target few gnomAD kits capture well looks low on both sides and may not flag. gnomAD\'s expectation counts PASS variants only, so windows full of variants gnomAD filtered read as excess even when those variants are real. Sampled runs, and window sizes that are not a multiple of 100 kb, use the median window. X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
+    src: 'docs/decisions/0023-window-expectations.md'},
   anc_pc12: {title: 'Ancestry: principal components 1 and 2',
     how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
     read: 'Clusters correspond to super-populations; samples between clusters are admixed or from populations the panel lacks, and get lower probabilities. Ancestry matters here because heterozygosity, variant density and the gnomAD expectation all differ by ancestry, so outlier flags and the spectrum expectation use these labels. Click a point to select the sample.',
@@ -853,14 +853,25 @@ function drawWindows(r) {
   if (winChrom && !chroms.includes(winChrom)) winChrom = null;
   const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
   const span = x => `${x.chrom}:${fmt(x.start / 1e6, 2)}–${fmt(x.end / 1e6, 2)} Mb`;
+  // gnomAD's expectation per window (decision 0023), or the median window.
+  const gnomad = (r.meta.window_reference || 'median window') !== 'median window';
+  const ofWhat = gnomad ? 'of gnomAD\'s expectation' : 'of the median window';
+  const yTitle = gnomad ? 'observed / gnomAD expected' : 'window / median window';
+  const titleOf = where => `${where}genotype density per window, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
+  const detail = x => [`<b>${span(x)}</b>`, `${fmt(x.ratio, 2)} ${ofWhat}`,
+    x.target_bp != null ? `${count(x.target_bp)} targeted bases` : '',
+    x.expected_per_person != null ? `${fmt(x.observed_per_person, 2)} calls per person; gnomAD expects ${fmt(x.expected_per_person, 2)}` : '',
+    x.filtered != null ? `${fmt(100 * x.filtered, 1)}% of calls at gnomAD-filtered variants, ${fmt(100 * x.absent, 1)}% at variants not in gnomAD` : '',
+  ].filter(Boolean).join('<br>');
+  const shareOf = x => x.filtered != null ? 100 * (x.filtered + x.absent) : null;
   const guides = [1, 0.6, 1.6].map(y => ({type: 'line', xref: 'paper', x0: 0, x1: 1, y0: y, y1: y,
     line: {color: y === 1 ? INK : GREY, width: 1, dash: 'dot'}}));
   // A few extreme windows (segmental duplications) would flatten the rest: the
   // y axis stops at YMAX and taller windows are clipped (hover gives the value).
   const YMAX = 3.5;
-  const layoutFor = v => { const top = Math.max(...v.map(x => x.ratio)), over = v.filter(x => x.ratio > YMAX).length;
+  const layoutFor = v => { const top = Math.max(0, ...v.filter(x => x.ratio != null).map(x => x.ratio)), over = v.filter(x => x.ratio > YMAX).length;
     return {barmode: 'overlay', bargap: 0, legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
-      yaxis: {title: axisTitle('window / median window'), range: [0, Math.min(YMAX, Math.max(1.8, top * 1.05))]},
+      yaxis: {title: axisTitle(yTitle), range: [0, Math.min(YMAX, Math.max(1.8, top * 1.05))]},
       clipNote: over ? [{xref: 'paper', yref: 'paper', x: 1, y: 1, xanchor: 'right', yanchor: 'bottom', showarrow: false,
         text: `${over} window${over > 1 ? 's' : ''} above ${YMAX} clipped; hover for values`, font: {size: 11.5, color: C.muted}}] : []}; };
   const esc = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
@@ -881,8 +892,8 @@ function drawWindows(r) {
     const {clipNote, ...lay} = layoutFor(w);
     draw('windows', kinds.map(([name, color, keep]) => { const v = w.filter(keep);
       return {type: 'bar', name, x: v.map(x => offset[x.chrom] + (x.start + x.end) / 2), y: v.map(x => x.ratio), width: v.map(x => x.end - x.start),
-        marker: {color}, customdata: v.map(x => [x.chrom, span(x)]), hovertemplate: '%{customdata[1]}: %{y:.2f} of the median window<extra></extra>'}; }),
-      base('Genotype density per window, relative to the median window', {...lay,
+        marker: {color}, customdata: v.map(x => [x.chrom, detail(x)]), hovertemplate: '%{customdata[1]}<extra></extra>'}; }),
+      base(titleOf('Whole genome: '), {...lay,
         xaxis: {range: [0, total], showticklabels: false, ticks: '', showgrid: false, zeroline: false,
           title: {...axisTitle('chromosome (click a label or a window to zoom in)'), standoff: narrow ? 30 : 22}},
         margin: {l: 62, r: 18, t: 72, b: narrow ? 84 : 64}, shapes: [...bands, ...guides],
@@ -897,12 +908,21 @@ function drawWindows(r) {
 
   // One chromosome: its windows by position, p arm (start) to q arm (end).
   const v = w.filter(x => x.chrom === winChrom), k = chroms.indexOf(winChrom);
-  draw('windows', kinds.map(([name, color, keep]) => { const u = v.filter(keep);
+  // With a version 6+ bundle, a line on the right axis: the share of each
+  // window's calls at variants gnomAD filtered or lacks (segmental duplications).
+  const withShare = v.some(x => x.filtered != null);
+  draw('windows', [...kinds.map(([name, color, keep]) => { const u = v.filter(keep);
     return {type: 'bar', name, x: u.map(x => (x.start + x.end) / 2e6), y: u.map(x => x.ratio), width: u.map(x => (x.end - x.start) / 1e6),
-      marker: {color}, customdata: u.map(span), hovertemplate: '%{customdata}: %{y:.2f} of the median window<extra></extra>'}; }),
-    (({clipNote, ...lay}) => base(`${winChrom}: genotype density per window, relative to the median window`, {...lay, annotations: clipNote,
+      marker: {color}, customdata: u.map(detail), hovertemplate: '%{customdata}<extra></extra>'}; }),
+    // A gap (no windows, e.g. a centromere) breaks the line rather than bridging it.
+    ...(withShare ? [{x: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, (x.start + x.end) / 2e6] : [(x.start + x.end) / 2e6]),
+      y: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, shareOf(x)] : [shareOf(x)]), yaxis: 'y2', name: '% of calls gnomAD filtered or lacks',
+      mode: 'lines+markers', line: {color: INK, width: 1.2}, marker: {size: 4, color: INK}, hoverinfo: 'skip'}] : [])],
+    (({clipNote, ...lay}) => base(titleOf(`${winChrom}: `), {...lay, annotations: clipNote,
       xaxis: {title: axisTitle(`${winChrom} position (Mb), p arm to q arm`), range: [0, Math.max(...v.map(x => x.end)) / 1e6], zeroline: false},
-      margin: {l: 62, r: 18, t: 72, b: 56}, shapes: guides}))(layoutFor(v)));
+      ...(withShare ? {yaxis2: {overlaying: 'y', side: 'right', range: [0, 100], tickmode: 'linear', dtick: 25, showgrid: false, zeroline: false, ticksuffix: '%',
+        title: axisTitle('calls at variants gnomAD filtered or lacks'), tickfont: {size: 11, color: C.muted}}} : {}),
+      margin: {l: 62, r: withShare ? 62 : 18, t: 72, b: 56}, shapes: guides}))(layoutFor(v)));
   const nav = (c, label) => c ? `<button class="btn" onclick="focusWindows('${esc(c)}')">${label}</button>` : '';
   const flagged = v.filter(x => x.flag).length;
   $('win_controls').innerHTML = `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`

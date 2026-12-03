@@ -46,8 +46,8 @@ from vcq.expectations.known import KeyCollector, KnownVariants
 from vcq.scan.territory import Territory
 from vcq.stats.binomial import binom_pmf
 
-BUNDLE_VERSION = 6
-LOADABLE_VERSIONS = (2, 3, 4, 5, 6)
+BUNDLE_VERSION = 7
+LOADABLE_VERSIONS = (2, 3, 4, 5, 6, 7)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -82,6 +82,10 @@ VARIANTS_SUFFIX = ".variants.npy"
 
 #: Suffix of the file that holds the keys of variants that failed gnomAD's filters.
 FILTERED_SUFFIX = ".filtered.npy"
+
+#: Width of the bins in which a bundle keeps expected genotypes per position
+#: (``sums["by_window"]``); a run's window must be a multiple of it.
+WINDOW_BIN = 100_000
 
 #: One site: group name to ``(AC, AN, nhomalt)``.
 SiteCounts = Mapping[str, tuple[int, int, int]]
@@ -245,6 +249,34 @@ class GnomadProvider:
                 raise ValueError(f"the bundle has no group {group!r}; it has {list(self.groups)}")
         by_contig = self.sums["by_contig"].reshape(-1, len(self.groups)) @ w
         return dict(zip(self.meta["by_contig_names"], by_contig.tolist()))
+
+    def nonref_by_window(self, window: int) -> dict[tuple[str, int], float] | None:
+        """Expected non-reference genotypes per person in each window, for the bundle's weights.
+
+        Parameters
+        ----------
+        window
+            The run's window size in bp; a multiple of :data:`WINDOW_BIN`.
+
+        Returns
+        -------
+        dict or None
+            ``(core contig name, window index)`` to the expected number of
+            non-reference genotypes one person carries at the bundle's PASS
+            sites in that window (over the bundle's territory, so an exome
+            window counts its targets only). ``None`` for bundles built
+            before version 7, or when ``window`` is not a multiple of the
+            bundle's bin (docs/decisions/0023).
+        """
+        if "by_window" not in self.sums or window % self.meta["window_bin"]:
+            return None
+        per_bin = self.sums["by_window"].reshape(-1, len(self.groups)) @ self.weights
+        step = window // self.meta["window_bin"]
+        out: dict[tuple[str, int], float] = {}
+        for (core, b), value in zip(self.meta["by_window_keys"], per_bin.tolist()):
+            key = (core, int(b) // step)
+            out[key] = out.get(key, 0.0) + value
+        return out
 
     # ------------------------------------------------------------- genotypes
     @property
@@ -473,6 +505,9 @@ def build_provider(
     # Summed carrier frequency per contig and group: expected non-reference
     # genotypes per person on that contig (docs/decisions/0022).
     by_contig: dict[str, np.ndarray] = {}
+    # The same per 100-kb bin, so a run can compare each window with gnomAD
+    # (docs/decisions/0023).
+    by_window: dict[tuple[str, int], np.ndarray] = {}
     collector = KeyCollector()
     filtered_collector = KeyCollector()
 
@@ -507,6 +542,8 @@ def build_provider(
         if VARIANT in site:
             core = core_name(site[VARIANT][0])
             by_contig[core] = by_contig.get(core, np.zeros(k)) + q
+            bin_key = (core, (int(site[VARIANT][1]) - 1) // WINDOW_BIN)
+            by_window[bin_key] = by_window.get(bin_key, np.zeros(k)) + q
         p = ac / (2.0 * people)
         cell = cells.setdefault(frequency_bins(q), [0, np.zeros(k)])
         cell[0] += 1
@@ -533,6 +570,9 @@ def build_provider(
     contig_names = [c for c in by_contig if contig_mb.get(c, 0.0) > 0]
     if contig_names:
         sums["by_contig"] = np.array([by_contig[c] / contig_mb[c] for c in contig_names])
+    window_keys = sorted(by_window, key=lambda kb: (kb[0], kb[1]))
+    if window_keys:
+        sums["by_window"] = np.array([by_window[kb] for kb in window_keys])
     meta = {
         "bundle_kind": BUNDLE_KIND,
         "bundle_version": BUNDLE_VERSION,
@@ -549,6 +589,8 @@ def build_provider(
         "n_hemizygous_x": n_hemizygous_x,
         "n_cells": len(cells),
         "by_contig_names": contig_names,
+        "window_bin": WINDOW_BIN,
+        "by_window_keys": [[c, b] for c, b in window_keys],
     }
     known = collector.finish() if len(collector) else None
     filtered = None

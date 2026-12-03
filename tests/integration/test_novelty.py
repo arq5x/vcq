@@ -96,10 +96,33 @@ def test_chromosome_table_splits_calls_by_gnomad_status(novelty):
             assert row[kind] == pytest.approx(n / total, abs=1e-4), (chrom, kind)
 
 
+def test_windows_are_compared_with_gnomad_and_split_by_status(novelty, tiny):
+    from vcq.expectations.base import load_provider
+
+    vcf, sites, bundle, _ = novelty
+    result = vcq.run(vcf, build="sim", bundle=bundle, threads=2, window=200_000)
+    assert result.meta["window_reference"] == "gnomAD per window"
+    expected = load_provider(bundle).nonref_by_window(200_000)
+    n = len(tiny["samples"])
+    for row in result.windows:
+        here = [s for s in sites if s.chrom == row["chrom"] and row["start"] < s.pos <= row["end"]]
+        calls = {"pass": 0, "filtered": 0, "absent": 0}
+        for s in here:
+            kind = "absent" if s.pos % 2 else ("filtered" if s.pos % 4 == 0 else "pass")
+            calls[kind] += int(((s.gt == 1) | (s.gt == 2)).sum())
+        calls["all"] = sum(calls.values())
+        assert row["nonref_genotypes"] == calls["all"]
+        assert row["filtered"] == pytest.approx(calls["filtered"] / calls["all"], abs=1e-4)
+        assert row["absent"] == pytest.approx(calls["absent"] / calls["all"], abs=1e-4)
+        exp = expected[(row["chrom"].removeprefix("chr"), row["start"] // 200_000)]
+        assert row["ratio"] == pytest.approx(calls["all"] / n / exp, abs=1e-3)
+
+
 def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):
     result = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", bundle=tiny["bundle"], window=200_000)
     assert result.meta["novelty"] is None
     assert result.chromosomes["gnomad_status"] is None
+    assert result.meta["window_reference"] == "median window"  # tiny's bundle keeps no per-window sums
     assert "novel_per_mb" not in result.samples[0]
     result.write(str(tmp_path / "run"))
     assert not (tmp_path / "run" / "novel_sites.tsv").exists()
