@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Interactive genome windows.** "Where is the genome incomplete?" shows
+  the whole genome with chromosomes in karyotype order (1 to 22, X),
+  labelled once each; clicking a label or a window shows that chromosome's
+  windows by position, p arm to q arm, with buttons to step between
+  chromosomes. The y axis stops at 3.5 times the median window (clipped
+  windows are counted; hover gives values).
 - **"Individuals", not "carriers".** The report and the missing-singletons
   red flag say "individuals" (sites in one individual, the number of
   individuals with the variant) and "frequency spectrum". Code names, JSON

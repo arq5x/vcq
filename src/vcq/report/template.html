@@ -190,7 +190,8 @@
     <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
     <p class="lead">Non-reference genotype density per window, relative to the median window. Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
-    <div class="plot" id="windows"></div>
+    <div class="controls" id="win_controls"></div>
+    <div class="plot" id="windows" style="min-height:420px"></div>
   </section>
 
   <section id="tab-sample-summary">
@@ -487,9 +488,10 @@ const DOCS = {
     limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'Non-reference genotype calls in each window (default 1 Mb), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
+    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. The y axis stops at 3.5 times the median so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Each bar is a window\'s non-reference genotype calls (default 1 Mb windows), divided by the median window. On an exome each window is first divided by its targeted bases, and windows with too little target are left out. Windows below 0.6 of the median are flagged as dropout (orange) and written to regions.bed; above 1.6 as excess (red); the rest are blue.',
     read: 'Dropout windows are regions where calling failed in many samples (low mappability, a reference or liftover problem, a region the capture missed). Excess windows can be segmental duplications or paralogous regions where mismapped reads make false variants. A few flagged windows at centromeres and telomeres are normal.',
     theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss.',
+    limits: 'X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
     src: 'docs/architecture.md'},
   anc_pc12: {title: 'Ancestry: principal components 1 and 2',
     how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
@@ -828,16 +830,84 @@ function genome() {
       base('Share of calls at variants gnomAD filtered or lacks', {barmode: 'stack', bargap: 0.25,
         yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
   } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
-  const w = r.windows, lab = w.map(x => `${x.chrom}:${(x.start / 1e6).toFixed(2)}`);
-  // One trace per flag so the legend names the colours; the category order keeps the genome order.
+  drawWindows(r);
+}
+
+// Chromosomes in karyotype order (1, 2, ..., 22, X, Y, M), with or without "chr".
+function chromRank(name) {
+  const core = String(name).replace(/^chr/i, '').toUpperCase();
+  if (/^\d+$/.test(core)) return [Number(core), ''];
+  return [{X: 23, Y: 24, M: 25, MT: 25}[core] || 100, core];
+}
+const byKaryotype = (a, b) => { const x = chromRank(a), y = chromRank(b); return x[0] - y[0] || x[1].localeCompare(y[1]); };
+
+// The window plot: the whole genome, or one chromosome after a click on its
+// label or on one of its windows. Remembered across re-renders.
+let winChrom = null;
+function focusWindows(chrom) { winChrom = chrom; drawWindows(R()); }
+
+function drawWindows(r) {
+  const w = r.windows || [];
+  if (!w.length) { $('win_controls').innerHTML = ''; return empty('windows', 'No windows: the scan found no sites in the territory.'); }
+  const chroms = [...new Set(w.map(x => x.chrom))].sort(byKaryotype);
+  if (winChrom && !chroms.includes(winChrom)) winChrom = null;
   const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
-  draw('windows', kinds.map(([name, color, keep]) => ({type: 'bar', name, x: lab.filter((_, i) => keep(w[i])), y: w.filter(keep).map(x => x.ratio), marker: {color},
-    hovertemplate: '%{x} Mb: %{y:.2f} of the median window<extra></extra>'})),
-    base('Genotype density per window, relative to the median window', {barmode: 'overlay', bargap: 0.1,
-      legend: {orientation: 'h', x: 1, xanchor: 'right', y: 1.02, yanchor: 'bottom', font: {size: 12}},
-      xaxis: {title: axisTitle('window (chromosome:start in Mb)'), type: 'category', categoryorder: 'array', categoryarray: lab, tickangle: -45, nticks: 40},
-      yaxis: {title: axisTitle('window / median window')}, margin: {l: 62, r: 18, t: 44, b: 90},
-      shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
+  const span = x => `${x.chrom}:${fmt(x.start / 1e6, 2)}–${fmt(x.end / 1e6, 2)} Mb`;
+  const guides = [1, 0.6, 1.6].map(y => ({type: 'line', xref: 'paper', x0: 0, x1: 1, y0: y, y1: y,
+    line: {color: y === 1 ? INK : GREY, width: 1, dash: 'dot'}}));
+  // A few extreme windows (segmental duplications) would flatten the rest: the
+  // y axis stops at YMAX and taller windows are clipped (hover gives the value).
+  const YMAX = 3.5;
+  const layoutFor = v => { const top = Math.max(...v.map(x => x.ratio)), over = v.filter(x => x.ratio > YMAX).length;
+    return {barmode: 'overlay', bargap: 0, legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
+      yaxis: {title: axisTitle('window / median window'), range: [0, Math.min(YMAX, Math.max(1.8, top * 1.05))]},
+      clipNote: over ? [{xref: 'paper', yref: 'paper', x: 1, y: 1, xanchor: 'right', yanchor: 'bottom', showarrow: false,
+        text: `${over} window${over > 1 ? 's' : ''} above ${YMAX} clipped; hover for values`, font: {size: 11.5, color: C.muted}}] : []}; };
+  const esc = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  const el = $('windows');
+  el.removeAllListeners && el.removeAllListeners('plotly_click');
+  el.removeAllListeners && el.removeAllListeners('plotly_clickannotation');
+
+  if (!winChrom) {
+    // Whole genome: chromosomes laid end to end in karyotype order, each as long as its last window.
+    const offset = {}; let total = 0;
+    for (const c of chroms) { offset[c] = total; total += Math.max(...w.filter(x => x.chrom === c).map(x => x.end)); }
+    const centre = c => offset[c] + Math.max(...w.filter(x => x.chrom === c).map(x => x.end)) / 2;
+    const bands = chroms.map((c, i) => i % 2 ? null : {type: 'rect', xref: 'x', yref: 'paper', x0: offset[c], x1: offset[c] + 2 * (centre(c) - offset[c]), y0: 0, y1: 1,
+      fillcolor: C.neutral, line: {width: 0}, layer: 'below'}).filter(Boolean);
+    // Labels are the short names (1..22, X) so the small chromosomes do not
+    // collide; vertical on a narrow screen.
+    const narrow = (el.clientWidth || 1200) < 900;
+    const {clipNote, ...lay} = layoutFor(w);
+    draw('windows', kinds.map(([name, color, keep]) => { const v = w.filter(keep);
+      return {type: 'bar', name, x: v.map(x => offset[x.chrom] + (x.start + x.end) / 2), y: v.map(x => x.ratio), width: v.map(x => x.end - x.start),
+        marker: {color}, customdata: v.map(x => [x.chrom, span(x)]), hovertemplate: '%{customdata[1]}: %{y:.2f} of the median window<extra></extra>'}; }),
+      base('Genotype density per window, relative to the median window', {...lay,
+        xaxis: {range: [0, total], showticklabels: false, ticks: '', showgrid: false, zeroline: false,
+          title: {...axisTitle('chromosome (click a label or a window to zoom in)'), standoff: narrow ? 30 : 22}},
+        margin: {l: 62, r: 18, t: 72, b: narrow ? 84 : 64}, shapes: [...bands, ...guides],
+        annotations: [...clipNote, ...chroms.map(c => ({x: centre(c), y: 0, xref: 'x', yref: 'paper', yanchor: 'top', yshift: -4,
+          text: esc(String(c).replace(/^chr/i, '')), showarrow: false, textangle: narrow ? -90 : 0,
+          font: {size: 12, color: C.petrol}, captureevents: true, hovertext: `Zoom in on ${esc(c)}`}))]}));
+    el.on('plotly_clickannotation', ev => focusWindows(chroms[ev.index]));
+    el.on('plotly_click', ev => ev.points && ev.points[0] && focusWindows(ev.points[0].customdata[0]));
+    $('win_controls').innerHTML = `<span>Whole genome, ${chroms.length} chromosomes in order. Click a chromosome label or window to see its windows from the p arm to the q arm.</span>`;
+    return;
+  }
+
+  // One chromosome: its windows by position, p arm (start) to q arm (end).
+  const v = w.filter(x => x.chrom === winChrom), k = chroms.indexOf(winChrom);
+  draw('windows', kinds.map(([name, color, keep]) => { const u = v.filter(keep);
+    return {type: 'bar', name, x: u.map(x => (x.start + x.end) / 2e6), y: u.map(x => x.ratio), width: u.map(x => (x.end - x.start) / 1e6),
+      marker: {color}, customdata: u.map(span), hovertemplate: '%{customdata}: %{y:.2f} of the median window<extra></extra>'}; }),
+    (({clipNote, ...lay}) => base(`${winChrom}: genotype density per window, relative to the median window`, {...lay, annotations: clipNote,
+      xaxis: {title: axisTitle(`${winChrom} position (Mb), p arm to q arm`), range: [0, Math.max(...v.map(x => x.end)) / 1e6], zeroline: false},
+      margin: {l: 62, r: 18, t: 72, b: 56}, shapes: guides}))(layoutFor(v)));
+  const nav = (c, label) => c ? `<button class="btn" onclick="focusWindows('${esc(c)}')">${label}</button>` : '';
+  const flagged = v.filter(x => x.flag).length;
+  $('win_controls').innerHTML = `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`
+    + nav(chroms[k - 1], `‹ ${esc(chroms[k - 1] || '')}`) + nav(chroms[k + 1], `${esc(chroms[k + 1] || '')} ›`)
+    + `<span>${esc(winChrom)}: ${v.length} windows, ${flagged} flagged.</span>`;
 }
 
 // A check that did not run says why, instead of leaving an empty panel.

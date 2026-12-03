@@ -19,7 +19,7 @@ global.document = {getElementById: id => (elements[id] = elements[id] || element
 global.location = {hash: ''};
 let draws = 0;
 global.Plotly = {react: () => { draws += 1; }, purge() {}};
-const run = new Function(js + "\nreturn {TABS, TAB_LABELS, render, setTab: t => { tab = t; }, setCur: i => { cur = i; }, setSelected: s => { selected = s; }};");
+const run = new Function(js + "\nreturn {TABS, TAB_LABELS, render, focusWindows, byKaryotype, setTab: t => { tab = t; }, setCur: i => { cur = i; }, setSelected: s => { selected = s; }};");
 const api = run();
 for (const [i, report] of data.entries()) {
   api.setCur(i);
@@ -31,11 +31,17 @@ for (const [i, report] of data.entries()) {
       api.render();
     }
   }
+  // The window plot zoomed in on each chromosome, then back to the whole genome.
+  for (const chrom of new Set((report.windows || []).map(w => w.chrom))) api.focusWindows(chrom);
+  api.focusWindows(null);
 }
 // Five tabs, in this order, and no summary score anywhere in what the views write.
 const assert = require("assert");
 assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles"]);
 assert.deepStrictEqual(Object.keys(api.TABS), Object.keys(api.TAB_LABELS));
+// Chromosomes sort in karyotype order, with or without "chr".
+assert.deepStrictEqual(["chrX", "chr10", "chr2", "chr1", "chr22", "chrY"].sort(api.byKaryotype), ["chr1", "chr2", "chr10", "chr22", "chrX", "chrY"]);
+assert.deepStrictEqual(["X", "11", "3"].sort(api.byKaryotype), ["3", "11", "X"]);
 for (const id of ["cards", "verdicts", "est_table", "redflags", "meta"]) {
   const text = elements[id] ? elements[id].innerHTML + elements[id].textContent : "";
   assert(!/\bscore\b|grade|pooled/i.test(text), `${id} mentions the score: ${text.slice(0, 200)}`);
