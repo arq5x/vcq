@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **"Individuals", not "carriers".** The report and the missing-singletons
+  red flag say "individuals" (sites in one individual, the number of
+  individuals with the variant) and "frequency spectrum". Code names, JSON
+  keys and the `novel_sites.tsv` column are unchanged.
+
 - **Smooth carrier spectrum plot.** "Sites per Mb by number of carriers" is
   full width, on log axes, as sites per Mb per carrier count in log-spaced
   bins whose number grows with the log of the cohort size
