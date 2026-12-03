@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Smooth carrier spectrum plot.** "Sites per Mb by number of carriers" is
+  full width, on log axes, as sites per Mb per carrier count in log-spaced
+  bins whose number grows with the log of the cohort size
+  (`vcq.stats.sfs_fit.log_bins`, `per_carrier`). The fit's classes are
+  unchanged. JSON schema 11: the spectrum estimate's `details.curve`.
+
 - **Calls by gnomAD status per chromosome.** Under the chromosome heatmap,
   the share of each chromosome's calls at variants gnomAD filtered and at
   variants gnomAD lacks. gnomAD's expectation counts PASS variants only, so

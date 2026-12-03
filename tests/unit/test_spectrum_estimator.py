@@ -71,6 +71,18 @@ def test_shape_and_scale_flag_errors(provider):
     assert noisy["shape_kl_bits"] > 10 * clean["shape_kl_bits"] and noisy["scale_ratio"] > 1.1
 
 
+def test_curve_is_a_density_over_log_bins_that_keeps_each_series_total(provider):
+    details = SpectrumFit().estimate(context(provider, 60, 5.0, 0.05))[0].details
+    v = details["curve"]
+    widths = np.array(v["last"]) - np.array(v["first"]) + 1
+    assert v["first"][0] == 1 and v["last"][-1] == details["n"]
+    pairs = (("expected", "expected_per_mb"), ("fitted", "fitted_per_mb"), ("observed", "observed_per_mb"))
+    for series, binned in pairs:
+        y = np.array([0.0 if x is None else x for x in v[series]])
+        assert (y * widths).sum() == pytest.approx(sum(details[binned]), rel=2e-3), series
+    assert len(v["carriers"]) == len(v["neutral"]) == len(widths)
+
+
 def test_fits_each_ancestry_label_against_its_group(provider):
     ctx = context(provider, 60, 5.0, 0.05, strata={"AFR": 30, "EUR": 30})
     rows = {r["label"]: r for r in SpectrumFit().estimate(ctx)[0].details["by_label"]}

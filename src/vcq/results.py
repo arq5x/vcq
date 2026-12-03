@@ -41,8 +41,11 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: per chromosome (docs/decisions/0022). 10: the chromosome table's
 #: ``gnomad_status``: per chromosome, ``calls`` and the shares at gnomAD
 #: ``pass``, ``filtered`` and ``absent`` variants (``None`` unless the
-#: bundle is version 6 or later).
-SCHEMA_VERSION = 10
+#: bundle is version 6 or later). 11: the spectrum estimate's
+#: ``details.curve``: sites per Mb per carrier count in log-spaced bins
+#: (``carriers``, ``first``, ``last``, ``observed``, ``expected``,
+#: ``fitted``, ``neutral``), for plotting.
+SCHEMA_VERSION = 11
 
 
 @dataclass
