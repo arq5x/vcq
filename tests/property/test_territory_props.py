@@ -35,3 +35,22 @@ def test_membership_and_bases_match_brute_force(tmp_path_factory, raw, padding, 
 
     a, b = min(span), max(span)
     assert t.bases("chr1", a, b) == sum(inside(p) for p in range(a, b + 1))
+
+
+spans = st.lists(
+    st.tuples(st.integers(1, 200), st.integers(0, 40)), max_size=8
+).map(lambda xs: [("1", s, s + n) for s, n in xs])
+
+
+@settings(max_examples=100, deadline=None)
+@given(a=spans, b=spans)
+def test_subtract_and_intersect_partition_the_territory(a, b):
+    ta, tb = Territory.from_regions(a, GRCH38), Territory.from_regions(b, GRCH38)
+    main, hard = ta.subtract(tb), ta.intersect(tb)
+    in_a = {p for _, s, e in a for p in range(s, e + 1)}
+    in_b = {p for _, s, e in b for p in range(s, e + 1)}
+    for p in range(0, 260):
+        assert main.contains("1", p) == (p in in_a - in_b)
+        assert hard.contains("1", p) == (p in in_a & in_b)
+        assert not (main.contains("1", p) and hard.contains("1", p))
+    assert main.total_bp() + hard.total_bp() == ta.total_bp() == len(in_a)

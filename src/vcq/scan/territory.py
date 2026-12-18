@@ -43,6 +43,32 @@ def _merge(spans: np.ndarray) -> np.ndarray:
     return np.stack([starts, ends], axis=1).astype(np.int64)
 
 
+def _sweep(a: np.ndarray, b: np.ndarray, keep_overlap: bool) -> np.ndarray:
+    """Overlap (or remainder) of merged ``(k, 2)`` spans ``a`` with merged spans ``b``.
+
+    Both inputs are sorted, non-overlapping and non-adjacent. With
+    ``keep_overlap`` the result is ``a`` inside ``b``; otherwise ``a`` outside it.
+    """
+    out: list[tuple[int, int]] = []
+    j = 0
+    for s, e in a.tolist():
+        while j < len(b) and b[j, 1] < s:  # b spans wholly before this span stay behind
+            j += 1
+        cur = s  # first base of the span not yet accounted for
+        k = j
+        while k < len(b) and b[k, 0] <= e:
+            lo, hi = max(int(b[k, 0]), s), min(int(b[k, 1]), e)
+            if keep_overlap:
+                out.append((lo, hi))
+            elif lo > cur:
+                out.append((cur, lo - 1))
+            cur = hi + 1
+            k += 1
+        if not keep_overlap and cur <= e:
+            out.append((cur, e))
+    return _merge(np.array(out, dtype=np.int64))
+
+
 # eq=False: identity equality, since the interval arrays have no scalar ==.
 @dataclass(frozen=True, eq=False)
 class Territory:
@@ -219,6 +245,33 @@ class Territory:
         if len(part) == 0:
             return 0
         return int((np.minimum(part[:, 1], end) - np.maximum(part[:, 0], start) + 1).sum())
+
+    def _combine(self, other: Territory, keep_overlap: bool) -> Territory:
+        empty = np.zeros((0, 2), dtype=np.int64)
+        intervals = {}
+        for core, iv in self.intervals.items():
+            res = _sweep(iv, other.intervals.get(core, empty), keep_overlap)
+            if len(res):
+                intervals[core] = res
+        return Territory(self.assay, intervals, self.genome, dict(self.source), self.full_fingerprint)
+
+    def subtract(self, other: Territory) -> Territory:
+        """Territory outside ``other``; keeps ``assay``, ``genome``, ``source`` and ``full_fingerprint``.
+
+        Contigs with nothing left are omitted from ``intervals``.
+        """
+        return self._combine(other, keep_overlap=False)
+
+    def intersect(self, other: Territory) -> Territory:
+        """Territory inside ``other``; keeps ``assay``, ``genome``, ``source`` and ``full_fingerprint``.
+
+        Contigs with nothing left are omitted from ``intervals``.
+        """
+        return self._combine(other, keep_overlap=True)
+
+    def total_bp(self) -> int:
+        """Territory size in bp, over every contig held (including X's PAR)."""
+        return int(sum((iv[:, 1] - iv[:, 0] + 1).sum() for iv in self.intervals.values()))
 
     def _cores(self, names: Iterable[str]) -> list[tuple[str, str]]:
         return [(n, core_name(n)) for n in names if core_name(n) in self.intervals]

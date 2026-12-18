@@ -103,3 +103,25 @@ def test_covering_keeps_full_fingerprint(tmp_path):
 def test_bases_counts_overlap():
     t = Territory.from_regions([("chr1", 101, 200), ("chr1", 301, 400)], SIMULATED, assay="exome")
     assert t.bases("chr1", 150, 350) == 51 + 50 and t.bases("chr2", 1, 10) == 0
+
+
+def test_subtract_and_intersect_split_a_territory_exactly():
+    t = Territory.from_regions([("chr1", 1, 100), ("chr2", 1, 50)], GRCH38)
+    d = Territory.from_regions([("1", 41, 60), ("chr1", 91, 200), ("chr3", 1, 10)], GRCH38)
+    main, hard = t.subtract(d), t.intersect(d)
+    assert main.intervals["1"].tolist() == [[1, 40], [61, 90]]
+    assert main.intervals["2"].tolist() == [[1, 50]]
+    assert hard.intervals["1"].tolist() == [[41, 60], [91, 100]]
+    assert "2" not in hard.intervals and "3" not in hard.intervals
+    assert main.total_bp() + hard.total_bp() == t.total_bp()
+
+
+def test_subtract_intersect_keep_identity_of_self():
+    t = Territory.from_regions([("1", 1, 100)], GRCH38, "exome", {"targets": "x.bed"})
+    t = Territory(t.assay, t.intervals, t.genome, t.source, "abc")
+    d = Territory.from_regions([("1", 1, 100)], GRCH38)
+    for r in (t.subtract(d), t.intersect(d)):
+        assert (r.assay, r.genome, r.source, r.full_fingerprint) == (
+            "exome", GRCH38, {"targets": "x.bed"}, "abc",
+        )
+    assert t.subtract(d).intervals == {}
