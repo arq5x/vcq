@@ -114,3 +114,46 @@ def test_sampled_run_subtracts_difficult_bases(tiny, tiny_kwargs, split_kwargs, 
     assert difficult_mb == pytest.approx(DIFFICULT_MB)  # every window of the tiny genome is sampled
     assert split.meta["autosome_mb"] == pytest.approx(plain.meta["autosome_mb"] - difficult_mb)
     assert ("chr1", W) not in {(w["chrom"], w["start"]) for w in split.windows}
+
+
+def test_off_status_when_split_is_off(tiny, tiny_kwargs, bed, plain, tmp_path):
+    off = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], split=False, **tiny_kwargs)
+    assert off.difficult == {"status": "off: disabled by user"}
+    assert plain.difficult == {"status": "off: no difficult regions for this build"}
+    assert off.to_dict()["difficult"] == off.difficult
+    off.write(str(tmp_path))
+    assert not list(tmp_path.glob("difficult_*.tsv"))
+
+
+def test_difficult_table_against_the_main_slice(split):
+    table = split.difficult
+    assert table["status"] == "on" and table["reference"] == "main slice"  # an empirical bundle
+    main, segdup = table["rows"]
+    assert main["key"] == "main" and segdup["key"] == "segdup"
+    assert main["mb"] == pytest.approx(split.meta["autosome_mb"])
+    assert segdup["mb"] == pytest.approx(DIFFICULT_MB)
+    assert split.meta["difficult"]["regions"][0]["mb"] == segdup["mb"]
+    # The simulator spreads calls evenly, so the set-aside region reads like the main slice.
+    assert segdup["ratio"] == pytest.approx(1.0, abs=0.15)
+    assert segdup["expected_per_person_per_mb"] is None
+    assert 1.5 < segdup["titv"] < 3 and 1.5 < main["titv"] < 3
+    spans = sorted((i["chrom"], i["start"], i["end"]) for i in table["intervals"]["segdup"])
+    assert spans == [("chr1", 200_000, 400_000), ("chr2", 0, 197_000)]
+    assert [b["start"] for b in table["bins"]["segdup"]] == [200_000, 300_000, 0, 100_000]
+    assert len(table["samples"]["segdup"]["ratio"]) == len(split.samples)
+
+
+def test_exports_are_written(split, tmp_path):
+    split.write(str(tmp_path))
+    with open(tmp_path / "difficult_regions.tsv") as fh:
+        regions = list(csv.DictReader(fh, delimiter="\t"))
+    assert [r["key"] for r in regions] == ["main", "segdup"]
+    with open(tmp_path / "difficult_intervals.tsv") as fh:
+        intervals = list(csv.DictReader(fh, delimiter="\t"))
+    assert {r["key"] for r in intervals} == {"segdup"} and len(intervals) == 2
+    with open(tmp_path / "difficult_samples.tsv") as fh:
+        samples = list(csv.DictReader(fh, delimiter="\t"))
+    assert len(samples) == len(split.samples)
+    assert set(samples[0]) == {"sample", "key", "calls_per_mb", "ratio"}
+    saved = json.load(open(tmp_path / "report.json"))
+    assert saved["difficult"]["rows"][1]["key"] == "segdup"

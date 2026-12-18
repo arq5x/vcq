@@ -58,8 +58,14 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: each sample's ratio with calls at variants gnomAD filtered or lacks left
 #: out (``None`` unless the bundle is version 6 or later;
 #: docs/decisions/0025). Window rows against gnomAD gain ``ratio_pass`` and
-#: ``flag_pass`` (same condition), which ``regions.bed`` then uses.
-SCHEMA_VERSION = 15
+#: ``flag_pass`` (same condition), which ``regions.bed`` then uses. 16:
+#: difficult regions set aside (docs/superpowers/specs/2026-12-18-difficult-regions-design.md):
+#: the top-level ``difficult`` table (:func:`vcq.difficult_table.difficult_table`,
+#: or ``{"status": "off: <reason>"}``), ``meta.difficult`` (status, regions
+#: with their ``mb`` in the run's territory, fingerprints),
+#: ``meta.territory``'s ``main_autosome_mb`` and ``difficult_autosome_mb``;
+#: with the split on, every estimate and table is over the main slice.
+SCHEMA_VERSION = 16
 
 
 @dataclass
@@ -98,6 +104,10 @@ class RunResult:
         (``"pruned"`` or ``"not pruned"`` with a ``reason``), ``n_founders``,
         ``n_samples``, and the ``pruned`` samples with their close pairs.
         Added in schema 3.
+    difficult
+        The difficult-regions table (:func:`vcq.difficult_table.difficult_table`),
+        or ``{"status": "off: <reason>"}`` when the split is off. Added in
+        schema 16.
     """
 
     label: str
@@ -113,6 +123,7 @@ class RunResult:
     fit: dict = field(default_factory=dict)
     input: dict = field(default_factory=dict)
     spectrum: dict = field(default_factory=dict)
+    difficult: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -138,6 +149,7 @@ class RunResult:
             "fit": self.fit,
             "input": self.input,
             "spectrum": self.spectrum,
+            "difficult": self.difficult,
         }
 
     # --------------------------------------------------------------- output
@@ -167,8 +179,28 @@ class RunResult:
         for e in self.estimates:
             if e.estimator == "controls":
                 _write_tsv(os.path.join(out_dir, "controls.tsv"), e.details["table"])
+        if self.difficult is not None and self.difficult.get("status") == "on":
+            self._write_difficult(out_dir)
         if "novel_sites" in self._extra:
             write_novel_sites(os.path.join(out_dir, "novel_sites.tsv"), self._extra["novel_sites"])
+
+    def _write_difficult(self, out_dir: str) -> None:
+        """``difficult_regions.tsv``, ``difficult_intervals.tsv`` and ``difficult_samples.tsv``."""
+        table = self.difficult
+        _write_tsv(os.path.join(out_dir, "difficult_regions.tsv"), table["rows"])
+        _write_tsv(
+            os.path.join(out_dir, "difficult_intervals.tsv"),
+            [{"key": key, **row} for key, rows in table["intervals"].items() for row in rows],
+        )
+        names = [row["sample"] for row in self.samples]
+        _write_tsv(
+            os.path.join(out_dir, "difficult_samples.tsv"),
+            [
+                {"sample": name, "key": key, "calls_per_mb": per["calls_per_mb"][i], "ratio": per["ratio"][i]}
+                for key, per in table["samples"].items()
+                for i, name in enumerate(names)
+            ],
+        )
 
     def summary(self) -> str:
         """A short plain-text summary for the terminal."""

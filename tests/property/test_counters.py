@@ -426,3 +426,21 @@ def test_overlapping_regions_count_once_in_the_slice(stream):
         assert sum(int(v[0]) for (i, _, _), v in t.bins.items() if i == r) == len(held)
         assert sum(int(v[1]) for (i, _), v in t.intervals.items() if i == r) == int(calls.sum())
         assert int(t.ti_tv[r].sum()) == sum(int(((s.gt == 1) | (s.gt == 2)).sum()) for s in held if s.is_snv)
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40))
+def test_main_slice_ti_tv_and_het_ab_follow_the_region_rules(stream):
+    """The main slice's Ti/Tv and het allele fractions are tallied as each region's are."""
+    acc = accumulate(stream, SPLIT_CONFIGS[0])
+    union = DIFFICULT.union()
+    main = [s for s in stream if not union.contains(s.chrom, s.pos) and not SIMULATED.is_hemizygous_x(s.chrom, s.pos)]
+    t = acc.tallies
+    for k, transition in enumerate((True, False)):
+        expected = sum(
+            int(((s.gt == 1) | (s.gt == 2)).sum()) for s in main if s.is_snv and s.is_transition == transition
+        )
+        assert int(t.main_ti_tv[k]) == expected
+    with_depth = sum(int(((s.gt == 1) & (s.ad_ref + s.ad_alt > 0)).sum()) for s in main)
+    assert int(t.main_het_ab.sum()) == with_depth
+    assert t.main_het_ab.shape == (SPLIT_CONFIGS[0].ab_bins,)

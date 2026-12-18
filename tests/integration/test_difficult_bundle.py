@@ -210,3 +210,33 @@ def test_region_tallies_read_one_against_the_bundle_and_leave_out_hemizygous_x(t
     assert observed[keys.index("segdup")] / expected["segdup"] == pytest.approx(1.0, abs=0.01)
     assert observed[keys.index("user")] == 0 and expected["user"] == 0
     assert result.difficult.n_sites > 0 and int(result.difficult.x_het.sum() + result.difficult.x_homalt.sum()) > 0
+
+
+def test_difficult_table_reads_one_against_gnomad(split_run):
+    """The bundle's panel is the cohort's own calls, so every region reads one against gnomAD."""
+    table = split_run.difficult
+    assert table["reference"] == "gnomAD"
+    rows = {r["key"]: r for r in table["rows"]}
+    assert set(rows) == {"main", "segdup", "locus:SD2"}
+    for row in rows.values():
+        assert row["ratio"] == pytest.approx(1.0, abs=0.01), row["key"]
+        assert row["expected_per_person_per_mb"] is not None
+    assert rows["segdup"]["mb"] == pytest.approx(0.05) and rows["locus:SD2"]["mb"] == pytest.approx(0.2)
+    for key in ("segdup", "locus:SD2"):
+        assert all(i["ratio"] == pytest.approx(1.0, abs=0.01) for i in table["intervals"][key])
+        assert all(b["ratio"] == pytest.approx(1.0, abs=0.01) for b in table["bins"][key] if b["ratio"] is not None)
+        assert np.mean(table["samples"][key]["ratio"]) == pytest.approx(1.0, abs=0.01)
+
+
+def test_chroms_run_maps_intervals_onto_the_whole_genome_bundle(tiny, beds, gnomad, tmp_path):
+    bed = _write(tmp_path, "two.bed", "chr1\t100000\t150000\tsegdup\nchr2\t400000\t600000\tsegdup\n")
+    vcf = tiny["modes"]["balanced"]["vcf"]
+    path = str(tmp_path / "two.json")
+    build_provider(_gnomad_like(vcf), {"nfe": 1.0}, territory=TERRITORY, difficult=_regions(bed)).save(path)
+    r = _run(tiny, bundle=path, difficult=[bed], chroms=["chr2"])
+    segdup = r.difficult["rows"][1]
+    assert segdup["mb"] == pytest.approx(0.2)  # chr2's interval only
+    assert segdup["ratio"] == pytest.approx(1.0, abs=0.01)
+    [interval] = r.difficult["intervals"]["segdup"]
+    assert (interval["chrom"], interval["start"]) == ("chr2", 400_000)
+    assert interval["ratio"] == pytest.approx(1.0, abs=0.01)

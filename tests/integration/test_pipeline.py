@@ -101,7 +101,7 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 15
+    assert saved["schema_version"] == SCHEMA_VERSION == 16
     assert {"estimates", "skipped", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input"} <= set(saved)
     # No summary score (decision 0021).

@@ -499,7 +499,16 @@ class Accumulator:
             if not self.config.genome.is_hemizygous_x(site.chrom, site.pos):
                 self._tally(self.config.difficult.classify(site.chrom, site.pos), site, *counted)
             return
-        self._count(c, site)
+        het, nonref, *_ = self._count(c, site)
+        if self.tallies is not None and not self.config.genome.is_hemizygous_x(site.chrom, site.pos):
+            # The main row of the difficult table reads Ti/Tv and allele
+            # fractions by the regions' rules, so it is comparable with them.
+            t = self.tallies
+            if site.is_snv:
+                t.main_ti_tv[0 if site.is_transition else 1] += int(nonref.sum())
+            if site.ad_ref is not None and het.any():
+                _, bins = self._ab_bins(site, np.flatnonzero(het))
+                t.main_het_ab += np.bincount(bins, minlength=self.config.ab_bins)
 
     def _tally(
         self,

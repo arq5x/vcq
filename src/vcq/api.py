@@ -27,6 +27,7 @@ import numpy as np
 from vcq import __version__
 from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
+from vcq.difficult_table import difficult_table
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import check_bundle, check_difficult, load_provider
 from vcq.results import RunResult
@@ -272,6 +273,7 @@ def run(
                 stacklevel=2,
             )
     split_sizes = {}
+    whole_territory = territory
     if config.difficult is not None:
         # Every denominator below is the main slice's: the territory minus the regions.
         union = config.difficult.union()
@@ -332,6 +334,20 @@ def run(
         counters, config, provider, territory, n_samples=len(samples),
         sampled=windows_scanned < windows_total,
     )
+    if config.difficult is not None:
+        difficult_summary = difficult_table(
+            counters,
+            result.tallies,
+            config.difficult,
+            whole_territory,
+            samples,
+            provider,
+            ancestry,
+            full=regions,
+            sampled=windows_scanned < windows_total,
+        )
+    else:
+        difficult_summary = {"status": difficult_status}
     return RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         estimates=estimates,
@@ -364,7 +380,7 @@ def run(
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
             "window_reference": window_reference,
-            "difficult": _difficult_meta(config.difficult, difficult_status),
+            "difficult": _difficult_meta(config.difficult, difficult_status, difficult_summary),
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__,
         },
@@ -376,6 +392,7 @@ def run(
         # merged input both transmission readings would otherwise count twice.
         fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
         input=detection.to_dict(),
+        difficult=difficult_summary,
         _extra=extra,
     )
 
@@ -447,15 +464,21 @@ def _difficult_regions(genome: GenomeConfig, beds: list[str], split: bool) -> tu
     return regions, "on"
 
 
-def _difficult_meta(regions: DifficultRegions | None, status: str) -> dict:
+def _difficult_meta(regions: DifficultRegions | None, status: str, table: dict | None = None) -> dict:
     """``meta["difficult"]``: the split's status, and with it on, the regions' summary.
 
     ``bundle_fingerprint`` is the unrestricted set's, which a bundle must
     match; ``fingerprint`` is the regions scanned (restricted by ``--chroms``).
+    With the difficult ``table``, each region gains ``mb``, its megabases in
+    the run's territory (autosomes and PAR, as the table's rows).
     """
     if regions is None:
         return {"status": status}
-    return {"status": status, **regions.to_meta(), "bundle_fingerprint": regions.bundle_fingerprint()}
+    meta = {"status": status, **regions.to_meta(), "bundle_fingerprint": regions.bundle_fingerprint()}
+    if table is not None:
+        mb = {row["key"]: row["mb"] for row in table["rows"]}
+        meta["regions"] = [{**r, "mb": mb[r["key"]]} for r in meta["regions"]]
+    return meta
 
 
 # --------------------------------------------------------------------------

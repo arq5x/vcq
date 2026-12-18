@@ -132,6 +132,11 @@ class RegionTallies:
     het_ab
         Shape ``(n_regions, ab_bins)``: allele-fraction histogram of het calls
         with read depth, summed over samples.
+    main_ti_tv, main_het_ab
+        Shapes ``(2,)`` and ``(ab_bins,)``: the same as ``ti_tv`` and
+        ``het_ab`` for the main slice's sites (autosomes and PAR), so the
+        main slice's Ti/Tv and allele fractions are read the same way as a
+        region's.
     intervals
         ``(region, flat interval index)`` (:func:`interval_spans`) to
         ``[sites, non-reference calls, those at gnomAD-filtered variants,
@@ -151,11 +156,13 @@ class RegionTallies:
     absent: np.ndarray = field(init=False)
     ti_tv: np.ndarray = field(init=False)
     het_ab: np.ndarray = field(init=False)
+    main_ti_tv: np.ndarray = field(init=False)
+    main_het_ab: np.ndarray = field(init=False)
     intervals: dict[tuple[int, int], np.ndarray] = field(default_factory=dict)
     bins: dict[tuple[int, str, int], np.ndarray] = field(default_factory=dict)
 
     _PER_SAMPLE = ("nonref", "het", "homalt", "filtered", "absent")
-    _ARRAYS = (*_PER_SAMPLE, "ti_tv", "het_ab")
+    _ARRAYS = (*_PER_SAMPLE, "ti_tv", "het_ab", "main_ti_tv", "main_het_ab")
     _DICTS = ("intervals", "bins")
 
     def __post_init__(self) -> None:
@@ -163,6 +170,8 @@ class RegionTallies:
             setattr(self, name, np.zeros((self.n_regions, self.n_samples), dtype=np.int64))
         self.ti_tv = np.zeros((self.n_regions, 2), dtype=np.int64)
         self.het_ab = np.zeros((self.n_regions, self.ab_bins), dtype=np.int64)
+        self.main_ti_tv = np.zeros(2, dtype=np.int64)
+        self.main_het_ab = np.zeros(self.ab_bins, dtype=np.int64)
 
     def merge(self, other: RegionTallies) -> RegionTallies:
         """Add ``other`` into this object and return it."""
