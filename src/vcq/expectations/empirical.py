@@ -19,14 +19,14 @@ import numpy as np
 from scipy.stats import hypergeom
 
 from vcq.config import RunConfig
-from vcq.expectations.base import territory_meta
+from vcq.expectations.base import difficult_meta, territory_meta
 from vcq.scan.reader import sample_names
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
 from vcq.stats.binomial import thin
 
-BUNDLE_VERSION = 2
-LOADABLE_VERSIONS = (1, 2)
+BUNDLE_VERSION = 3
+LOADABLE_VERSIONS = (1, 2, 3)
 
 
 @lru_cache(maxsize=8)
@@ -73,11 +73,14 @@ class EmpiricalProvider:
     Attributes
     ----------
     hist_per_mb
-        Panel carrier histogram divided by the panel's autosomal length.
+        Panel carrier histogram divided by the panel's autosomal length
+        (with difficult regions, both over the main slice only).
     nonref
         Mean non-reference genotypes per panel sample per Mb.
     meta
-        Provenance: panel size, build, source file, bundle version.
+        Provenance: panel size, build, source file, bundle version, and
+        ``difficult`` (the regions set aside, ``None`` without any; from
+        version 3).
     """
 
     hist_per_mb: np.ndarray
@@ -147,6 +150,12 @@ def build_bundle(
         Capture territory for an exome bundle (``Territory.from_bed``). Sites
         outside it are dropped and the rates divide by the targets on the
         contigs scanned. ``None`` builds a genome bundle over whole contigs.
+
+    With ``config.difficult`` (the whole-genome set, as a run builds it),
+    the scan sets sites in the regions aside and the histogram and the
+    non-reference rate divide by the territory less the regions;
+    ``meta["difficult"]`` records them, so a run that splits differently
+    refuses the bundle.
     """
     # Local import: api depends on this package's siblings.
     from vcq.api import _whole_contigs
@@ -163,6 +172,10 @@ def build_bundle(
         spans, _ = _whole_contigs(scanned, result.contigs, config.genome)
         recorded = Territory.from_regions(spans, config.genome)
         autosome_mb = recorded.autosome_mb
+    if config.difficult is not None:
+        # The scan's counters are the main slice's, so are the bases.
+        scanned_territory = targets.covering(scanned) if targets is not None else recorded
+        autosome_mb = scanned_territory.subtract(config.difficult.union()).autosome_mb
     hist = counters.total_carrier_hist().astype(float) / autosome_mb
     nonref = float((counters.het + counters.homalt).mean() / autosome_mb)
     meta = {
@@ -172,5 +185,8 @@ def build_bundle(
         "n_panel": len(samples),
         "autosome_mb": autosome_mb,
         **territory_meta(recorded),
+        "difficult": difficult_meta(config.difficult),
     }
+    if config.difficult is not None:
+        meta["territory_autosome_mb"] = autosome_mb
     return EmpiricalProvider(hist, nonref, meta)

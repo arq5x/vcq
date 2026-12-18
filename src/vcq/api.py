@@ -28,7 +28,7 @@ from vcq import __version__
 from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
-from vcq.expectations.base import check_bundle, load_provider
+from vcq.expectations.base import check_bundle, check_difficult, load_provider
 from vcq.results import RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
@@ -195,6 +195,14 @@ def run(
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
+        # The bundle's sums must be over the same bases as the run's counts.
+        if check_difficult(provider.meta, regions) == "off" and regions is not None:
+            warnings.warn(
+                f"vcq: the expectations bundle {bundle} predates the difficult-region split, so this run "
+                "sets no difficult regions aside; rebuild the bundle to use the split",
+                stacklevel=2,
+            )
+            regions, difficult_status = None, "off: bundle predates the split"
         if getattr(provider, "known", None) is not None:
             # The scan marks each variant as in the bundle's panel or novel.
             config = replace(config, known=provider.known, known_filtered=getattr(provider, "filtered", None))
@@ -440,10 +448,14 @@ def _difficult_regions(genome: GenomeConfig, beds: list[str], split: bool) -> tu
 
 
 def _difficult_meta(regions: DifficultRegions | None, status: str) -> dict:
-    """``meta["difficult"]``: the split's status, and with it on, the regions' summary."""
+    """``meta["difficult"]``: the split's status, and with it on, the regions' summary.
+
+    ``bundle_fingerprint`` is the unrestricted set's, which a bundle must
+    match; ``fingerprint`` is the regions scanned (restricted by ``--chroms``).
+    """
     if regions is None:
         return {"status": status}
-    return {"status": status, **regions.to_meta()}
+    return {"status": status, **regions.to_meta(), "bundle_fingerprint": regions.bundle_fingerprint()}
 
 
 # --------------------------------------------------------------------------
@@ -597,6 +609,8 @@ def gnomad_bundle(
     field_format: str = "{stat}_{group}",
     min_people: int = 100,
     weights: dict[str, float] | None = None,
+    difficult: list[str] | None = None,
+    split: bool = True,
 ):
     """Build a gnomAD expectations bundle from one or more sites VCFs.
 
@@ -627,6 +641,11 @@ def gnomad_bundle(
         ancestry (a single chromosome, ``--no-peddy``, other builds); runs
         that infer it re-weight the bundle by their own samples. Replaces
         ``groups`` when given. Default: equal weights over ``groups``.
+    difficult, split
+        As for :func:`run`: the bundle sets the same difficult regions aside
+        (shipped for GRCh37/GRCh38, plus ``difficult`` BEDs) and stores its
+        main slice's sums, with per-region sums beside them. A run accepts
+        the bundle only with the same regions (docs/decisions/0026).
 
     Returns
     -------
@@ -646,6 +665,7 @@ def gnomad_bundle(
     if build not in BUILDS:
         raise UsageError(f"unknown build {build!r}; use one of {', '.join(BUILDS)}")
     genome = BUILDS[build]
+    regions, _ = _difficult_regions(genome, difficult or [], split)
     if weights is not None:
         groups = tuple(weights)
     if not groups:
@@ -696,7 +716,7 @@ def gnomad_bundle(
                                                filtered=True)
 
     provider = build_provider(all_sites(), weights=weights or {g: 1.0 for g in groups}, territory=territory,
-                              min_people=min_people,
+                              min_people=min_people, difficult=regions,
                               source="gnomAD sites: " + ", ".join(os.path.basename(p) for p in sites))
     provider.meta["contigs"] = names
     provider.meta["missing_contigs"] = [c for c in wanted if c not in owner]

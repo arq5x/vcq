@@ -8,6 +8,9 @@ import json
 import pytest
 
 import vcq
+from vcq.config import SIMULATED, RunConfig
+from vcq.expectations.empirical import build_bundle
+from vcq.scan.difficult import DifficultRegions
 
 W = 200_000
 # chr1 window 1 is wholly difficult; chr2 window 0 keeps only 3,000 main bases.
@@ -23,8 +26,17 @@ def bed(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def split(tiny, tiny_kwargs, bed):
-    return vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **tiny_kwargs)
+def split_kwargs(tiny, tiny_kwargs, bed, tmp_path_factory):
+    """``tiny_kwargs`` with a panel bundle that sets the same regions aside, as a split run requires."""
+    regions = DifficultRegions.from_beds([bed], SIMULATED, with_par=False)
+    bundle = str(tmp_path_factory.mktemp("difficult_bundle") / "bundle.json")
+    build_bundle(tiny["panel"], RunConfig(genome=SIMULATED, difficult=regions)).save(bundle)
+    return {**tiny_kwargs, "bundle": bundle}
+
+
+@pytest.fixture(scope="module")
+def split(tiny, split_kwargs, bed):
+    return vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **split_kwargs)
 
 
 @pytest.fixture(scope="module")
@@ -87,17 +99,17 @@ def test_controls_in_difficult_regions_are_set_aside(tiny, split, plain):
     assert before.details["n_difficult"] == 0 and before.details["difficult_recall"] is None
 
 
-def test_chroms_run_scans_the_regions_on_its_contigs(tiny, tiny_kwargs, bed):
-    r = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], chroms=["chr1"], **tiny_kwargs)
+def test_chroms_run_scans_the_regions_on_its_contigs(tiny, split_kwargs, bed):
+    r = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], chroms=["chr1"], **split_kwargs)
     assert [x["bp"] for x in r.meta["difficult"]["regions"]] == [200_000]
     assert r.meta["territory"]["difficult_autosome_mb"] == pytest.approx(0.2)
     assert r.meta["autosome_mb"] == pytest.approx(0.6)
 
 
-def test_sampled_run_subtracts_difficult_bases(tiny, tiny_kwargs, bed):
-    kwargs = dict(mode="quick", windows=100, seed=1, **tiny_kwargs)
-    plain = vcq.run(tiny["modes"]["balanced"]["vcf"], **kwargs)
-    split = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **kwargs)
+def test_sampled_run_subtracts_difficult_bases(tiny, tiny_kwargs, split_kwargs, bed):
+    sampled = dict(mode="quick", windows=100, seed=1)
+    plain = vcq.run(tiny["modes"]["balanced"]["vcf"], **sampled, **tiny_kwargs)
+    split = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **sampled, **split_kwargs)
     difficult_mb = split.meta["territory"]["difficult_autosome_mb"]
     assert difficult_mb == pytest.approx(DIFFICULT_MB)  # every window of the tiny genome is sampled
     assert split.meta["autosome_mb"] == pytest.approx(plain.meta["autosome_mb"] - difficult_mb)

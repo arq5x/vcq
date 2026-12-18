@@ -41,13 +41,15 @@ import numpy as np
 from scipy.signal import fftconvolve
 
 from vcq.config import core_name
-from vcq.expectations.base import territory_meta
+from vcq.expectations.base import difficult_meta, territory_meta
 from vcq.expectations.known import KeyCollector, KnownVariants
+from vcq.scan.difficult import DifficultRegions
+from vcq.scan.tallies import bin_width, flat_index, lookup
 from vcq.scan.territory import Territory
 from vcq.stats.binomial import binom_pmf
 
-BUNDLE_VERSION = 7
-LOADABLE_VERSIONS = (2, 3, 4, 5, 6, 7)
+BUNDLE_VERSION = 8
+LOADABLE_VERSIONS = (2, 3, 4, 5, 6, 7, 8)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -139,11 +141,17 @@ class GnomadProvider:
         a group may have weight zero.
     sums
         Per-group sums over sites, divided by the callable length, from
-        which every genotype expectation is derived for any weights:
+        which every genotype expectation is derived for any weights (with
+        difficult regions, over the main slice: sites and bases outside
+        them):
         ``het``, ``homalt``, ``p`` (allele frequency), shape ``(groups,)``;
         ``pp`` (products of allele frequencies), shape ``(groups, groups)``;
         ``private`` (panel singletons carried in each group, not per Mb) and
-        ``people`` (mean genotyped people), shape ``(groups,)``.
+        ``people`` (mean genotyped people), shape ``(groups,)``. With
+        difficult regions (version 8), ``by_region`` (summed carrier
+        frequencies per region, shape ``(regions, groups)``),
+        ``by_region_interval`` and ``by_region_bin`` (the same per interval
+        and per bin, keyed by ``meta``); see :meth:`nonref_by_region`.
     meta
         Provenance: weights, panel sizes, callable length, bundle version.
         ``has_total`` says whether all-of-gnomAD counts were supplied;
@@ -241,14 +249,60 @@ class GnomadProvider:
         """
         if "by_contig" not in self.sums:
             return None
-        if group is None:
-            w = self.weights
-        else:
-            w = (np.array(self.groups) == group).astype(float)
-            if not w.any():
-                raise ValueError(f"the bundle has no group {group!r}; it has {list(self.groups)}")
+        w = self._group_weights(group)
         by_contig = self.sums["by_contig"].reshape(-1, len(self.groups)) @ w
         return dict(zip(self.meta["by_contig_names"], by_contig.tolist()))
+
+    def _group_weights(self, group: str | None) -> np.ndarray:
+        """The bundle's weights, or one-hot on ``group``; shape ``(groups,)``."""
+        if group is None:
+            return self.weights
+        w = (np.array(self.groups) == group).astype(float)
+        if not w.any():
+            raise ValueError(f"the bundle has no group {group!r}; it has {list(self.groups)}")
+        return w
+
+    def nonref_by_region(self, group: str | None = None) -> dict | None:
+        """Expected non-reference genotypes per person in each difficult region.
+
+        Parameters
+        ----------
+        group
+            A gnomAD group the bundle holds; ``None`` uses the bundle's weights.
+
+        Returns
+        -------
+        dict or None
+            ``regions``: region key to the expected number of non-reference
+            genotypes one person carries at the bundle's PASS sites in it;
+            ``intervals``: ``(region key, flat interval index)`` to the same
+            (:func:`vcq.scan.tallies.interval_spans` order); ``bins``:
+            ``(region key, core contig name, bin)`` to the same, with bin
+            ``(pos - 1) // bin_width(region)``. Bin contigs carry no ``chr``,
+            so a run maps its VCF contig names through
+            :func:`vcq.config.core_name`. Not per Mb. ``None`` for a bundle
+            built without difficult regions.
+        """
+        if self.meta.get("difficult") is None or "by_region" not in self.sums:
+            return None
+        w = self._group_weights(group)
+        k = len(self.groups)
+        keys = [r["key"] for r in self.meta["difficult"]["regions"]]
+
+        def per_key(name: str) -> list[float]:
+            return (self.sums[name].reshape(-1, k) @ w).tolist() if name in self.sums else []
+
+        return {
+            "regions": dict(zip(keys, per_key("by_region"))),
+            "intervals": {
+                (key, int(i)): v
+                for (key, i), v in zip(self.meta.get("by_region_interval_keys", []), per_key("by_region_interval"))
+            },
+            "bins": {
+                (key, contig, int(b)): v
+                for (key, contig, b), v in zip(self.meta.get("by_region_bin_keys", []), per_key("by_region_bin"))
+            },
+        }
 
     def nonref_by_window(self, window: int) -> dict[tuple[str, int], float] | None:
         """Expected non-reference genotypes per person in each window, for the bundle's weights.
@@ -264,7 +318,8 @@ class GnomadProvider:
             ``(core contig name, window index)`` to the expected number of
             non-reference genotypes one person carries at the bundle's PASS
             sites in that window (over the bundle's territory, so an exome
-            window counts its targets only). ``None`` for bundles built
+            window counts its targets only; with difficult regions, its
+            main bases only). ``None`` for bundles built
             before version 7, or when ``window`` is not a multiple of the
             bundle's bin (docs/decisions/0023).
         """
@@ -453,6 +508,7 @@ def build_provider(
     territory: Territory,
     min_people: int = 100,
     source: str = "",
+    difficult: DifficultRegions | None = None,
 ) -> GnomadProvider:
     """Accumulate gnomAD site counts into a provider.
 
@@ -485,8 +541,21 @@ def build_provider(
         people are skipped and counted in ``meta["n_skipped"]``.
     source
         Free-text provenance stored in the bundle.
+    difficult
+        Difficult regions to set aside, as a run does (the whole-genome set,
+        not one restricted to some contigs). A site in them (by its
+        ``"variant"``) is still recorded in ``known`` (and ``filtered``) but
+        leaves every main sum: the spectrum, genotype and novelty sums,
+        ``by_contig`` and ``by_window``, which divide by the territory less
+        the regions. Its carrier frequencies go to ``by_region``,
+        ``by_region_interval`` and ``by_region_bin`` instead
+        (:meth:`GnomadProvider.nonref_by_region`). ``meta["difficult"]``
+        records the regions (``None`` without them) so ``run`` can refuse a
+        bundle that split differently.
     """
-    callable_mb = territory.autosome_mb
+    union = difficult.union() if difficult is not None else None
+    main = territory.subtract(union) if union is not None else territory
+    callable_mb = main.autosome_mb
     groups = list(weights)
     w = np.array([weights[g] for g in groups], dtype=float)
     if not groups or not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
@@ -510,6 +579,14 @@ def build_provider(
     by_window: dict[tuple[str, int], np.ndarray] = {}
     collector = KeyCollector()
     filtered_collector = KeyCollector()
+    # Per difficult region: summed carrier frequency, and the same per interval and bin.
+    n_regions = len(difficult.regions) if difficult is not None else 0
+    by_region = np.zeros((n_regions, k))
+    by_interval: dict[tuple[int, int], np.ndarray] = {}
+    by_bin: dict[tuple[int, str, int], np.ndarray] = {}
+    indexes = [flat_index(r) for r in difficult.regions] if difficult is not None else []
+    widths = [bin_width(r) for r in difficult.regions] if difficult is not None else []
+    n_difficult = 0
 
     for site in sites:
         if VARIANT in site:
@@ -527,10 +604,20 @@ def build_provider(
         if (people < min_people).any():
             n_skipped += 1
             continue
-        n_used += 1
-        people_sum += people
         carriers = ac - hom
         q = carriers / people
+        if union is not None and VARIANT in site and union.contains(*site[VARIANT][:2]):
+            n_difficult += 1
+            chrom, pos = site[VARIANT][0], int(site[VARIANT][1])
+            for i in difficult.classify(chrom, pos):
+                by_region[i] += q
+                key = (i, lookup(indexes[i], chrom, pos))
+                by_interval[key] = by_interval.get(key, 0.0) + q
+                bin_key = (i, core_name(chrom), (pos - 1) // widths[i])
+                by_bin[bin_key] = by_bin.get(bin_key, 0.0) + q
+            continue
+        n_used += 1
+        people_sum += people
         if TOTAL in site:
             saw_total = True
             total_ac, _, total_hom = site[TOTAL]
@@ -566,13 +653,22 @@ def build_provider(
     }
     count = np.array([c[0] for c in cells.values()], dtype=float)
     q_mean = np.array([c[1] for c in cells.values()]).reshape(-1, k) / count[:, None]
-    contig_mb = {core: float((iv[:, 1] - iv[:, 0] + 1).sum()) / 1e6 for core, iv in territory.intervals.items()}
+    contig_mb = {core: float((iv[:, 1] - iv[:, 0] + 1).sum()) / 1e6 for core, iv in main.intervals.items()}
     contig_names = [c for c in by_contig if contig_mb.get(c, 0.0) > 0]
     if contig_names:
         sums["by_contig"] = np.array([by_contig[c] / contig_mb[c] for c in contig_names])
     window_keys = sorted(by_window, key=lambda kb: (kb[0], kb[1]))
     if window_keys:
         sums["by_window"] = np.array([by_window[kb] for kb in window_keys])
+    region_keys = [r.key for r in difficult.regions] if difficult is not None else []
+    interval_keys = sorted(by_interval)
+    bin_keys = sorted(by_bin)
+    if difficult is not None:
+        sums["by_region"] = by_region
+        if interval_keys:
+            sums["by_region_interval"] = np.array([by_interval[x] for x in interval_keys])
+        if bin_keys:
+            sums["by_region_bin"] = np.array([by_bin[x] for x in bin_keys])
     meta = {
         "bundle_kind": BUNDLE_KIND,
         "bundle_version": BUNDLE_VERSION,
@@ -582,6 +678,8 @@ def build_provider(
         "min_panel_people": float(mean_people.min()),
         "callable_mb": callable_mb,
         **territory_meta(territory),
+        # Main bases: the denominator of every per-Mb sum.
+        "territory_autosome_mb": callable_mb,
         "has_total": saw_total,
         "n_sites": n_used,
         "n_skipped": n_skipped,
@@ -591,6 +689,10 @@ def build_provider(
         "by_contig_names": contig_names,
         "window_bin": WINDOW_BIN,
         "by_window_keys": [[c, b] for c, b in window_keys],
+        "difficult": difficult_meta(difficult),
+        "n_difficult_sites": n_difficult,
+        "by_region_interval_keys": [[region_keys[i], j] for i, j in interval_keys],
+        "by_region_bin_keys": [[region_keys[i], c, b] for i, c, b in bin_keys],
     }
     known = collector.finish() if len(collector) else None
     filtered = None

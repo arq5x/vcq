@@ -94,7 +94,8 @@ def test_spectrum_prunes_relatives_and_weights_a_gnomad_bundle_by_ancestry(refer
     bundle = str(tmp_path / "gnomad.json")
     build_provider(sites, {"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, territory=_T1).save(bundle)
 
-    result = vcq.run(reference_cohort["vcf"], build="b37", bundle=bundle, label="gnomad")
+    # About pruning and weights, not the split: the bundle sets no difficult regions aside.
+    result = vcq.run(reference_cohort["vcf"], build="b37", bundle=bundle, label="gnomad", split=False)
     result.write(str(tmp_path / "gnomad_report"))
     if shutil.which("node"):
         done = subprocess.run(

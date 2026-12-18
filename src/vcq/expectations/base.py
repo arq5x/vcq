@@ -10,12 +10,15 @@ counts projected to the cohort (:mod:`vcq.expectations.gnomad`).
 from __future__ import annotations
 
 import json
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
 from vcq.config import UsageError
 from vcq.scan.territory import Territory
+
+if TYPE_CHECKING:
+    from vcq.scan.difficult import DifficultRegions
 
 
 class ExpectationProvider(Protocol):
@@ -83,6 +86,17 @@ def territory_meta(territory: Territory) -> dict:
     }
 
 
+def difficult_meta(difficult: DifficultRegions | None) -> dict | None:
+    """A bundle's record of the difficult regions it set aside; ``None`` without any.
+
+    ``fingerprint`` is the whole set's (:meth:`DifficultRegions.bundle_fingerprint`),
+    which :func:`check_difficult` compares with a run's.
+    """
+    if difficult is None:
+        return None
+    return {**difficult.to_meta(), "fingerprint": difficult.bundle_fingerprint()}
+
+
 def _describe(assay: str, targets: str | None, padding: int | None) -> str:
     if assay != "exome":
         return "genome"
@@ -133,3 +147,68 @@ def check_bundle(meta: dict, territory: Territory) -> None:
             advice = "rebuild it with: vcq bundle build --panel PANEL"
     raise UsageError(f"{what} but this run is {run}; {advice}" if "built for" in what
                      else f"{what}; {advice}")
+
+
+#: First bundle version of each kind that carries the difficult-region split.
+SPLIT_VERSIONS = {"gnomad": 8, "empirical": 3}
+
+
+def _sources(sources) -> str:
+    return ", ".join(sources) if sources else "?"
+
+
+def check_difficult(meta: dict, regions: DifficultRegions | None) -> str:
+    """Whether a bundle split its territory as the run does.
+
+    A bundle stores its main slice's sums when built with difficult regions
+    (gnomAD version 8, empirical version 3), so observed and expected are
+    over the same bases only when both sides set the same regions aside.
+
+    Parameters
+    ----------
+    meta
+        The bundle's metadata.
+    regions
+        The run's regions, possibly restricted to its contigs (compared by
+        :meth:`~vcq.scan.difficult.DifficultRegions.bundle_fingerprint`), or
+        ``None`` when the run's split is off.
+
+    Returns
+    -------
+    str
+        ``"on"`` when the bundle agrees with the run (the same regions, or
+        neither sets any aside); ``"off"`` when the bundle predates the
+        split, so the caller turns the run's split off and says so.
+
+    Raises
+    ------
+    UsageError
+        When the bundle and the run set different regions aside, or only one
+        of them sets any aside.
+    """
+    kind = "gnomad" if meta.get("bundle_kind") == "gnomad" else "empirical"
+    if int(meta.get("bundle_version") or 0) < SPLIT_VERSIONS[kind]:
+        return "off"
+    bundle = meta.get("difficult")
+    if bundle is None and regions is None:
+        return "on"
+    if bundle is not None and regions is not None and bundle.get("fingerprint") == regions.bundle_fingerprint():
+        return "on"
+    advice = (
+        "rebuild the bundle with the run's difficult regions, or run with the --difficult "
+        "options the bundle was built with"
+    )
+    if regions is None:
+        raise UsageError(
+            f"the expectations bundle sets difficult regions aside ({_sources(bundle.get('sources'))}) "
+            f"but this run sets no difficult regions aside (--no-difficult, or none for this build); {advice}"
+        )
+    if bundle is None:
+        raise UsageError(
+            "the expectations bundle sets no difficult regions aside but this run does "
+            f"({_sources(regions.sources)}); {advice}"
+        )
+    raise UsageError(
+        f"the expectations bundle set difficult regions aside from {_sources(bundle.get('sources'))} "
+        f"but this run sets them aside from {_sources(regions.sources)}, and they differ; {advice}"
+    )
