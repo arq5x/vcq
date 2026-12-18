@@ -54,8 +54,12 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: representation`` and ``reference differs``; the controls estimate's
 #: details gain ``n_reference_differs`` and ``haplotype_matching``. 14: the
 #: spectrum estimate's ``details.curve`` gains ``sites`` (observed sites per
-#: bin) and ``total_sites``.
-SCHEMA_VERSION = 14
+#: bin) and ``total_sites``. 15: the chromosome table's ``ratio_pass``,
+#: each sample's ratio with calls at variants gnomAD filtered or lacks left
+#: out (``None`` unless the bundle is version 6 or later;
+#: docs/decisions/0025). Window rows against gnomAD gain ``ratio_pass`` and
+#: ``flag_pass`` (same condition), which ``regions.bed`` then uses.
+SCHEMA_VERSION = 15
 
 
 @dataclass
@@ -156,8 +160,10 @@ class RunResult:
         _write_tsv(os.path.join(out_dir, "samples.tsv"), self.samples)
         with open(os.path.join(out_dir, "regions.bed"), "w") as out:
             for w in self.windows:
-                if w["flag"]:
-                    out.write(f"{w['chrom']}\t{w['start']}\t{w['end']}\t{w['flag']}\t{w['ratio']:.3f}\n")
+                # At gnomAD PASS variants when the bundle allows it (decision 0025).
+                flag, ratio = (w["flag_pass"], w["ratio_pass"]) if "flag_pass" in w else (w["flag"], w["ratio"])
+                if flag:
+                    out.write(f"{w['chrom']}\t{w['start']}\t{w['end']}\t{flag}\t{ratio:.3f}\n")
         for e in self.estimates:
             if e.estimator == "controls":
                 _write_tsv(os.path.join(out_dir, "controls.tsv"), e.details["table"])

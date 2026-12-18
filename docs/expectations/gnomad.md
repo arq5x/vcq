@@ -51,7 +51,9 @@ filtered and absent variants (`gnomad_status`). On a real 2,924-sample
 exome callset, the hot chromosomes (chr7, chr15, chr21) were 0.96 to 1.01
 of gnomAD at PASS variants alone; their excess was calls at variants gnomAD
 filtered (segmental duplications, paralogs) and, on chr21, a region GRCh38
-falsely duplicates.
+falsely duplicates. The table therefore also gives each sample's ratio at
+PASS variants alone (`ratio_pass`), which the report's heatmap shows by
+default (docs/decisions/0025).
 
 ## Expectations per window
 
@@ -63,7 +65,9 @@ windows (any multiple of 100 kb) under the current weights: the expected
 non-reference genotypes per person in each window. "Where is the genome
 incomplete?" divides each window's calls per person by it, and with a
 version 6+ bundle gives each window's share of calls at variants gnomAD
-filtered or lacks (docs/decisions/0023). Without per-window sums, in
+filtered or lacks (docs/decisions/0023), and its ratio and flag at PASS
+variants alone (`ratio_pass`, `flag_pass`; docs/decisions/0025), which the
+report shows by default and `regions.bed` uses. Without per-window sums, in
 sampled modes, or with another window size, windows fall back to the median
 window.
 

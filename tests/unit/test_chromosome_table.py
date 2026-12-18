@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -94,6 +96,34 @@ def test_gnomad_status_gives_each_chromosomes_share_of_calls():
     }
     assert status["chr2"] == {"calls": 4, "pass": 0.75, "filtered": 0.0, "absent": 0.25}
     assert _chromosome_table(*args)["gnomad_status"] is None
+
+
+def test_ratio_at_pass_variants_leaves_out_calls_gnomad_filtered_or_lacks():
+    # Both samples match gnomAD at PASS variants; sample 0 also has calls at
+    # variants gnomAD filtered (chr1) and lacks (chr2), which make it hot in `ratio`.
+    c = _counters({"chr1": [4.0, 1.5], "chr2": [1.5, 0.5]})
+    c.chrom_gnomad_filtered = {"chr1": np.array([1, 0])}  # 1 call per Mb on chr1
+    c.chrom_novel = {"chr2": np.array([1, 0])}  # 0.5 per Mb on chr2
+    args = (c, Pedigree.unrelated(["a", "b"]), LENGTHS, GENOME, _bundle(), _ancestry(["AFR", "EUR"]))
+    table = _chromosome_table(*args, gnomad_status=True)
+    ratio = dict(zip(table["names"], table["ratio"]))
+    at_pass = dict(zip(table["names"], table["ratio_pass"]))
+    assert ratio["chr1"] == pytest.approx([4.0 / 3.0, 1.0], abs=1e-3)
+    assert ratio["chr2"] == pytest.approx([1.5, 1.0], abs=1e-3)
+    assert at_pass["chr1"] == pytest.approx([1.0, 1.0], abs=1e-3)
+    assert at_pass["chr2"] == pytest.approx([1.0, 1.0], abs=1e-3)
+    assert _chromosome_table(*args)["ratio_pass"] is None
+
+
+def test_ratio_at_pass_variants_compares_x_with_the_same_sex_at_pass_variants():
+    lengths = {**LENGTHS, "chrX": 1_000_000}
+    c = Counters(n_samples=4, n_founders=4, n_trios=0, ab_bins=20)
+    c.chrom_nonref = {"chr1": np.array([3.0, 3.0, 3.0, 3.0]), "chrX": np.array([2, 2, 1, 1])}
+    c.chrom_gnomad_filtered = {"chrX": np.array([1, 0, 0, 0])}
+    ped = dataclasses.replace(Pedigree.unrelated(["a", "b", "c", "d"]), sex=np.array([2, 2, 1, 1], dtype=np.int8))
+    table = _chromosome_table(c, ped, lengths, GENOME, _bundle(), _ancestry(["AFR"] * 4), gnomad_status=True)
+    at_pass = dict(zip(table["names"], table["ratio_pass"]))
+    assert at_pass["chrX"] == pytest.approx([1 / 1.5, 2 / 1.5, 1.0, 1.0], abs=1e-3)
 
 
 def test_a_bundle_without_per_contig_sums_falls_back_to_the_cohort():

@@ -94,6 +94,13 @@ def test_chromosome_table_splits_calls_by_gnomad_status(novelty):
         assert row["calls"] == total
         for kind, n in calls.items():
             assert row[kind] == pytest.approx(n / total, abs=1e-4), (chrom, kind)
+    # Leaving calls at filtered and absent variants out can only lower an autosome's ratio.
+    table = result.chromosomes
+    for chrom, everything, at_pass in zip(table["names"], table["ratio"], table["ratio_pass"]):
+        assert len(at_pass) == len(everything)
+        if status[chrom]["pass"] < 1 and "X" not in chrom:
+            assert all(p <= e + 1e-9 for p, e in zip(at_pass, everything)), chrom
+            assert sum(at_pass) < sum(everything), chrom
 
 
 def test_windows_are_compared_with_gnomad_and_split_by_status(novelty, tiny):
@@ -116,6 +123,7 @@ def test_windows_are_compared_with_gnomad_and_split_by_status(novelty, tiny):
         assert row["absent"] == pytest.approx(calls["absent"] / calls["all"], abs=1e-4)
         exp = expected[(row["chrom"].removeprefix("chr"), row["start"] // 200_000)]
         assert row["ratio"] == pytest.approx(calls["all"] / n / exp, abs=1e-3)
+        assert row["ratio_pass"] == pytest.approx(calls["pass"] / n / exp, abs=1e-3)
 
 
 def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):

@@ -47,6 +47,7 @@
   .btn { font:500 13px var(--font); background:var(--bg); color:var(--ink); border:1px solid var(--line-strong); border-radius:var(--radius);
          padding:6px var(--s3); cursor:pointer; white-space:nowrap; }
   .btn:hover { border-color:var(--petrol); color:var(--petrol); }
+  .btn[aria-pressed="true"] { border-color:var(--petrol); color:var(--petrol); font-weight:600; }
   .btn:focus-visible, nav button:focus-visible, .info:focus-visible, th:focus-visible { outline:2px solid var(--petrol); outline-offset:2px; }
 
   /* Tabs: sticky, scroll sideways on a narrow screen instead of wrapping. */
@@ -186,6 +187,7 @@
   <section id="tab-genome-summary">
     <h2>Are variants distributed across chromosomes as expected?</h2>
     <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome, each chromosome against its own expectation. A cold column (with a gnomAD reference) is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
+    <div class="controls" id="chrom_controls"></div>
     <div class="plot" id="chrom_heat" style="min-height:460px"></div>
     <div class="plot" id="chrom_gnomad" style="min-height:300px"></div>
     <h2>Where is the genome incomplete?</h2>
@@ -477,22 +479,22 @@ const DOCS = {
     limits: 'Needs AD. Callers or filters that remove low-fraction hets truncate the error shape and hide errors. Errors with balanced fractions (paralogous mapping, duplications) are invisible. Counts singleton errors only.',
     src: 'docs/estimators/allele_fraction.md'},
   chrom_heat: {title: 'Observed over expected genotypes per chromosome',
-    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by that chromosome\'s own expectation, because chromosomes differ in GC content, gene density and selection. With a gnomAD bundle (version 5 or later) the expectation is gnomAD\'s density on the same chromosome and territory, for the sample\'s gnomAD group (the run\'s ancestry mix for admixed or unknown samples). Otherwise it is the median density on that chromosome of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The title names the reference used. The diverging colour runs from 0.4 (cold) through 1 to 1.6 (hot).',
-    read: 'A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. With a gnomAD reference, a cold column is a chromosome lost or thinned in calling for every sample. With the cohort median as reference every column centres on 1 by construction, so only sample-level events show. Click a cell to select the sample.',
+    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by that chromosome\'s own expectation, because chromosomes differ in GC content, gene density and selection. With a gnomAD bundle (version 5 or later) the expectation is gnomAD\'s density on the same chromosome and territory, for the sample\'s gnomAD group (the run\'s ancestry mix for admixed or unknown samples). Otherwise it is the median density on that chromosome of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The title names the reference used. With a gnomAD bundle of version 6 or later, the buttons above choose the count: calls at gnomAD PASS variants only (the default, because gnomAD\'s expectation sums its PASS variants only), or all calls. The diverging colour runs from 0.4 (cold) through 1 to 1.6 (hot).',
+    read: 'A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. With a gnomAD reference, a cold column is a chromosome lost or thinned in calling for every sample. With the cohort median as reference every column centres on 1 by construction, so only sample-level events show. A column hot under all calls but near 1 at PASS variants is excess at variants gnomAD filtered or lacks (see the bars below), not more real variation. Click a cell to select the sample.',
     theory: 'Observed and expected densities are measured over the same territory, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
     limits: 'An older gnomAD bundle or an empirical panel has no per-chromosome sums; the table then uses the cohort median (rebuild the bundle for per-chromosome gnomAD expectations). gnomAD exomes mix capture kits, so targets your kit captures poorly read as low on both sides.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   chrom_gnomad: {title: 'Calls per chromosome at variants gnomAD filtered or lacks',
     how: 'For each chromosome, the share of the cohort\'s non-reference genotype calls at variants gnomAD holds but failed in its own QC (filtered: mainly AS_VQSR and InbreedingCoeff), and at variants gnomAD does not hold at all (absent; this includes gnomAD\'s AC0 variants, which no gnomAD sample carries after its genotype filters). The rest, not drawn, are at gnomAD PASS variants. Needs a gnomAD bundle of version 6 or later, which records which of its variants were filtered.',
-    read: 'gnomAD\'s per-chromosome expectation counts PASS variants only, so a chromosome with a tall bar here reads hot in the heatmap above even when its calls at PASS variants match gnomAD. Tall filtered bars usually mean segmental duplications or paralogous genes in the targets (reads from several copies collapse onto one, and gnomAD\'s excess-heterozygosity filter catches them). A tall absent bar on one chromosome often points to a reference difference, such as a region GRCh38 falsely duplicates that one pipeline masked and the other did not.',
+    read: 'gnomAD\'s per-chromosome expectation counts PASS variants only, so a chromosome with a tall bar here reads hot in the heatmap above under all calls even when its calls at PASS variants match gnomAD (as the PASS view shows). Tall filtered bars usually mean segmental duplications or paralogous genes in the targets (reads from several copies collapse onto one, and gnomAD\'s excess-heterozygosity filter catches them). A tall absent bar on one chromosome often points to a reference difference, such as a region GRCh38 falsely duplicates that one pipeline masked and the other did not.',
     theory: 'If the callset matched gnomAD everywhere, a chromosome\'s observed over expected ratio would be about 1 / (pass share): the excess in the heatmap is roughly the filtered and absent share.',
     limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). Otherwise each window is divided by the median window (per targeted base on an exome). The title names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
+    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). With a version 6 or later bundle as well, the buttons above choose the count, as for the chromosome heatmap: calls at gnomAD PASS variants only (the default, like with like) or all calls; flags and regions.bed follow the PASS count. Otherwise each window is divided by the median window (per targeted base on an exome). The title names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
     read: 'Against gnomAD, a window near 1 has the variation gnomAD sees there, however gene-dense or diverse it is. Dropout windows (below 0.6) are regions where calling or capture failed in many samples: low mappability, a reference or liftover problem, targets this kit captures poorly. Excess windows (above 1.6) with a high share of calls at gnomAD-filtered variants are usually segmental duplications or paralogs, where mismapped reads make false variants; a high share at variants gnomAD lacks can be a reference artefact. A whole-genome offset (most windows at 1.1, say) is the cohort\'s overall level against gnomAD, as in the chromosome heatmap. Against the median window, windows also differ by gene content and diversity, so expect many more flags.',
     theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss. gnomAD\'s per-window expectation is the summed carrier frequency of its PASS variants in the window, the expected number of non-reference genotypes one person carries there.',
-    limits: 'gnomAD exomes mix capture kits, so a target few gnomAD kits capture well looks low on both sides and may not flag. gnomAD\'s expectation counts PASS variants only, so windows full of variants gnomAD filtered read as excess even when those variants are real. Sampled runs, and window sizes that are not a multiple of 100 kb, use the median window. X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
+    limits: 'gnomAD exomes mix capture kits, so a target few gnomAD kits capture well looks low on both sides and may not flag. gnomAD\'s expectation counts PASS variants only. Counting all calls, windows full of variants gnomAD filtered read as excess even when those variants are real; at PASS variants such windows are judged on their PASS calls alone, so a real excess there of variants gnomAD filtered is seen only under all calls. Sampled runs, and window sizes that are not a multiple of 100 kb, use the median window. X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
     src: 'docs/decisions/0023-window-expectations.md'},
   anc_pc12: {title: 'Ancestry: principal components 1 and 2',
     how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
@@ -811,18 +813,19 @@ function frequency() {
   } else empty('ab', `The allele-fraction estimator did not run: ${(r.skipped.find(k => k.estimator === 'allele_fraction') || {}).reason || 'needs AD in the VCF'}.`);
 }
 
+// What the chromosome heatmap and the window plot count against gnomAD:
+// calls at gnomAD PASS variants (the default, like with like against gnomAD's
+// PASS-only expectation) or all calls (decision 0025).
+let countView = 'pass';
+function showCountView(v) { countView = v; const r = R(); chromHeat(r); drawWindows(r); }
+const countSwitch = () => {
+  const pick = (v, label) => `<button class="btn" aria-pressed="${countView === v}" onclick="showCountView('${v}')">${label}</button>`;
+  return `<span>Count:</span>${pick('pass', 'Calls at gnomAD PASS variants')}${pick('all', 'All calls')}`;
+};
+
 function genome() {
   const r = R(), c = r.chromosomes;
-  const order = c.samples.map((_, i) => i);
-  draw('chrom_heat', [{type: 'heatmap', z: order.map(i => c.ratio.map(row => row[i])), x: c.names, y: order.map(i => c.samples[i]), zmin: 0.4, zmax: 1.6, zmid: 1,
-    colorscale: DIVERGING, colorbar: {title: {text: 'obs / exp', font: {size: 12}}, thickness: 10, outlinewidth: 0, tickvals: [0.4, 0.7, 1, 1.3, 1.6]},
-    hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
-    base(`Observed over expected (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 44, b: 40},
-      xaxis: {showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
-      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed', showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
-      shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
-  $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
-  $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
+  chromHeat(r);
   const st = c.gnomad_status;
   if (st) {
     // Autosomes only: the heatmap compares X with the same sex, not with gnomAD.
@@ -839,6 +842,26 @@ function genome() {
   drawWindows(r);
 }
 
+function chromHeat(r) {
+  const c = r.chromosomes;
+  const order = c.samples.map((_, i) => i);
+  const atPass = !!c.ratio_pass && countView === 'pass';
+  const z = atPass ? c.ratio_pass : c.ratio;
+  $('chrom_controls').innerHTML = c.ratio_pass
+    ? countSwitch()
+      + `<span>${atPass ? 'Calls at variants gnomAD filtered or lacks are left out, as gnomAD\'s expectation leaves them out.' : 'Every call, against gnomAD\'s PASS-only expectation: the excess includes calls where gnomAD\'s own QC failed.'}</span>`
+    : '';
+  draw('chrom_heat', [{type: 'heatmap', z: order.map(i => z.map(row => row[i])), x: c.names, y: order.map(i => c.samples[i]), zmin: 0.4, zmax: 1.6, zmid: 1,
+    colorscale: DIVERGING, colorbar: {title: {text: 'obs / exp', font: {size: 12}}, thickness: 10, outlinewidth: 0, tickvals: [0.4, 0.7, 1, 1.3, 1.6]},
+    hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
+    base(`Observed over expected${c.ratio_pass ? (atPass ? ', calls at gnomAD PASS variants' : ', all calls') : ''} (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 44, b: 40},
+      xaxis: {showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
+      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed', showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
+      shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
+  $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
+  $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));
+}
+
 // Chromosomes in karyotype order (1, 2, ..., 22, X, Y, M), with or without "chr".
 function chromRank(name) {
   const core = String(name).replace(/^chr/i, '').toUpperCase();
@@ -853,7 +876,10 @@ let winChrom = null;
 function focusWindows(chrom) { winChrom = chrom; drawWindows(R()); }
 
 function drawWindows(r) {
-  const w = r.windows || [];
+  // At PASS variants, each row's ratio and flag are its ratio_pass and flag_pass.
+  const hasPass = (r.windows || []).some(x => 'ratio_pass' in x), atPass = hasPass && countView === 'pass';
+  const w = (r.windows || []).map(x => atPass ? {...x, ratio: x.ratio_pass, flag: x.flag_pass, ratio_all: x.ratio} : x);
+  const switchHTML = hasPass ? countSwitch() : '';
   if (!w.length) { $('win_controls').innerHTML = ''; return empty('windows', 'No windows: the scan found no sites in the territory.'); }
   const chroms = [...new Set(w.map(x => x.chrom))].sort(byKaryotype);
   if (winChrom && !chroms.includes(winChrom)) winChrom = null;
@@ -863,8 +889,9 @@ function drawWindows(r) {
   const gnomad = (r.meta.window_reference || 'median window') !== 'median window';
   const ofWhat = gnomad ? 'of gnomAD\'s expectation' : 'of the median window';
   const yTitle = gnomad ? 'observed / gnomAD expected' : 'window / median window';
-  const titleOf = where => `${where}genotype density per window, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
-  const detail = x => [`<b>${span(x)}</b>`, `${fmt(x.ratio, 2)} ${ofWhat}`,
+  const titleOf = where => `${where}genotype density per window${hasPass ? (atPass ? ' at gnomAD PASS variants' : ', all calls') : ''}, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
+  const detail = x => [`<b>${span(x)}</b>`, `${fmt(x.ratio, 2)} ${ofWhat}${atPass ? ' at PASS variants' : ''}`,
+    x.ratio_all != null ? `${fmt(x.ratio_all, 2)} counting all calls` : '',
     x.target_bp != null ? `${count(x.target_bp)} targeted bases` : '',
     x.expected_per_person != null ? `${fmt(x.observed_per_person, 2)} calls per person; gnomAD expects ${fmt(x.expected_per_person, 2)}` : '',
     x.filtered != null ? `${fmt(100 * x.filtered, 1)}% of calls at gnomAD-filtered variants, ${fmt(100 * x.absent, 1)}% at variants not in gnomAD` : '',
@@ -908,7 +935,7 @@ function drawWindows(r) {
           font: {size: 12, color: C.petrol}, captureevents: true, hovertext: `Zoom in on ${esc(c)}`}))]}));
     el.on('plotly_clickannotation', ev => focusWindows(chroms[ev.index]));
     el.on('plotly_click', ev => ev.points && ev.points[0] && focusWindows(ev.points[0].customdata[0]));
-    $('win_controls').innerHTML = `<span>Whole genome, ${chroms.length} chromosomes in order. Click a chromosome label or window to see its windows from the p arm to the q arm.</span>`;
+    $('win_controls').innerHTML = switchHTML + `<span>Whole genome, ${chroms.length} chromosomes in order. Click a chromosome label or window to see its windows from the p arm to the q arm.</span>`;
     return;
   }
 
@@ -931,7 +958,7 @@ function drawWindows(r) {
       margin: {l: 62, r: withShare ? 62 : 18, t: 72, b: 56}, shapes: guides}))(layoutFor(v)));
   const nav = (c, label) => c ? `<button class="btn" onclick="focusWindows('${esc(c)}')">${label}</button>` : '';
   const flagged = v.filter(x => x.flag).length;
-  $('win_controls').innerHTML = `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`
+  $('win_controls').innerHTML = switchHTML + `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`
     + nav(chroms[k - 1], `‹ ${esc(chroms[k - 1] || '')}`) + nav(chroms[k + 1], `${esc(chroms[k + 1] || '')} ›`)
     + `<span>${esc(winChrom)}: ${v.length} windows, ${flagged} flagged.</span>`;
 }

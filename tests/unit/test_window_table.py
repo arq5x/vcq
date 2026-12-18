@@ -95,3 +95,25 @@ def test_rows_give_shares_at_filtered_and_absent_variants():
     assert rows[0]["filtered"] == 0.25 and rows[0]["absent"] == 0.05
     rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory)
     assert "filtered" not in rows[0]
+
+
+def test_windows_against_gnomad_also_give_a_ratio_and_flag_at_pass_variants():
+    """gnomAD's expectation counts its PASS variants only, so calls at variants it
+    filtered or lacks are left out of ``ratio_pass`` (decision 0025)."""
+    territory = Territory.from_regions([("chr1", 1, 3 * W)], GENOME)
+    # 4 people, 10 expected per person everywhere. Window 0 is excess only through
+    # calls at filtered variants; window 1 hides a dropout behind absent ones; window 2 is plain.
+    c = _counters({("chr1", 0): 80, ("chr1", 1): 28, ("chr1", 2): 40},
+                  filtered={("chr1", 0): 40}, absent={("chr1", 1): 12})
+    bundle = _Bundle({("1", 0): 10.0, ("1", 1): 10.0, ("1", 2): 10.0})
+    config = RunConfig(genome=GENOME, window=W, known_filtered=KnownVariants.from_keys([]))
+    rows, _ = _window_table(c, config, bundle, territory, n_samples=4)
+    assert [r["ratio"] for r in rows] == [2.0, 0.7, 1.0]
+    assert [r["flag"] for r in rows] == ["excess", "", ""]
+    assert [r["ratio_pass"] for r in rows] == [1.0, 0.4, 1.0]
+    assert [r["flag_pass"] for r in rows] == ["", "dropout", ""]
+    # Without filtered keys there is no split, and against the median window no gnomAD expectation.
+    rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), bundle, territory, n_samples=4)
+    assert "ratio_pass" not in rows[0] and "flag_pass" not in rows[0]
+    rows, _ = _window_table(c, config, None, territory)
+    assert "ratio_pass" not in rows[0]

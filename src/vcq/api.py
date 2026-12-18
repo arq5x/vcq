@@ -1008,6 +1008,10 @@ def _chromosome_table(
     lacks. gnomAD's expectation counts PASS variants only, so a hot column
     driven by the last two is calls where gnomAD's own QC failed or that it
     never saw (segmental duplications, paralogs, reference artefacts).
+    ``ratio_pass`` then repeats ``ratio`` with those calls left out of each
+    sample's count, so it compares like with like (X: against the same
+    sex's median at PASS variants); it is ``None`` without
+    ``gnomad_status`` (docs/decisions/0025).
     """
     n_samples = len(ped.samples)
     names = [n for n in c.chrom_nonref if lengths.get(n, 0) > 0]
@@ -1046,17 +1050,31 @@ def _chromosome_table(
                 expected[i, members] = medians[n]
             by_group[group_names[g]] = medians
 
-    ratio = []
-    for n in names:
-        if genome.is_x(n):
-            row = np.ones(n_samples)
-            for sex in np.unique(ped.sex):
-                mask = ped.sex == sex
-                row[mask] = density[n][mask] / max(1e-9, np.median(density[n][mask]))
-        else:
-            exp = expected[autosomes.index(n)]
-            row = np.divide(density[n], exp, out=np.zeros(n_samples), where=exp > 0)
-        ratio.append(np.round(row, 3).tolist())
+    def ratios(density: dict[str, np.ndarray]) -> list[list[float]]:
+        rows = []
+        for n in names:
+            if genome.is_x(n):
+                row = np.ones(n_samples)
+                for sex in np.unique(ped.sex):
+                    mask = ped.sex == sex
+                    row[mask] = density[n][mask] / max(1e-9, np.median(density[n][mask]))
+            else:
+                exp = expected[autosomes.index(n)]
+                row = np.divide(density[n], exp, out=np.zeros(n_samples), where=exp > 0)
+            rows.append(np.round(row, 3).tolist())
+        return rows
+
+    ratio = ratios(density)
+    # gnomAD's expectation sums its PASS variants only, so counting every call
+    # against it reads calls at variants gnomAD filtered or lacks as excess.
+    ratio_pass = None
+    if gnomad_status:
+        empty = np.zeros(n_samples)
+        ratio_pass = ratios({
+            n: (c.chrom_nonref[n] - c.chrom_gnomad_filtered.get(n, empty) - c.chrom_novel.get(n, empty))
+            / (lengths[n] / 1e6)
+            for n in names
+        })
     if use_bundle:
         reference = "gnomAD per chromosome"
     elif provider is not None:
@@ -1073,7 +1091,7 @@ def _chromosome_table(
             share = (lambda x: round(x / calls, 4)) if calls else (lambda x: None)
             status[n] = {"calls": calls, "pass": share(calls - filtered - absent),
                          "filtered": share(filtered), "absent": share(absent)}
-    return {"names": names, "samples": list(ped.samples), "ratio": ratio,
+    return {"names": names, "samples": list(ped.samples), "ratio": ratio, "ratio_pass": ratio_pass,
             "expected_per_mb": {k: round(v, 3) for k, v in by_group.get("cohort", {}).items()},
             "reference": reference,
             "expected_by_group": {g: {k: round(v, 3) for k, v in d.items()} for g, d in by_group.items()},
@@ -1103,6 +1121,13 @@ def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float 
     return off, occupancy
 
 
+def _window_flag(ratio: float | None) -> str:
+    """``dropout`` below 0.6, ``excess`` above 1.6, else empty."""
+    if ratio is None:
+        return ""
+    return "dropout" if ratio < 0.6 else ("excess" if ratio > 1.6 else "")
+
+
 def _window_table(
     c: Counters, config: RunConfig, provider, territory: Territory | None = None,
     n_samples: int = 0, sampled: bool = False,
@@ -1122,7 +1147,10 @@ def _window_table(
 
     With ``known_filtered`` in ``config``, rows also give the share of the
     window's calls at variants gnomAD filtered (``filtered``) and at
-    variants it lacks (``absent``).
+    variants it lacks (``absent``). Against gnomAD, they then also give
+    ``ratio_pass`` and ``flag_pass``: the same with those calls left out,
+    since gnomAD's expectation counts its PASS variants only
+    (docs/decisions/0025). ``regions.bed`` uses these when present.
 
     Returns
     -------
@@ -1155,16 +1183,20 @@ def _window_table(
         chrom, idx = key
         window = c.window_counts[key]
         r = None if np.isnan(ratio[i]) else round(float(ratio[i]), 3)
-        flag = "" if r is None else ("dropout" if r < 0.6 else ("excess" if r > 1.6 else ""))
         row = {"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
                "sites": int(window[0]),
-               "nonref_genotypes": int(counts[i]), "ratio": r, "flag": flag}
+               "nonref_genotypes": int(counts[i]), "ratio": r, "flag": _window_flag(r)}
         if expected is not None:
             row["expected_per_person"] = float(f"{exp[i]:.4g}")
             row["observed_per_person"] = float(f"{counts[i] / n_samples:.4g}")
         if status and len(window) > 3:
             row["filtered"] = round(float(window[2] / counts[i]), 4) if counts[i] else None
             row["absent"] = round(float(window[3] / counts[i]), 4) if counts[i] else None
+            if expected is not None:
+                # gnomAD's expectation sums its PASS variants only (decision 0025).
+                at_pass = (counts[i] - window[2] - window[3]) / n_samples
+                rp = round(float(at_pass / exp[i]), 3) if exp[i] > 0 else None
+                row["ratio_pass"], row["flag_pass"] = rp, _window_flag(rp)
         if exome:
             row["target_bp"] = int(target_bp[key])
         rows.append(row)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Chromosomes and windows at gnomAD PASS variants** (decision 0025, JSON
+  schema 15). gnomAD's expectations count its PASS variants only, so with
+  a version 6 or later gnomAD bundle the chromosome table gains
+  `ratio_pass` (each sample's ratio with calls at variants gnomAD filtered
+  or lacks left out) and window rows compared with gnomAD gain
+  `ratio_pass` and `flag_pass`. The heatmap and window plot show the PASS
+  count by default, with one switch to all calls (`ratio` and `flag`,
+  unchanged). `regions.bed` uses the PASS flags when present.
 - **Frequency spectrum as shares of variants.** A second plot under "Does
   the frequency spectrum have the expected shape and size?" shows each bin
   of the number of individuals as its share of all variants, with the

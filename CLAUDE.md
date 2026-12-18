@@ -94,7 +94,8 @@ ruff check src tests && ruff format --check src tests
   sample's group (bundle version 5), else the same chromosome's ancestry-
   group median (decision 0022). With a version 6 bundle the table also
   splits each chromosome's calls into gnomAD PASS, filtered and absent
-  variants. Accessible-base denominators and a GC residual diagnostic are
+  variants, and the heatmap shows each sample's ratio at PASS variants by
+  default (decision 0025). Accessible-base denominators and a GC residual diagnostic are
   deferred.
 
 ## What the prototype has not seen
