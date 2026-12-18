@@ -132,3 +132,19 @@ def test_combine_merges_regions_and_accepts_none(tmp_path):
 
 def test_shipped_is_none_without_a_bundled_file():
     assert DifficultRegions.shipped(SIMULATED) is None
+
+
+def test_tab_separated_label_keeps_its_spaces(tmp_path):
+    p = write(tmp_path, "chr6\t0\t10\tsegdup\t6p21.3\t6p21.3 (MHC, including the HLA genes)\n")
+    dr = DifficultRegions.from_beds([p], GRCH38, with_par=False)
+    assert by_key(dr)["locus:6p21.3"].label == "6p21.3 (MHC, including the HLA genes)"
+    assert by_key(dr)["locus:6p21.3"].category == "locus"
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["chr1\t5\n", "chr1\t10\t10\tsegdup\n", "chr1\t0\t10\tbogus\n", "chr1\t0\t10\tlocus\n"],
+)
+def test_bad_lines_raise_usage_error_with_location(tmp_path, line):
+    with pytest.raises(UsageError, match=r"d\.bed:1"):
+        DifficultRegions.from_beds([write(tmp_path, line)], GRCH38)
