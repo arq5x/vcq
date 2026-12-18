@@ -68,6 +68,8 @@
              margin:var(--s7) 0 0; padding-top:var(--s5); border-top:1px solid var(--line); }
   section > .eyebrow:first-child { margin-top:0; padding-top:0; border-top:0; }
   p.lead { color:var(--muted); margin:0 0 var(--s3); max-width:78ch; }
+  h3.sub { font:500 16px/1.3 var(--display); margin:var(--s5) 0 var(--s2); }
+  h3.sub:empty, p.lead:empty { display:none; }
 
   /* Summary: context numbers, then one card per estimator. */
   .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap:1px; background:var(--line);
@@ -194,6 +196,17 @@
     <p class="lead">Each window's non-reference genotype calls against gnomAD's expectation for the same targeted bases (with a version 7 gnomAD bundle; otherwise against the median window). Windows below 0.6 are flagged as dropout and exported to <code>regions.bed</code>.</p>
     <div class="controls" id="win_controls"></div>
     <div class="plot" id="windows" style="min-height:420px"></div>
+    <h2>Which regions were set aside, and how does the caller do there?</h2>
+    <p class="lead">Segmental duplications, false duplications, centromeres, telomeres, the PAR and named loci are left out of every estimate and view above and on the other tabs. Here each is read on its own beside the main slice (everything else): its calls per person per Mb against expectation, the share of its calls gnomAD filtered or lacks, Ti/Tv, het/hom and the allele fraction of its hets. Click a row for its detail; a region's name links to its description.</p>
+    <div id="difficult_note"></div>
+    <div class="controls" id="difficult_controls"></div>
+    <div class="scroll"><table id="difficult_rows"></table></div>
+    <h3 class="sub" id="difficult_title"></h3>
+    <div class="scroll"><table id="difficult_compare"></table></div>
+    <div class="plot" id="difficult_bins" style="min-height:320px;margin-top:var(--s4)"></div>
+    <p class="lead" id="difficult_intervals_note" style="margin-top:var(--s4)"></p>
+    <div class="scroll"><table id="difficult_intervals"></table></div>
+    <div class="plot" id="difficult_samples" style="min-height:340px;margin-top:var(--s4)"></div>
   </section>
 
   <section id="tab-sample-summary">
@@ -582,6 +595,31 @@ const DOCS = {
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
+  difficult_rows: {title: 'Difficult regions beside the main slice',
+    how: 'One row for the main slice (the territory less every difficult region), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s territory (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the main slice\'s ("ratio vs main slice"), and the main row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; a region\'s name links to its description.',
+    read: 'None of these regions counts toward any estimate, window or chromosome view in this report: this table shows what was set aside. A region with a ratio well above 1 and a high share of calls gnomAD filtered is where mismapped reads from paralogous copies make false variants (segmental duplications, false duplications); a ratio well below 1 is where the caller loses calls (centromeres, low mappability). Ti/Tv well below the main slice\'s and a median het allele fraction far from 0.5 also point to artefacts. Against the main slice, a ratio away from 1 can be real biology (a locus that is more or less diverse than the genome), so read it beside the filtered share and Ti/Tv.',
+    theory: 'Difficult regions are where short reads map ambiguously or the reference is wrong, so calls there follow different error processes from the rest of the genome. Setting them aside keeps the main estimates about the main slice, and reading each region on its own shows how the caller does there without letting it bias the rest.',
+    limits: 'The expectation is a mean over the cohort\'s ancestry mix; small loci rest on few calls. Against the main slice, a region\'s real diversity and its errors are not separated.',
+    src: 'docs/difficult-regions.md'},
+  difficult_compare: {title: 'One region\'s numbers beside the main slice\'s',
+    how: 'The clicked region\'s row of the table above, set beside the main slice\'s, one measure per line: Mb in the territory, calls per person per Mb, gnomAD\'s expectation (version 8 bundles), the ratio (all calls, and at gnomAD PASS variants where the bundle records filtered variants), the shares of calls at variants gnomAD filtered or lacks, Ti/Tv, het/hom and the median allele fraction of hets.',
+    read: 'The main slice is the reference point for every measure: a region that differs from it on the ratio, the filtered share, Ti/Tv and the het allele fraction together is a region where calls are less reliable; one that differs on the ratio alone may simply be more or less diverse.',
+    src: 'docs/difficult-regions.md'},
+  difficult_bins: {title: 'Calls per person along a region',
+    how: 'The clicked region\'s span cut into bins (10 kb for a named locus, 100 kb for a whole category), one track per chromosome in genome order on a shared position axis. Blue is the cohort\'s non-reference genotype calls per person in the bin\'s bases in the territory; with a gnomAD bundle of version 8, the dashed orange line is gnomAD\'s expected non-reference genotypes per person over the same bases. Against the main slice there is no expected line (hover gives each bin\'s calls per Mb over the main slice\'s as its ratio). With a bundle that records gnomAD\'s filtered variants, the black line on the right axis is the share of the bin\'s calls at variants gnomAD filtered or lacks, as in the zoomed window plot. Gaps between bins outside the region break the lines.',
+    read: 'Where blue runs above the dashed line the callset has more calls than gnomAD expects; if the black line rises there too, the excess is at variants gnomAD failed in its own QC or never saw, which usually means mismapped reads. A stretch where blue drops to zero while gnomAD expects calls is lost to calling. Bins at the edge of a region hold fewer bases, so their counts are lower on both lines.',
+    limits: 'Per-bin tallies are cohort totals, so a bin cannot be traced to one sample here (see the ranked samples below). Bins with few bases are noisy.',
+    src: 'docs/difficult-regions.md'},
+  difficult_intervals: {title: 'A region\'s intervals ranked by excess',
+    how: 'Each interval of the clicked region in the run\'s territory (BED-style: 0-based start, exclusive end), with the cohort\'s calls per person there, gnomAD\'s expected calls per person (version 8 bundles), the ratio (against gnomAD, or the interval\'s calls per person per Mb over the main slice\'s) and the shares of its calls at variants gnomAD filtered or lacks. Ranked by ratio, highest first; the 50 highest are listed, and the CSV export (like difficult_intervals.tsv in the run\'s output) holds every interval.',
+    read: 'The top of the list is where the excess concentrates: for segmental duplications, the copies whose reads collapse onto one another worst. An interval with a high ratio and a high filtered share is almost surely artefact; a high ratio with calls at gnomAD PASS variants may be real variation gnomAD also sees.',
+    limits: 'Short intervals rest on few calls, so their ratios are noisy; read the calls per person beside the ratio.',
+    src: 'docs/difficult-regions.md'},
+  difficult_samples: {title: 'Each sample\'s calls in a region, ranked',
+    how: 'One point per sample: its non-reference genotype calls in the clicked region against its own expectation, ranked from the highest ratio to the lowest. With a gnomAD bundle of version 8 the expectation is gnomAD\'s for the sample\'s predicted ancestry group (the run\'s mix for admixed or unknown samples); otherwise it is the sample\'s own calls per Mb in the main slice, so a sample that is high everywhere does not stand out. Click a point to select the sample in every view.',
+    read: 'Samples at either end stand apart from the cohort in this region: an inversion haplotype carrier at 17q21.31 (MAPT), a copy-number difference at SMN1/SMN2, an unusual HLA haplotype, or a sample-level calling problem. Select one and follow it in the other tabs to tell a region-specific event from a sample that is off everywhere.',
+    limits: 'Small loci rest on few calls per sample, so the ranks at the extremes are noisy.',
+    src: 'docs/difficult-regions.md'},
   ctrl_bar: {title: 'Positive controls by outcome',
     how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. With --reference, a control not found at its own site is also matched as a haplotype against its sample\'s calls within 100 bases (detected, different representation), and a control whose reference allele is not the reference sequence is labelled reference differs. Recall is detected over controls whose sample is present (outside-target and reference-differs controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
     read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
@@ -640,7 +678,10 @@ const empty = (id, msg) => {
   el.classList.toggle('is-empty', true); el.classList.toggle('is-hidden', !msg);
 };
 
-function table(id, rows, cols, onRow) {
+// opts (all optional): rowKey, the field a row click passes to onRow and
+// that marks the chosen row (default: sample, marked when selected); chosen,
+// the rowKey value to mark; cell, column to a function giving its cell's HTML.
+function table(id, rows, cols, onRow, opts = {}) {
   const el = $(id);
   docFor(id, el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('scroll') ? el.parentNode : el);
   // An empty table hides with its "About" control and export bar.
@@ -652,11 +693,12 @@ function table(id, rows, cols, onRow) {
   exportBar(id, el, rows.length);
   const numeric = Object.fromEntries(cols.map(c => [c, rows.some(r => typeof r[c] === 'number') && rows.every(r => r[c] == null || typeof r[c] === 'number')]));
   let sortKey = null, asc = true;
+  const rowKey = opts.rowKey || 'sample', chosen = opts.rowKey ? opts.chosen : selected, cell = opts.cell || {};
   const render = () => {
     const data = sortKey ? [...rows].sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * (asc ? 1 : -1)) : rows;
     el.innerHTML = '<thead><tr>' + cols.map(c => `<th data-k="${c}" tabindex="0" class="${numeric[c] ? 'num' : ''}${sortKey === c ? ' sorted' + (asc ? '' : ' desc') : ''}">${c.replace(/_/g, ' ')}</th>`).join('') + '</tr></thead><tbody>' +
-      data.map(r => `<tr data-s="${r.sample ?? ''}" class="${r.sample && r.sample === selected ? 'sel' : ''}">` +
-        cols.map(c => `<td${numeric[c] ? ' class="num"' : ''}>${typeof r[c] === 'number' && !Number.isInteger(r[c]) ? fmt(r[c], 3) : typeof r[c] === 'number' ? r[c].toLocaleString() : (r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</tbody>';
+      data.map(r => `<tr data-s="${r[rowKey] ?? ''}" class="${r[rowKey] && r[rowKey] === chosen ? 'sel' : ''}">` +
+        cols.map(c => `<td${numeric[c] ? ' class="num"' : ''}>${cell[c] ? cell[c](r) : typeof r[c] === 'number' && !Number.isInteger(r[c]) ? fmt(r[c], 3) : typeof r[c] === 'number' ? r[c].toLocaleString() : (r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</tbody>';
     el.querySelectorAll('th').forEach(th => {
       th.onclick = () => { asc = sortKey === th.dataset.k ? !asc : true; sortKey = th.dataset.k; render(); };
       th.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); th.onclick(); } };
@@ -738,6 +780,8 @@ function overview() {
   if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
   const nv = m.novelty;
   if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants are listed in novel_sites.tsv.`);
+  const unseen = m.bundle_unseen_contigs || [];
+  if (unseen.length) v.push(`The expectations bundle was built without ${unseen.join(', ')}, so on ${unseen.length === 1 ? 'that contig' : 'those contigs'} the panel's density over all the contigs it holds stands in for its own.`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
   $('verdicts').innerHTML = v.map(x => `<li>${x}</li>`).join('') + dim.map(x => `<li class="dim">${x}</li>`).join('');
   agreement('agree_fp', r, 'fp_per_mb', 'False positives per sample per Mb', 'false-positive calls per sample per Mb');
@@ -817,7 +861,7 @@ function frequency() {
 // calls at gnomAD PASS variants (the default, like with like against gnomAD's
 // PASS-only expectation) or all calls (decision 0025).
 let countView = 'pass';
-function showCountView(v) { countView = v; const r = R(); chromHeat(r); drawWindows(r); }
+function showCountView(v) { countView = v; const r = R(); chromHeat(r); drawWindows(r); difficult(r); }
 const countSwitch = () => {
   const pick = (v, label) => `<button class="btn" aria-pressed="${countView === v}" onclick="showCountView('${v}')">${label}</button>`;
   return `<span>Count:</span>${pick('pass', 'Calls at gnomAD PASS variants')}${pick('all', 'All calls')}`;
@@ -840,6 +884,7 @@ function genome() {
         yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
   } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
   drawWindows(r);
+  difficult(r);
 }
 
 function chromHeat(r) {
@@ -961,6 +1006,144 @@ function drawWindows(r) {
   $('win_controls').innerHTML = switchHTML + `<button class="btn" onclick="focusWindows(null)">← Whole genome</button>`
     + nav(chroms[k - 1], `‹ ${esc(chroms[k - 1] || '')}`) + nav(chroms[k + 1], `${esc(chroms[k + 1] || '')} ›`)
     + `<span>${esc(winChrom)}: ${v.length} windows, ${flagged} flagged.</span>`;
+}
+
+// Difficult regions (docs/superpowers/specs/2026-12-18-difficult-regions-design.md):
+// each region's calls beside the main slice's, then the clicked region in
+// detail. Everything drawn is read from the JSON's difficult section; rows,
+// bins and samples are only ordered here.
+let diffKey = null;
+function showDifficult(key) { if (key && key !== 'main') { diffKey = key; difficult(R()); } }
+const escHTML = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const DIFF_TOP = 50;  // intervals listed; the table's CSV and difficult_intervals.tsv hold all of them
+function difficultOff(msg) {
+  $('difficult_note').innerHTML = `<p class="notice">${msg}</p>`;
+  ['difficult_controls', 'difficult_title', 'difficult_intervals_note'].forEach(id => { $(id).innerHTML = ''; });
+  ['difficult_rows', 'difficult_compare', 'difficult_intervals'].forEach(id => table(id, []));
+  ['difficult_bins', 'difficult_samples'].forEach(id => empty(id, ''));
+}
+function difficult(r) {
+  const d = r.difficult;
+  if (!d) return difficultOff('This report predates the difficult-region split (report schema 16): nothing was set aside, and every estimate covers the whole territory. Rerun with a current vcq to see this section.');
+  if (d.status !== 'on') return difficultOff(`The difficult-region split was off for this run (${escHTML(String(d.status).replace(/^off:\s*/, ''))}): nothing was set aside, and every estimate covers the whole territory.`);
+  // Against gnomAD's per-region expectation, or (no per-region sums in the
+  // bundle) against the main slice's own rate, with no expected line.
+  const gnomad = d.reference === 'gnomAD', vs = gnomad ? 'vs gnomAD' : 'vs main slice';
+  const hasPass = d.rows.some(x => x.ratio_pass != null), atPass = hasPass && countView === 'pass';
+  const hasShare = d.rows.some(x => x.filtered != null);
+  const ratioKey = `ratio_${vs.replace(/ /g, '_')}${atPass ? '_at_PASS_variants' : ''}`;
+  // The main slice first, then categories, then named loci, each in the JSON's order.
+  const rank = x => x.key === 'main' ? 0 : x.category === 'locus' ? 2 : 1;
+  const rows = [...d.rows].sort((a, b) => rank(a) - rank(b));
+  const main = rows.find(x => x.key === 'main') || rows[0];
+  if (!rows.some(x => x.key === diffKey && x.key !== 'main')) diffKey = (rows.find(x => x.key !== 'main') || {}).key || null;
+  const link = x => x.doc ? `<a href="${escHTML(x.doc)}" title="${escHTML(x.doc)} in the vcq repository" onclick="event.stopPropagation()">${escHTML(x.label)}</a>` : escHTML(x.label);
+  const ter = r.meta.territory || {};
+  $('difficult_note').innerHTML = `<p class="notice">${ter.difficult_autosome_mb != null ? `${fmt(ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb set aside from a territory of ${fmt(ter.main_autosome_mb + (ter.main_x_mb || 0) + ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb. ` : ''}`
+    + (gnomad ? 'Each region is read against gnomAD\'s expected non-reference genotypes per person over the same bases.'
+      : 'The bundle holds no per-region gnomAD expectation, so each region is read against the main slice\'s own calls per person per Mb (each ratio is vs main slice).') + '</p>';
+  $('difficult_controls').innerHTML = hasPass ? countSwitch() + `<span>${atPass ? 'Ratios count calls at gnomAD PASS variants only.' : 'Ratios count every call.'}</span>` : '';
+  table('difficult_rows', rows.map(x => ({key: x.key, region: x.label, category: x.category, Mb: x.mb, calls_per_person_per_Mb: x.calls_per_person_per_mb,
+    ...(gnomad ? {gnomAD_expected_per_person_per_Mb: x.expected_per_person_per_mb} : {}), [ratioKey]: atPass ? x.ratio_pass : x.ratio,
+    ...(hasShare ? {share_gnomAD_filtered: x.filtered, share_not_in_gnomAD: x.absent} : {}),
+    'Ti/Tv': x.titv, 'het/hom': x.het_hom, median_het_allele_fraction: x.median_het_ab, doc: x.doc})),
+    ['region', 'category', 'Mb', 'calls_per_person_per_Mb', ...(gnomad ? ['gnomAD_expected_per_person_per_Mb'] : []), ratioKey,
+      ...(hasShare ? ['share_gnomAD_filtered', 'share_not_in_gnomAD'] : []), 'Ti/Tv', 'het/hom', 'median_het_allele_fraction'],
+    showDifficult, {rowKey: 'key', chosen: diffKey, cell: {region: x => link(rows.find(y => y.key === x.key))}});
+  const row = rows.find(x => x.key === diffKey);
+  if (!row) {
+    ['difficult_title', 'difficult_intervals_note'].forEach(id => { $(id).innerHTML = ''; });
+    ['difficult_compare', 'difficult_intervals'].forEach(id => table(id, []));
+    ['difficult_bins', 'difficult_samples'].forEach(id => empty(id, ''));
+    return;
+  }
+  $('difficult_title').innerHTML = `${link(row)} (${escHTML(row.category)}) beside the main slice`;
+  const measure = (name, f) => ({measure: name, this_region: f(row), main_slice: f(main)});
+  table('difficult_compare', [
+    measure('Mb in the territory', x => x.mb),
+    measure('calls per person per Mb', x => x.calls_per_person_per_mb),
+    gnomad && measure('gnomAD expected per person per Mb', x => x.expected_per_person_per_mb),
+    measure(`ratio ${vs}, all calls`, x => x.ratio),
+    hasPass && measure(`ratio ${vs}, calls at gnomAD PASS variants`, x => x.ratio_pass),
+    hasShare && measure('share of calls at gnomAD-filtered variants', x => x.filtered),
+    hasShare && measure('share of calls at variants not in gnomAD', x => x.absent),
+    measure('Ti/Tv', x => x.titv), measure('het/hom', x => x.het_hom), measure('median allele fraction of hets', x => x.median_het_ab),
+  ].filter(Boolean));
+  difficultBins(d, row, gnomad, vs);
+  const all = (d.intervals || {})[row.key] || [];
+  const ivRow = x => ({chrom: x.chrom, start: x.start, end: x.end, calls_per_person: x.calls_per_person,
+    ...(gnomad ? {gnomAD_expected_per_person: x.expected_per_person} : {}), [`ratio_${vs.replace(/ /g, '_')}`]: x.ratio,
+    ...(hasShare ? {share_gnomAD_filtered: x.filtered, share_not_in_gnomAD: x.absent} : {})});
+  table('difficult_intervals', all.slice(0, DIFF_TOP).map(ivRow));
+  if (all.length) {
+    // The CSV behind the table holds every interval, not only those listed.
+    EXPORTS.difficult_intervals = {rows: all.map(ivRow), cols: Object.keys(ivRow(all[0]))};
+    exportBar('difficult_intervals', $('difficult_intervals'), all.length);
+  }
+  $('difficult_intervals_note').innerHTML = all.length ? `${escHTML(row.label)}: ${all.length > DIFF_TOP ? `the top ${DIFF_TOP} of ${count(all.length)} intervals` : `${count(all.length)} interval${all.length === 1 ? '' : 's'}`}, ranked by ratio ${vs} (${gnomad ? 'calls per person over gnomAD\'s expectation' : 'calls per person per Mb over the main slice\'s'}, cohort totals).`
+    + (all.length > DIFF_TOP ? ' Download the CSV (or difficult_intervals.tsv in the run\'s output) for all of them.' : '') : '';
+  difficultSamples(r, d, row, gnomad, vs);
+}
+// Calls per person along a region's bins, one track per chromosome in genome
+// order, against gnomAD's expectation where the bundle gives one, with the
+// share of calls gnomAD filtered or lacks on the right axis as the zoomed
+// window plot draws it. Each track is a few line traces (WebGL past 2,000
+// bins), so a category's thousands of bins stay responsive.
+function difficultBins(d, row, gnomad, vs) {
+  const bins = (d.bins || {})[row.key] || [];
+  if (!bins.length) return empty('difficult_bins', `${escHTML(row.label)} has no bases in this run's territory.`);
+  const chroms = [...new Set(bins.map(b => b.chrom))].sort(byKaryotype), n = chroms.length;
+  const kind = bins.length > 2000 ? 'scattergl' : 'scatter', withShare = bins.some(b => b.filtered != null);
+  const kb = Math.round((bins[0].end - bins[0].start) / 1e3);
+  const ref = k => k === 1 ? 'y' : `y${k}`, axisKey = k => k === 1 ? 'yaxis' : `yaxis${k}`;
+  const gap = n > 1 ? Math.min(0.04, 0.3 / (n - 1)) : 0, h = (1 - gap * (n - 1)) / n;
+  const traces = [], axes = {};
+  const detail = b => [`<b>${escHTML(b.chrom)}:${count(b.start + 1)}–${count(b.end)}</b>`, `${fmt(b.calls_per_person, 2)} calls per person`
+    + (b.expected_per_person != null ? `; gnomAD expects ${fmt(b.expected_per_person, 2)}` : ''), `ratio ${vs}: ${fmt(b.ratio, 2)}`,
+    b.filtered != null ? `${fmt(100 * b.filtered, 1)}% of calls at gnomAD-filtered variants, ${fmt(100 * b.absent, 1)}% at variants not in gnomAD` : ''].filter(Boolean).join('<br>');
+  chroms.forEach((c, i) => {
+    const v = bins.filter(b => b.chrom === c), k = 2 * i + 1;
+    // A gap between bins (bases outside the region) breaks the line rather than bridging it.
+    const along = f => v.flatMap((b, j) => j && b.start > v[j - 1].end ? [null, f(b)] : [f(b)]);
+    const x = along(b => (b.start + b.end) / 2e6);
+    traces.push({type: kind, mode: 'lines+markers', name: 'calls per person', legendgroup: 'obs', showlegend: i === 0, x, y: along(b => b.calls_per_person),
+      yaxis: ref(k), line: {color: C.petrol, width: 1.5}, marker: {size: 3, color: C.petrol}, customdata: along(detail), hovertemplate: '%{customdata}<extra></extra>'});
+    if (gnomad) traces.push({type: kind, mode: 'lines', name: 'gnomAD expected per person', legendgroup: 'exp', showlegend: i === 0, x, y: along(b => b.expected_per_person),
+      yaxis: ref(k), line: {color: C.rust, width: 1.5, dash: 'dash'}, hoverinfo: 'skip'});
+    if (withShare) traces.push({type: kind, mode: 'lines', name: '% of calls gnomAD filtered or lacks', legendgroup: 'share', showlegend: i === 0, x,
+      y: along(b => b.filtered != null ? 100 * (b.filtered + b.absent) : null), yaxis: ref(k + 1), line: {color: INK, width: 1}, hoverinfo: 'skip'});
+    const top = 1 - i * (h + gap);
+    axes[axisKey(k)] = Object.assign({}, AXIS, {domain: [Math.max(0, top - h), top], rangemode: 'tozero', nticks: 3, tickfont: {size: 10},
+      title: {text: escHTML(String(c).replace(/^chr/i, '')), font: {size: 12, color: C.petrol}}});
+    if (withShare) axes[axisKey(k + 1)] = {overlaying: ref(k), side: 'right', range: [0, 100], tickvals: [0, 50, 100], ticksuffix: '%',
+      showgrid: false, zeroline: false, tickfont: {size: 10, color: C.muted}};
+  });
+  const lo = Math.min(...bins.map(b => b.start)) / 1e6, hi = Math.max(...bins.map(b => b.end)) / 1e6;
+  const layout = base(`${row.label}: calls per person in ${kb} kb bins${gnomad ? ', against gnomAD\'s expectation' : ' (no gnomAD expectation: read against the main slice)'}`, {
+    height: Math.max(320, 130 + 60 * n), legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
+    xaxis: {title: axisTitle(`position (Mb)${n > 1 ? ', one track per chromosome' : ''}`), range: [lo, hi], anchor: ref(2 * (n - 1) + 1)},
+    margin: {l: 62, r: withShare ? 52 : 18, t: 72, b: 52}});
+  draw('difficult_bins', traces, Object.assign(layout, axes));
+}
+// Each sample's calls in the region against its own expectation, ranked
+// highest first; clicking a sample selects it in every view.
+function difficultSamples(r, d, row, gnomad, vs) {
+  const s = (d.samples || {})[row.key];
+  const ranked = s ? r.samples.map((x, i) => ({sample: x.sample, ratio: s.ratio[i], rate: s.calls_per_mb[i]})).filter(x => x.ratio != null).sort((a, b) => b.ratio - a.ratio) : [];
+  if (!ranked.length) return empty('difficult_samples', `No sample has a ratio ${vs} in ${escHTML(row.label)}.`);
+  const kind = ranked.length > 5000 ? 'scattergl' : 'scatter', x = ranked.map((_, i) => i + 1);
+  const traces = [{type: kind, mode: 'markers', name: 'samples', x, y: ranked.map(p => p.ratio), customdata: ranked.map(p => p.sample),
+    text: ranked.map(p => `<b>${escHTML(p.sample)}</b><br>ratio ${vs}: ${fmt(p.ratio, 2)}<br>${fmt(p.rate, 1)} calls per Mb`),
+    hovertemplate: '%{text}<extra></extra>', marker: {size: 7, color: C.petrol, opacity: 0.8, line: {width: 0.5, color: '#FFFFFF'}}}];
+  const at = ranked.findIndex(p => p.sample === selected);
+  if (at >= 0) traces.push({type: kind, mode: 'markers', name: 'selected', x: [at + 1], y: [ranked[at].ratio], hoverinfo: 'skip', marker: SELECTED_MARKER});
+  draw('difficult_samples', traces, base(`${row.label}: each sample's calls ${vs}, ranked`, {showlegend: at >= 0,
+    shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
+    xaxis: {title: axisTitle('samples, highest ratio first (click one to select it)')},
+    yaxis: {title: axisTitle(gnomad ? 'observed / gnomAD expected for its ancestry' : 'region rate / its main-slice rate'), rangemode: 'tozero'}}));
+  const el = $('difficult_samples');
+  el.removeAllListeners && el.removeAllListeners('plotly_click');
+  el.on('plotly_click', ev => ev.points && ev.points[0] && select(ev.points[0].customdata));
 }
 
 // A check that did not run says why, instead of leaving an empty panel.

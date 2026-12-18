@@ -294,3 +294,89 @@ def test_every_plot_and_table_is_documented(result, tmp_path):
     done = subprocess.run(["node", os.path.join(root, "report_docs.js"), template, str(tmp_path / "report.json")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+# chr1 200-400 kb is a segdup; chr2 500-600 kb a named locus (as tests/integration/test_cli_difficult.py).
+DIFFICULT_BED = "chr1\t200000\t400000\tsegdup\nchr2\t500000\t600000\tlocus\tTESTLOC\tTest locus\n"
+
+
+@pytest.fixture(scope="module")
+def difficult_json(tiny, tiny_kwargs, tmp_path_factory):
+    """report.json from a run with a user BED of difficult regions on the simulated build."""
+    out = tmp_path_factory.mktemp("difficult_report")
+    bed = out / "difficult.bed"
+    bed.write_text(DIFFICULT_BED)
+    # The tiny bundle predates the split, so the run goes without one.
+    kwargs = {k: v for k, v in tiny_kwargs.items() if k != "bundle"}
+    vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[str(bed)], **kwargs).write(str(out))
+    return out / "report.json"
+
+
+def _report_js(script, report, show=None):
+    import subprocess
+
+    root = os.path.dirname(os.path.dirname(__file__))
+    template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+    env = {**os.environ, **({"SMOKE_SHOW": show} if show else {})}
+    done = subprocess.run(
+        ["node", os.path.join(root, script), template, str(report)], capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_lists_difficult_regions(difficult_json):
+    """The difficult-regions table lists the main slice and the user's regions, documented and exportable."""
+    data = json.loads(difficult_json.read_text())
+    assert data["difficult"]["status"] == "on" and data["difficult"]["reference"] == "main slice"
+    shown = _report_js("report_smoke.js", difficult_json, "difficult_rows")
+    assert "Main slice" in shown and "Test locus" in shown and "segdup" in shown
+    assert "vs main slice" in shown and "vs gnomAD" not in shown
+    assert 'href="docs/difficult-regions.md#sim-locus-testloc"' in shown
+    _report_js("report_docs.js", difficult_json)
+    _report_js("report_export.js", difficult_json)
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_difficult_against_gnomad(difficult_json, tmp_path):
+    """With a gnomAD reference the table reads against gnomAD and the PASS switch applies."""
+    data = json.loads(difficult_json.read_text())
+    d = data["difficult"]
+    d["reference"] = "gnomAD"
+    for row in d["rows"]:
+        row.update(reference="gnomAD", expected_per_person_per_mb=700.0, ratio_pass=0.9, filtered=0.05, absent=0.02)
+    for cells in [*d["intervals"].values(), *d["bins"].values()]:
+        for c in cells:
+            c.update(expected_per_person=(c["calls_per_person"] or 0) * 0.9, filtered=0.1, absent=0.05)
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    shown = _report_js("report_smoke.js", path, "difficult_rows")
+    assert "vs gnomAD" in shown and "vs main slice" not in shown and "Test locus" in shown
+    _report_js("report_docs.js", path)
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    "difficult, says",
+    [(None, "predates"), ({"status": "off: disabled by user"}, "disabled by user")],
+)
+def test_report_says_why_there_is_no_difficult_table(difficult_json, tmp_path, difficult, says):
+    data = json.loads(difficult_json.read_text())
+    if difficult is None:
+        del data["difficult"]  # a schema-15 report
+    else:
+        data["difficult"] = difficult
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    assert says in _report_js("report_smoke.js", path, "difficult_note")
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_names_contigs_the_bundle_did_not_see(difficult_json, tmp_path):
+    data = json.loads(difficult_json.read_text())
+    data["meta"]["bundle_unseen_contigs"] = ["chr9", "chr10"]
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    assert "chr9, chr10" in _report_js("report_smoke.js", path, "verdicts")
+    assert "chr9" not in _report_js("report_smoke.js", difficult_json, "verdicts")
