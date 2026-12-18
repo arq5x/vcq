@@ -20,6 +20,7 @@ from vcq.config import RunConfig
 from vcq.expectations.known import variant_key
 from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
 from vcq.scan.sketch import Pedigree, families
+from vcq.scan.tallies import RegionTallies, bin_width, flat_index, lookup
 
 #: Frequency classes, defined on founders only.
 SINGLETON, RARE, COMMON = "singleton", "rare", "common"
@@ -394,6 +395,13 @@ class Accumulator:
 
     Kept separate from ``Counters`` so the data (what is stored) and the
     logic (how a site updates it) can each be read on their own.
+
+    With ``config.difficult`` set, sites inside any difficult region go to
+    ``difficult`` (a second ``Counters``, counted the same way) and to
+    ``tallies`` (:class:`~vcq.scan.tallies.RegionTallies`); ``counters`` then
+    holds the main slice. Skipped and off-target records, and positive
+    controls, are counted in ``counters`` whatever the region. Without
+    ``config.difficult``, ``difficult`` and ``tallies`` are ``None``.
     """
 
     def __init__(self, pedigree: Pedigree, config: RunConfig, controls: ControlSet | None = None):
@@ -408,15 +416,30 @@ class Accumulator:
         self.father = pedigree.trios[:, 1]
         self.mother = pedigree.trios[:, 2]
         self.merged = config.input_type == "merged"
-        self.counters = Counters(
-            n_samples=len(pedigree.samples),
-            n_founders=pedigree.n_founders,
-            n_trios=len(pedigree.trios),
-            ab_bins=config.ab_bins,
-            n_spectrum=pedigree.n_spectrum,
-            strata={name: len(idx) for name, idx in self.strata},
-            n_pairs=len(pedigree.relatives),
-        )
+
+        def counters() -> Counters:
+            return Counters(
+                n_samples=len(pedigree.samples),
+                n_founders=pedigree.n_founders,
+                n_trios=len(pedigree.trios),
+                ab_bins=config.ab_bins,
+                n_spectrum=pedigree.n_spectrum,
+                strata={name: len(idx) for name, idx in self.strata},
+                n_pairs=len(pedigree.relatives),
+            )
+
+        self.counters = counters()
+        self.difficult: Counters | None = None
+        self.tallies: RegionTallies | None = None
+        if config.difficult is not None:
+            regions = config.difficult.regions
+            self.difficult = counters()
+            self.tallies = RegionTallies(len(regions), len(pedigree.samples), config.ab_bins)
+            # Most sites are in the main slice: one lookup in the union settles
+            # them before the per-region lookups.
+            self._union = config.difficult.union()
+            self._flat = [flat_index(r) for r in regions]
+            self._bin_width = [bin_width(r) for r in regions]
         # Rare-variant sharing: for each sample, the (pair, direction) entries
         # in which it is the carrier, and each pair's family and rare cap.
         self.family = families(len(pedigree.samples), pedigree.relatives)
@@ -469,6 +492,62 @@ class Accumulator:
         if targets is not None and not targets.contains(site.chrom, site.pos):
             c.n_off_target += 1
             return
+        if self.difficult is not None and self._union.contains(site.chrom, site.pos):
+            hits = self.config.difficult.classify(site.chrom, site.pos)
+            self._tally(hits, site, *self._count(self.difficult, site))
+            return
+        self._count(c, site)
+
+    def _tally(
+        self,
+        hits: tuple[int, ...],
+        site: Site,
+        het: np.ndarray,
+        nonref: np.ndarray,
+        g: np.ndarray,
+        novel: bool,
+        gnomad_filtered: bool,
+    ) -> None:
+        """Add one difficult site to the tallies of each region in ``hits``."""
+        t = self.tallies
+        # Most sites are in one region; an int index adds in place on a view,
+        # cheaper than fancy indexing with a list.
+        rows = hits[0] if len(hits) == 1 else list(hits)
+        t.nonref[rows] += nonref
+        t.het[rows] += het
+        t.homalt[rows] += g == HOM_ALT
+        if gnomad_filtered:
+            t.filtered[rows] += nonref
+        elif novel:
+            t.absent[rows] += nonref
+        calls = int(nonref.sum())
+        if site.is_snv:
+            t.ti_tv[rows, 0 if site.is_transition else 1] += calls
+        if site.ad_ref is not None:
+            _, bins = self._ab_bins(site, np.flatnonzero(het))
+            t.het_ab[rows] += np.bincount(bins, minlength=self.config.ab_bins)
+        counts = np.array((1, calls, calls if gnomad_filtered else 0, calls if novel else 0), dtype=np.int64)
+        for r in hits:
+            for store, key in (
+                (t.intervals, (r, lookup(self._flat[r], site.chrom, site.pos))),
+                (t.bins, (r, site.chrom, (site.pos - 1) // self._bin_width[r])),
+            ):
+                if key in store:
+                    store[key] += counts
+                else:
+                    store[key] = counts.copy()
+
+    def _count(self, c: Counters, site: Site) -> tuple[np.ndarray, np.ndarray, np.ndarray, bool, bool]:
+        """Count one kept site into ``c`` (the main or the difficult slice).
+
+        Returns
+        -------
+        tuple
+            ``(het, nonref, g, novel, gnomad_filtered)`` for the tallies: het
+            and non-reference masks and the genotypes as read for frequency
+            classes, each shape ``(n_samples,)``, and whether gnomAD lacks or
+            filtered the variant.
+        """
         c.n_sites += 1
         kb = c.kb_sites.get((site.chrom, site.pos // 1_000_000))
         if kb is None:
@@ -516,6 +595,7 @@ class Accumulator:
             n_carriers = int(nonref.sum())
             if n_carriers:
                 c.novel_sites.append((site.chrom, site.pos, site.ref, site.alt, n_carriers))
+        found = het, nonref, g, novel, gnomad_filtered
 
         # Non-PAR X is kept apart: its hets feed the hemizygous estimator and
         # its frequencies are not comparable with the autosomes.
@@ -525,7 +605,7 @@ class Accumulator:
             if has_ad:
                 idx, bins = self._ab_bins(site, np.flatnonzero(het))
                 np.add.at(c.x_ab, (idx, bins), 1)
-            return
+            return found
 
         c.het += het
         c.homalt += g == HOM_ALT
@@ -558,9 +638,9 @@ class Accumulator:
         calls = int(nonref.sum())
         window += (1, calls, calls if gnomad_filtered else 0, calls if novel else 0)
         if self.as_carrier:
-            self._sharing(g)
+            self._sharing(c, g)
         if carriers == 0:
-            return  # seen only in non-founders; nothing more to count
+            return found  # seen only in non-founders; nothing more to count
         af = fg[fg > 0].sum() / (2 * called) if called else 0.0
         cls = SINGLETON if carriers == 1 else (COMMON if af >= self.config.common_af else RARE)
 
@@ -596,13 +676,13 @@ class Accumulator:
                 self._transmission(g, c.common_inf, c.common_tx)
                 if self.merged:
                     self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
+        return found
 
-    def _sharing(self, g: np.ndarray) -> None:
-        """Count rare-variant sharing for every relative pair with a carrier at this site."""
+    def _sharing(self, c: Counters, g: np.ndarray) -> None:
+        """Count rare-variant sharing into ``c`` for every relative pair with a carrier at this site."""
         carriers = np.flatnonzero(g > 0)
         if len(carriers) == 0 or len(carriers) > self.max_carriers:
             return  # too common for any pair's rare class
-        c = self.counters
         dose = g[carriers].astype(np.int64)  # 1 or 2 alternate alleles per carrier
         for i in carriers.tolist():
             for p, d, j in self.as_carrier.get(i, ()):

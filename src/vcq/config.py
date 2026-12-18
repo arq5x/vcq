@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from vcq.expectations.known import KnownVariants
+    from vcq.scan.difficult import DifficultRegions
     from vcq.scan.territory import Territory
 
 #: Contigs vcq analyses on human builds: the autosomes and X, without the
@@ -204,6 +205,11 @@ class RunConfig:
     known_filtered
         The subset of ``known`` that failed gnomAD's filters (bundle version
         6). With it, the scan also counts calls per contig at those variants.
+    difficult
+        Difficult regions (:mod:`vcq.scan.difficult`). With them, the scan
+        sends sites inside any region to a second set of counters and to
+        per-region tallies, keeping them out of the main estimates. ``None``
+        leaves every site in the main counters.
     """
 
     genome: GenomeConfig = GRCH38
@@ -216,4 +222,5 @@ class RunConfig:
     targets: "Territory | None" = None
     known: "KnownVariants | None" = None
     known_filtered: "KnownVariants | None" = None
+    difficult: "DifficultRegions | None" = None
     extra: dict = field(default_factory=dict)

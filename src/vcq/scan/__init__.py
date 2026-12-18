@@ -9,32 +9,59 @@ from vcq.config import RunConfig
 from vcq.scan import reader
 from vcq.scan.counters import Accumulator, ControlSet, Counters
 from vcq.scan.sketch import Pedigree
+from vcq.scan.tallies import RegionTallies
 
 __all__ = ["ScanResult", "scan"]
 
 
 @dataclass
 class ScanResult:
-    """Counters plus the contig lengths needed to turn counts into rates."""
+    """Counters plus the contig lengths needed to turn counts into rates.
+
+    Attributes
+    ----------
+    counters
+        The main slice: every site outside the difficult regions (all sites
+        when ``RunConfig.difficult`` is ``None``).
+    contigs
+        Analysed contig name to length in bp.
+    difficult
+        Counters of the sites inside any difficult region, or ``None``
+        without ``RunConfig.difficult``.
+    tallies
+        The difficult slice broken down by region, or ``None`` likewise.
+    """
 
     counters: Counters
     contigs: dict[str, int]
+    difficult: Counters | None = None
+    tallies: RegionTallies | None = None
 
 
-def _scan_region(args: tuple):
+Part = tuple[Counters, Counters | None, RegionTallies | None]
+
+
+def _parts(acc: Accumulator) -> Part:
+    return acc.counters, acc.difficult, acc.tallies
+
+
+def _scan_region(args: tuple) -> Part:
     path, region, pedigree, config, controls = args
     acc = Accumulator(pedigree, config, controls)
     for site in reader.iter_sites(path, region):
         acc.add(site)
-    return acc.counters
+    return _parts(acc)
 
 
-def _combine(parts: list[Counters]) -> Counters:
-    """Merge scan parts; counters are sums, so order does not matter."""
-    counters = parts[0]
-    for part in parts[1:]:
-        counters.merge(part)
-    return counters
+def _combine(parts: list[Part], contigs: dict[str, int]) -> ScanResult:
+    """Merge scan parts into a result; every part is sums, so order does not matter."""
+    counters, difficult, tallies = parts[0]
+    for c, d, t in parts[1:]:
+        counters.merge(c)
+        if difficult is not None:
+            difficult.merge(d)
+            tallies.merge(t)
+    return ScanResult(counters=counters, contigs=contigs, difficult=difficult, tallies=tallies)
 
 
 def _selected(regions: list[str], window: int) -> set[tuple[str, int]]:
@@ -54,7 +81,7 @@ def _scan_contigs(path, pedigree, config, controls, keep):
         if site is not None and site.chrom not in keep:
             continue
         acc.add(site)
-    return acc.counters
+    return _parts(acc)
 
 
 def _scan_selected(path, pedigree, config, controls, selected):
@@ -64,7 +91,7 @@ def _scan_selected(path, pedigree, config, controls, selected):
         if site is not None and (site.chrom, (site.pos - 1) // config.window) not in selected:
             continue
         acc.add(site)
-    return acc.counters
+    return _parts(acc)
 
 
 def scan(
@@ -105,7 +132,7 @@ def scan(
         else:
             parts = [_scan_selected(path, pedigree, config, controls,
                                     _selected(regions, config.window))]
-        return ScanResult(counters=_combine(parts), contigs=contigs)
+        return _combine(parts, contigs)
 
     if chroms is not None:
         if reader.has_index(path):
@@ -119,7 +146,7 @@ def scan(
                 parts = [_scan_region(job) for job in jobs]
         else:
             parts = [_scan_contigs(path, pedigree, config, controls, set(chroms))]
-        return ScanResult(counters=_combine(parts), contigs=contigs)
+        return _combine(parts, contigs)
 
     # One job per contig with records: a GRCh38 header's empty alt and decoy
     # contigs would otherwise each cost a job (a file open and index load).
@@ -131,4 +158,4 @@ def scan(
             parts = pool.map(_scan_region, jobs)
     else:
         parts = [_scan_region((path, None, pedigree, config, controls))]
-    return ScanResult(counters=_combine(parts), contigs=contigs)
+    return _combine(parts, contigs)

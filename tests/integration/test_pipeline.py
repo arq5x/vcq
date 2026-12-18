@@ -58,6 +58,35 @@ def test_parallel_scan_equals_serial(tiny):
     assert serial.n_sites == parallel.n_sites
 
 
+def test_parallel_scan_equals_serial_with_difficult_regions(tiny):
+    from vcq.scan.difficult import DifficultRegions, Region
+    from vcq.scan.territory import Territory
+
+    sim = BUILDS["sim"]
+    segdup = Territory.from_regions([("chr1", 100_000, 300_000), ("chr2", 1, 50_000), ("chrX", 200_000, 400_000)], sim)
+    locus = Territory.from_regions([("chr1", 250_000, 350_000)], sim)
+    regions = DifficultRegions(
+        sim, (Region("segdup", "segdup", "segdup", segdup), Region("locus:A", "locus", "A", locus)), ("test",)
+    )
+    path = tiny["modes"]["balanced"]["vcf"]
+    ped = Pedigree.from_ped(tiny["ped"], reader.sample_names(path))
+    plain = scan(path, ped, RunConfig(genome=sim, threads=1))
+    serial = scan(path, ped, RunConfig(genome=sim, threads=1, difficult=regions))
+    parallel = scan(path, ped, RunConfig(genome=sim, threads=2, difficult=regions))
+    assert plain.difficult is None and plain.tallies is None
+    assert serial.difficult.n_sites > 0 and serial.counters.n_sites > 0
+    assert serial.counters.n_sites + serial.difficult.n_sites == plain.counters.n_sites
+    assert np.array_equal(serial.counters.het + serial.difficult.het, plain.counters.het)
+    for name in ("het", "x_het", "rare_tx"):
+        assert np.array_equal(getattr(serial.difficult, name), getattr(parallel.difficult, name)), name
+    assert np.array_equal(serial.counters.het, parallel.counters.het)
+    for name in ("nonref", "het", "homalt", "ti_tv", "het_ab"):
+        assert np.array_equal(getattr(serial.tallies, name), getattr(parallel.tallies, name)), name
+    assert serial.tallies.intervals.keys() == parallel.tallies.intervals.keys()
+    assert all(np.array_equal(v, parallel.tallies.bins[k]) for k, v in serial.tallies.bins.items())
+    assert serial.tallies.bins.keys() == parallel.tallies.bins.keys()
+
+
 def test_sex_is_inferred_without_a_pedigree(tiny):
     path = tiny["modes"]["balanced"]["vcf"]
     samples = reader.sample_names(path)

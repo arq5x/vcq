@@ -16,8 +16,10 @@ from hypothesis import strategies as st
 from vcq.config import SIMULATED, RunConfig
 from vcq.expectations.known import KnownVariants
 from vcq.scan.counters import CONTROL_FLANK, Accumulator, ControlSet, Counters
+from vcq.scan.difficult import DifficultRegions, Region
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
+from vcq.scan.tallies import RegionTallies
 from vcq.scan.territory import Territory
 
 N = 9  # samples: 6 founders, then one child of (0, 1) and two of (2, 3)
@@ -59,6 +61,23 @@ TARGETED = replace(
     targets=Territory.from_regions([("chr1", 1, 2000), ("chrX", 3000, 4000)], SIMULATED, assay="exome"),
 )
 
+#: Two overlapping difficult regions (a category and a named locus) on chr1,
+#: the category also on X, so some sites are in both, one, or neither.
+DIFFICULT = DifficultRegions(
+    SIMULATED,
+    (
+        Region(
+            "segdup",
+            "segdup",
+            "segdup",
+            Territory.from_regions([("chr1", 100, 2000), ("chr1", 3000, 3500), ("chrX", 1000, 3000)], SIMULATED),
+        ),
+        Region("locus:A", "locus", "A", Territory.from_regions([("chr1", 1500, 2500)], SIMULATED)),
+    ),
+    ("test",),
+)
+SPLIT_CONFIGS = tuple(replace(c, difficult=DIFFICULT) for c in (CONFIG, MERGED, KNOWN_FILTERED, TARGETED))
+
 
 @st.composite
 def sites(draw):
@@ -75,6 +94,22 @@ def counters_of(stream, config=CONFIG, ped=PED, controls=CONTROLS) -> Counters:
     for site in stream:
         acc.add(site)
     return acc.counters
+
+
+def accumulate(stream, config, ped=PED, controls=CONTROLS) -> Accumulator:
+    acc = Accumulator(ped, config, controls)
+    for site in stream:
+        acc.add(site)
+    return acc
+
+
+def assert_tallies_equal(a: RegionTallies, b: RegionTallies) -> None:
+    for name in RegionTallies._ARRAYS:
+        assert np.array_equal(getattr(a, name), getattr(b, name)), name
+    for name in RegionTallies._DICTS:
+        x, y = getattr(a, name), getattr(b, name)
+        assert x.keys() == y.keys(), name
+        assert all(np.array_equal(x[k], y[k]) for k in x), name
 
 
 def assert_equal(a: Counters, b: Counters) -> None:
@@ -329,3 +364,60 @@ def test_controls_collect_their_samples_nearby_calls(stream):
         and s.gt[int(row["sample"][1:])] in (1, 2)
     )
     assert sum(len(v) for v in c.control_nearby.values()) == expected
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_merge_equals_single_pass_with_difficult_regions(stream, cut):
+    cut = min(cut, len(stream))
+    for config in SPLIT_CONFIGS:
+        for ped in (PED, RELATED):
+            whole = accumulate(stream, config, ped)
+            a, b = accumulate(stream[:cut], config, ped), accumulate(stream[cut:], config, ped)
+            assert_equal(a.counters.merge(b.counters), whole.counters)
+            assert_equal(a.difficult.merge(b.difficult), whole.difficult)
+            assert_tallies_equal(a.tallies.merge(b.tallies), whole.tallies)
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40))
+def test_main_plus_difficult_equals_unsplit(stream):
+    for config in SPLIT_CONFIGS:
+        unsplit = counters_of(stream, replace(config, difficult=None))
+        split = accumulate(stream, config)
+        main, hard = split.counters, split.difficult
+        for name in ("het", "homalt", "x_het", "x_homalt", "missing", "homref", "ti", "tv", "novel"):
+            assert np.array_equal(getattr(main, name) + getattr(hard, name), getattr(unsplit, name)), name
+        for chrom, calls in unsplit.chrom_nonref.items():
+            zero = np.zeros(N, dtype=np.int64)
+            assert np.array_equal(main.chrom_nonref.get(chrom, zero) + hard.chrom_nonref.get(chrom, zero), calls)
+        assert main.n_sites + hard.n_sites == unsplit.n_sites
+        assert main.n_off_target == unsplit.n_off_target and hard.n_off_target == 0
+        assert main.n_skipped == unsplit.n_skipped and hard.n_skipped == 0
+        # Controls are observed on every site, into the main counters only.
+        assert main.control_obs == unsplit.control_obs and hard.control_obs == {}
+        assert sorted(main.control_nearby) == sorted(unsplit.control_nearby) and hard.control_nearby == {}
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40))
+def test_overlapping_regions_count_once_in_the_slice(stream):
+    acc = accumulate(stream, SPLIT_CONFIGS[0])
+    union = DIFFICULT.union()
+    inside = [s for s in stream if union.contains(s.chrom, s.pos)]
+    assert acc.difficult.n_sites == len(inside)
+    assert acc.counters.n_sites == len(stream) - len(inside)
+    nonref = [((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in inside]
+    assert np.array_equal(
+        sum(acc.difficult.chrom_nonref.values(), np.zeros(N, dtype=np.int64)), sum(nonref, np.zeros(N, dtype=np.int64))
+    )
+    # Each region's tallies count every site it holds, so a site in both counts in both.
+    t = acc.tallies
+    for r, region in enumerate(DIFFICULT.regions):
+        held = [s for s in inside if region.intervals.contains(s.chrom, s.pos)]
+        calls = sum((((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in held), np.zeros(N, dtype=np.int64))
+        assert np.array_equal(t.nonref[r], calls), region.key
+        assert sum(int(v[0]) for (i, _), v in t.intervals.items() if i == r) == len(held)
+        assert sum(int(v[0]) for (i, _, _), v in t.bins.items() if i == r) == len(held)
+        assert sum(int(v[1]) for (i, _), v in t.intervals.items() if i == r) == int(calls.sum())
+        assert int(t.ti_tv[r].sum()) == sum(int(((s.gt == 1) | (s.gt == 2)).sum()) for s in held if s.is_snv)
