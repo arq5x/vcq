@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 
 from vcq.estimators.base import Estimate, Quantity, Skipped
+from vcq.scan.difficult import CATEGORIES
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
 #: field is added, removed, or changes meaning. 2: ``pedigree_check``,
@@ -220,6 +221,7 @@ class RunResult:
         if self.input.get("input_type") == "merged":
             lines.append(f"  merged input ({self.input.get('source', 'auto')}): {self.input.get('reason', '')}")
             lines.append("  bounded estimators are shown for both readings of an unknown genotype")
+        lines.extend(_set_aside_lines(self.meta))
         calls = self.meta.get("calls_per_mb")
         if calls:
             lines.append(f"  calls        {calls:.1f} non-reference genotype calls per sample per Mb")
@@ -274,6 +276,40 @@ class RunResult:
             else:
                 lines.append(f"  ancestry     not estimated: {anc.get('reason', '')}")
         return "\n".join(lines)
+
+
+def _set_aside_lines(meta: dict) -> list[str]:
+    """What the difficult-region split set aside, in Mb and as a share of the territory.
+
+    A run must say how much of its territory it left out of the main
+    estimates (an exome must not quietly lose targets), per category and per
+    named locus, or why the split is off. X outside the PAR is not in the
+    regions' Mb, so the shares are of the autosomes, the PAR and the main
+    slice's non-PAR X.
+    """
+    info = meta.get("difficult")
+    if not info:
+        return []
+    if info.get("status") != "on":
+        return [f"  set aside: none ({info.get('status', 'off')})"]
+    regions = [r for r in info.get("regions", []) if r.get("mb")]
+    sizes = meta.get("territory", {})
+    par_mb = sum(r["mb"] for r in regions if r["category"] == "par")
+    difficult_mb = sizes.get("difficult_autosome_mb", 0.0) + par_mb
+    whole_mb = sizes.get("main_autosome_mb", 0.0) + sizes.get("difficult_autosome_mb", 0.0) + par_mb \
+        + meta.get("x_mb", 0.0)
+    if whole_mb <= 0:
+        return [f"  set aside: {difficult_mb:.1f} Mb in difficult regions"]
+
+    def share(mb: float) -> str:
+        return f"{100 * mb / whole_mb:.1f}%"
+
+    # Categories in their documented order, named loci in the order the regions list them.
+    order = {c: i for i, c in enumerate(CATEGORIES)}
+    regions.sort(key=lambda r: order.get(r["category"], len(order)))
+    lines = [f"  set aside: {difficult_mb:.1f} Mb in difficult regions ({share(difficult_mb)} of the territory)"]
+    lines += [f"    {r['key']:18s} {r['mb']:7.1f} Mb  {share(r['mb']):>6s}" for r in regions]
+    return lines
 
 
 def _write_tsv(path: str, rows: list[dict]) -> None:

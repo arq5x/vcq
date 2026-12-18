@@ -464,6 +464,86 @@ def _difficult_regions(genome: GenomeConfig, beds: list[str], split: bool) -> tu
     return regions, "on"
 
 
+def panel_bundle(
+    panel: str,
+    build: str = "GRCh38",
+    assay: str = "genome",
+    targets: str | None = None,
+    padding: int = 50,
+    threads: int = 1,
+    difficult: list[str] | None = None,
+    split: bool = True,
+):
+    """Build an empirical expectations bundle from a reference panel VCF.
+
+    ``difficult`` and ``split`` are as for :func:`run`: the bundle sets the
+    same regions aside, so a default run on GRCh37/GRCh38 accepts it.
+
+    Raises
+    ------
+    UsageError
+        Bad assay options or an unknown build.
+    """
+    from vcq.expectations.empirical import build_bundle
+
+    check_assay(assay, targets, padding, "full")
+    if build not in BUILDS:
+        raise UsageError(f"unknown build {build!r}; use one of {', '.join(BUILDS)}")
+    genome = BUILDS[build]
+    territory = Territory.from_bed(targets, padding, genome) if assay == "exome" else None
+    regions, _ = _difficult_regions(genome, difficult or [], split)
+    return build_bundle(panel, RunConfig(genome=genome, threads=threads, difficult=regions), territory)
+
+
+def list_difficult_regions(
+    build: str = "GRCh38",
+    difficult: list[str] | None = None,
+    targets: str | None = None,
+    padding: int = 50,
+) -> list[dict]:
+    """Each difficult region's size, in the genome and (with ``targets``) in the padded targets.
+
+    Parameters
+    ----------
+    build
+        Genome build.
+    difficult
+        Extra difficult-region BEDs, added to the shipped regions.
+    targets, padding
+        Capture-target BED and padding, as for :func:`run`.
+
+    Returns
+    -------
+    list of dict
+        One per region: ``key``, ``category``, ``label``, ``mb`` (all contigs
+        of the build's regions, in Mb) and, with targets, ``target_mb`` (Mb
+        inside the padded targets) and ``target_share`` (fraction of the
+        targets' Mb).
+
+    Raises
+    ------
+    UsageError
+        Unknown build, or no regions for it and no ``difficult`` BED.
+    """
+    if build not in BUILDS:
+        raise UsageError(f"unknown build {build!r}; use one of {', '.join(BUILDS)}")
+    genome = BUILDS[build]
+    regions, status = _difficult_regions(genome, difficult or [], True)
+    if regions is None:
+        raise UsageError(f"no difficult regions: {status.removeprefix('off: ')}; give one with --difficult")
+    padded = Territory.from_bed(targets, padding, genome) if targets else None
+    rows = []
+    for r in regions.regions:
+        row = {"key": r.key, "category": r.category, "label": r.label, "mb": r.intervals.total_bp() / 1e6}
+        if padded is not None:
+            inside = r.intervals.intersect(padded).total_bp() / 1e6
+            whole = padded.total_bp() / 1e6
+            row["target_mb"] = inside
+            row["target_share"] = inside / whole if whole > 0 else 0.0
+        rows.append(row)
+    return rows
+
+
 def _difficult_meta(regions: DifficultRegions | None, status: str, table: dict | None = None) -> dict:
     """``meta["difficult"]``: the split's status, and with it on, the regions' summary.
 

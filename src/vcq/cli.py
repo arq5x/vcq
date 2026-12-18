@@ -22,7 +22,9 @@ The panel should be high quality, unrelated, and from the same population
 as the cohorts you will assess. The bundle supports cohorts of up to as
 many people as the panel has samples (larger cohorts are projected down).
 
-A bundle is tied to its territory. A genome bundle is built over whole
+A bundle sets the difficult regions aside as a run does (--difficult adds
+BEDs, --no-difficult keeps none), and a run accepts it only with the same
+regions. A bundle is tied to its territory. A genome bundle is built over whole
 contigs; an exome bundle over the capture targets, and a run can use it
 only with the same --assay exome, the same targets BED and the same
 --padding (vcq refuses a mismatch before scanning). For a gnomAD bundle,
@@ -52,7 +54,9 @@ by the cohort's inferred ancestry; it also records every PASS variant read,
 so a run can mark each cohort variant as in gnomAD or novel.
 
 Reads only biallelic PASS records inside the territory: the padded
-targets for --assay exome, whole contigs for a genome. Files may be whole
+targets for --assay exome, whole contigs for a genome. It sets the same
+difficult regions aside as a run does (--difficult adds BEDs, --no-difficult
+keeps none); a run accepts the bundle only with the same regions. Files may be whole
 releases, per-chromosome files, or local subsets made with bcftools; each
 file's contigs are found from its index. Analysed contigs (1-22, X) that
 no file covers are left out of the bundle, and it should then be used
@@ -74,6 +78,20 @@ examples:
   vcq bundle gnomad --sites gnomad.joint.v4.1.sites.chr22.vcf.bgz \\
       --field-format '{stat}_joint_{group}' --assay exome --targets capture.bed \\
       --out joint.chr22.bundle.json"""
+
+
+def _add_difficult(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--difficult", action="append", metavar="BED",
+                   help="extra difficult-region BED (chrom start end [category [name [label]]]), added to "
+                        "the regions vcq ships for GRCh37/GRCh38; repeatable")
+    p.add_argument("--no-difficult", dest="split", action="store_false",
+                   help="do not set difficult regions aside: every estimate covers the whole territory")
+
+
+def _split(args: argparse.Namespace) -> bool:
+    if args.difficult and not args.split:
+        raise UsageError("--difficult and --no-difficult cannot be used together")
+    return args.split
 
 
 def _add_assay(p: argparse.ArgumentParser, modes: bool = True) -> None:
@@ -100,6 +118,13 @@ missing are reported as skipped, not as errors.
 
 Exomes: pass --assay exome --targets capture.bed. Sites outside the padded
 targets are dropped and counted, and every rate is per target Mb.
+
+Difficult regions (segmental duplications, false duplications, centromeres,
+telomeres, the X PAR and named loci such as 17q21.31) are set aside from every
+estimate, the chromosome table and the windows, and reported as their own
+slice; the summary says how many Mb that is. GRCh37/GRCh38 ship them; add more
+with --difficult BED, or turn the split off with --no-difficult. A bundle must
+have been built with the same regions ('vcq regions' lists them).
 
 Outputs in --out: vcq.html (the report), report.json (everything in it),
 estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers),
@@ -200,6 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
                        formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("vcf", help="multi-sample VCF or BCF (indexed, so --threads can scan contigs in parallel)")
     p.add_argument("--label", help="name for this callset in the report (default: the file name)")
+    _add_difficult(p)
     p.add_argument("--truth", help="truth JSON from 'vcq simulate', shown beside the estimates "
                                    "(validation only)")
     _add_common(p)
@@ -221,6 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "must match the runs that use the bundle")
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan (default 1)")
     _add_assay(p, modes=False)
+    _add_difficult(p)
     p.add_argument("--out", required=True, help="output bundle file (JSON)")
 
     p = actions.add_parser("gnomad", help="bundle from gnomAD sites VCFs, weighted by ancestry at run time",
@@ -231,6 +258,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "local paths or https:// / gs:// URLs")
     p.add_argument("--build", default="GRCh38", help="genome build: GRCh38 (default) or GRCh37")
     _add_assay(p, modes=False)
+    _add_difficult(p)
     p.add_argument("--groups", default="afr,eas,nfe,sas",
                    help="comma-separated gnomAD groups to keep (default afr,eas,nfe,sas, the ones "
                         "vcq's ancestry labels map to)")
@@ -245,6 +273,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="skip sites where any group has fewer genotyped people (default 100)")
     p.add_argument("--out", required=True,
                    help="output bundle file (JSON); the variant keys go beside it as OUT.variants.npy")
+
+    p = sub.add_parser("regions", help="list the difficult regions vcq sets aside",
+                       description="List the difficult regions (shipped for the build, plus --difficult BEDs) "
+                                   "with their size in Mb. With --targets, also each region's Mb inside the "
+                                   "padded capture targets and its share of them: what an exome run sets aside. "
+                                   "Needs no VCF.")
+    p.add_argument("--build", default="GRCh38", help="genome build: GRCh38 (default) or GRCh37")
+    p.add_argument("--difficult", action="append", metavar="BED", help="extra difficult-region BED; repeatable")
+    p.add_argument("--targets", help="capture-target BED")
+    p.add_argument("--padding", type=int, default=50, help="bp added to each target before merging (default 50)")
 
     p = sub.add_parser("simulate", help="write a simulated example dataset with known error rates")
     p.add_argument("--out", required=True, help="output directory")
@@ -290,21 +328,17 @@ def _dispatch(args: argparse.Namespace) -> int:
                      max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
                      peddy=args.peddy, input_type=args.input_type,
                      assay=args.assay, targets=args.targets, padding=args.padding,
-                     reference=args.reference)
+                     reference=args.reference, difficult=args.difficult, split=_split(args))
         result.write(args.out)
         print(result.summary())
         print(f"\nreport: {args.out}/vcq.html")
 
     elif args.command == "bundle" and args.action == "build":
-        from vcq.api import check_assay
-        from vcq.config import BUILDS, RunConfig
-        from vcq.expectations.empirical import build_bundle
-        from vcq.scan.territory import Territory
+        from vcq.api import panel_bundle
 
-        check_assay(args.assay, args.targets, args.padding, "full")
-        genome = BUILDS[args.build]
-        territory = Territory.from_bed(args.targets, args.padding, genome) if args.assay == "exome" else None
-        provider = build_bundle(args.panel, RunConfig(genome=genome, threads=args.threads), territory)
+        provider = panel_bundle(args.panel, build=args.build, assay=args.assay, targets=args.targets,
+                                padding=args.padding, threads=args.threads, difficult=args.difficult,
+                                split=_split(args))
         provider.save(args.out)
         print(f"bundle written: {args.out}  (panel of {provider.max_n})")
 
@@ -315,7 +349,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         weights = _weights(args.weights) if args.weights else None
         provider = gnomad_bundle(args.sites, build=args.build, assay=args.assay, targets=args.targets,
                                  padding=args.padding, groups=groups, field_format=args.field_format,
-                                 min_people=args.min_people, weights=weights)
+                                 min_people=args.min_people, weights=weights,
+                                 difficult=args.difficult, split=_split(args))
         provider.save(args.out)
         meta = provider.meta
         print(f"bundle written: {args.out}")
@@ -326,13 +361,26 @@ def _dispatch(args: argparse.Namespace) -> int:
         if meta.get("n_hemizygous_x"):
             print(f"  {meta['n_hemizygous_x']:,} PASS sites on X outside the PAR known only "
                   "(not in the spectrum, as in the scan)")
-        print(f"  {meta['territory_autosome_mb']:.2f} Mb of autosomal territory on "
-              f"{', '.join(meta['contigs'])}")
+        what = "main (outside difficult regions) autosomal territory" if meta.get("difficult") \
+            else "autosomal territory"
+        print(f"  {meta['territory_autosome_mb']:.2f} Mb of {what} on {', '.join(meta['contigs'])}")
         if meta["missing_contigs"]:
             print(f"  no sites for {', '.join(meta['missing_contigs'])}: use this bundle with "
                   f"--chroms {','.join(meta['contigs'])}")
         if not meta.get("has_total"):
             print("  no all-of-gnomAD totals: novelty is not available")
+
+    elif args.command == "regions":
+        from vcq.api import list_difficult_regions
+
+        rows = list_difficult_regions(args.build, args.difficult, args.targets, args.padding)
+        header = ["key", "category", "label", "mb"] + (["target_mb", "target_share"] if args.targets else [])
+        print("\t".join(header))
+        for r in rows:
+            cells = [r["key"], r["category"], r["label"], f"{r['mb']:.1f}"]
+            if args.targets:
+                cells += [f"{r['target_mb']:.1f}", f"{100 * r['target_share']:.1f}%"]
+            print("\t".join(cells))
 
     elif args.command == "simulate":
         from vcq.simulate import EXOME_CHROM_LENGTH, simulate
