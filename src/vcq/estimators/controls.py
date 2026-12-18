@@ -74,13 +74,16 @@ class PositiveControls:
         territory = ctx.territory
         exome = territory is not None and territory.assay == "exome"
         difficult = ctx.difficult.union() if ctx.difficult is not None else None
+        # With the split on, ``territory`` is the targets minus the difficult
+        # regions; "outside targets" means outside the capture targets themselves.
+        targets = ctx.config.targets if exome and ctx.config.targets is not None else territory
         in_difficult: list[bool] = []  # detected or not, per control set aside as difficult
         table = []
         for number, row in enumerate(controls.rows):
             observed = ctx.counters.control_obs.get(number)
             nearby = sorted(ctx.counters.control_nearby.get(number, []))
             reference = controls.sequence.get(number)
-            on_target = not exome or territory.contains(row["chrom"], row["pos"])
+            on_target = not exome or targets.contains(row["chrom"], row["pos"])
             control = (row["pos"], row["ref"], row["alt"])
             if reference is not None:
                 start, bases = reference

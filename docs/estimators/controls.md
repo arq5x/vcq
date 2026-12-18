@@ -26,7 +26,7 @@ a Wilson interval. Each control is labelled:
 | `no-call` | Site present, genotype missing |
 | `site absent` | No matching record in the VCF |
 | `sample absent` | The sample is not in the VCF (excluded from recall) |
-| `outside targets` | Exome runs only: the site is not in the capture targets, so it was never scanned (excluded from recall) |
+| `outside targets` | Exome runs only: the site is not in the capture targets (as padded, before difficult regions are removed), so it was never scanned (excluded from recall) |
 | `reference differs` | With `--reference`: the control's REF is not the reference sequence at its position, so the control itself is wrong (excluded from recall) |
 | `difficult region` | The control's position is in a difficult region (segmental duplication, centromere, named locus and so on), which the main estimates set aside (excluded from recall; see below) |
 
@@ -44,8 +44,11 @@ same way, because every other estimate covers the territory minus those
 regions. They get their own recall instead: `details.n_difficult` is their
 number and `details.difficult_recall` is the share of them detected (by
 the same rules, including haplotype matching), or `null` when there are
-none. A control that is also outside the targets, or whose REF disagrees
-with the reference, keeps that label. With the split off (`split=False`)
+none. On an exome run, a control inside a difficult region and inside the
+capture targets is labelled `difficult region`, not `outside targets`; one
+outside the targets keeps `outside targets` whether or not it is also in a
+difficult region, and so does a control whose REF disagrees with the
+reference keep `reference differs`. With the split off (`split=False`)
 no control gets this label.
 
 ## Matching on the reference

@@ -73,3 +73,21 @@ def test_every_control_in_a_difficult_region_skips_with_a_reason():
     regions = DifficultRegions(SIMULATED, (Region("segdup", "segdup", "segdup", segdup),), ("test",))
     out = PositiveControls().estimate(replace(build(None), difficult=regions))
     assert out.reason == "every positive control falls in a difficult region"
+
+
+def test_exome_controls_on_target_in_a_difficult_region_are_not_outside_targets():
+    from vcq.scan.difficult import DifficultRegions, Region
+
+    targets = Territory.from_regions([("chr1", 101, 10_000)], SIMULATED, assay="exome")
+    segdup = Territory.from_regions([("chr1", 101, 200)], SIMULATED)
+    regions = DifficultRegions(SIMULATED, (Region("segdup", "segdup", "segdup", segdup),), ("test",))
+    ctx = replace(
+        build(targets.subtract(regions.union())),
+        config=RunConfig(genome=SIMULATED, targets=targets, difficult=regions),
+        difficult=regions,
+    )
+    est = PositiveControls().estimate(ctx)[0]
+    statuses = [r["status"] for r in est.details["table"]]
+    assert statuses == ["difficult region", "difficult region", "detected", "site absent"]
+    assert est.details["n_outside_targets"] == 0
+    assert est.details["n_difficult"] == 2 and est.details["difficult_recall"] == 0.5
