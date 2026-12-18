@@ -70,6 +70,7 @@
   p.lead { color:var(--muted); margin:0 0 var(--s3); max-width:78ch; }
   h3.sub { font:500 16px/1.3 var(--display); margin:var(--s5) 0 var(--s2); }
   h3.sub:empty, p.lead:empty { display:none; }
+  .docsrc { color:var(--muted); font:400 12.5px var(--font); }
 
   /* Summary: context numbers, then one card per estimator. */
   .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap:1px; background:var(--line);
@@ -197,7 +198,7 @@
     <div class="controls" id="win_controls"></div>
     <div class="plot" id="windows" style="min-height:420px"></div>
     <h2>Which regions were set aside, and how does the caller do there?</h2>
-    <p class="lead">Segmental duplications, false duplications, centromeres, telomeres, the PAR and named loci are left out of every estimate and view above and on the other tabs. Here each is read on its own beside the main slice (everything else): its calls per person per Mb against expectation, the share of its calls gnomAD filtered or lacks, Ti/Tv, het/hom and the allele fraction of its hets. Click a row for its detail; a region's name links to its description.</p>
+    <p class="lead">Segmental duplications, false duplications, centromeres, telomeres, the PAR and named loci are left out of every estimate and view above and on the other tabs. Here each is read on its own beside the main slice (everything else): its calls per person per Mb against expectation, the share of its calls gnomAD filtered or lacks, Ti/Tv, het/hom and the allele fraction of its hets. Click a row for its detail; under each region's name is the page in the vcq repository that describes it.</p>
     <div id="difficult_note"></div>
     <div class="controls" id="difficult_controls"></div>
     <div class="scroll"><table id="difficult_rows"></table></div>
@@ -596,7 +597,7 @@ const DOCS = {
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
   difficult_rows: {title: 'Difficult regions beside the main slice',
-    how: 'One row for the main slice (the territory less every difficult region), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s territory (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the main slice\'s ("ratio vs main slice"), and the main row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; a region\'s name links to its description.',
+    how: 'One row for the main slice (the territory less every difficult region), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s territory (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the main slice\'s ("ratio vs main slice"), and the main row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; under each region\'s name is the page in the vcq repository that describes it.',
     read: 'None of these regions counts toward any estimate, window or chromosome view in this report: this table shows what was set aside. A region with a ratio well above 1 and a high share of calls gnomAD filtered is where mismapped reads from paralogous copies make false variants (segmental duplications, false duplications); a ratio well below 1 is where the caller loses calls (centromeres, low mappability). Ti/Tv well below the main slice\'s and a median het allele fraction far from 0.5 also point to artefacts. Against the main slice, a ratio away from 1 can be real biology (a locus that is more or less diverse than the genome), so read it beside the filtered share and Ti/Tv.',
     theory: 'Difficult regions are where short reads map ambiguously or the reference is wrong, so calls there follow different error processes from the rest of the genome. Setting them aside keeps the main estimates about the main slice, and reading each region on its own shows how the caller does there without letting it bias the rest.',
     limits: 'The expectation is a mean over the cohort\'s ancestry mix; small loci rest on few calls. Against the main slice, a region\'s real diversity and its errors are not separated.',
@@ -1037,7 +1038,8 @@ function difficult(r) {
   const rows = [...d.rows].sort((a, b) => rank(a) - rank(b));
   const main = rows.find(x => x.key === 'main') || rows[0];
   if (!rows.some(x => x.key === diffKey && x.key !== 'main')) diffKey = (rows.find(x => x.key !== 'main') || {}).key || null;
-  const link = x => x.doc ? `<a href="${escHTML(x.doc)}" title="${escHTML(x.doc)} in the vcq repository" onclick="event.stopPropagation()">${escHTML(x.label)}</a>` : escHTML(x.label);
+  // The report never links to docs files (they are not beside it); like the help text's sources, it names them.
+  const source = doc => doc ? `<span class="docsrc">see ${escHTML(doc)}</span>` : '';
   const ter = r.meta.territory || {};
   $('difficult_note').innerHTML = `<p class="notice">${ter.difficult_autosome_mb != null ? `${fmt(ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb set aside from a territory of ${fmt(ter.main_autosome_mb + (ter.main_x_mb || 0) + ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb. ` : ''}`
     + (gnomad ? 'Each region is read against gnomAD\'s expected non-reference genotypes per person over the same bases.'
@@ -1049,7 +1051,7 @@ function difficult(r) {
     'Ti/Tv': x.titv, 'het/hom': x.het_hom, median_het_allele_fraction: x.median_het_ab, doc: x.doc})),
     ['region', 'category', 'Mb', 'calls_per_person_per_Mb', ...(gnomad ? ['gnomAD_expected_per_person_per_Mb'] : []), ratioKey,
       ...(hasShare ? ['share_gnomAD_filtered', 'share_not_in_gnomAD'] : []), 'Ti/Tv', 'het/hom', 'median_het_allele_fraction'],
-    showDifficult, {rowKey: 'key', chosen: diffKey, cell: {region: x => link(rows.find(y => y.key === x.key))}});
+    showDifficult, {rowKey: 'key', chosen: diffKey, cell: {region: x => escHTML(x.region) + (x.doc ? `<br>${source(x.doc)}` : '')}});
   const row = rows.find(x => x.key === diffKey);
   if (!row) {
     ['difficult_title', 'difficult_intervals_note'].forEach(id => { $(id).innerHTML = ''; });
@@ -1057,7 +1059,7 @@ function difficult(r) {
     ['difficult_bins', 'difficult_samples'].forEach(id => empty(id, ''));
     return;
   }
-  $('difficult_title').innerHTML = `${link(row)} (${escHTML(row.category)}) beside the main slice`;
+  $('difficult_title').innerHTML = `${escHTML(row.label)} (${escHTML(row.category)}) beside the main slice ${source(row.doc)}`;
   const measure = (name, f) => ({measure: name, this_region: f(row), main_slice: f(main)});
   table('difficult_compare', [
     measure('Mb in the territory', x => x.mb),

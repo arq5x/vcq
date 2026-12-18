@@ -333,7 +333,8 @@ def test_report_lists_difficult_regions(difficult_json):
     shown = _report_js("report_smoke.js", difficult_json, "difficult_rows")
     assert "Main slice" in shown and "Test locus" in shown and "segdup" in shown
     assert "vs main slice" in shown and "vs gnomAD" not in shown
-    assert 'href="docs/difficult-regions.md#sim-locus-testloc"' in shown
+    # Docs are named, not linked: a link would break from the output folder.
+    assert "see docs/difficult-regions.md#sim-locus-testloc" in shown and "href" not in shown
     _report_js("report_docs.js", difficult_json)
     _report_js("report_export.js", difficult_json)
 
