@@ -110,3 +110,39 @@ def test_cli_panel_bundle_is_a_split_bundle_a_default_run_accepts(tiny, bed, pan
     assert _run(tiny, tmp_path / "r", "--difficult", bed, "--bundle", panel_bundle) == 0
     report = json.load(open(tmp_path / "r" / "report.json"))
     assert report["meta"]["difficult"]["status"] == "on"
+
+
+def test_summary_counts_difficult_bases_on_x(tiny, tmp_path, capsys):
+    bed = tmp_path / "x.bed"
+    bed.write_text("chrX\t0\t100000\tsegdup\n")
+    assert _run(tiny, tmp_path / "x", "--difficult", str(bed)) == 0
+    out = capsys.readouterr().out
+    report = json.load(open(tmp_path / "x" / "report.json"))
+    assert report["meta"]["territory"]["difficult_x_mb"] == pytest.approx(0.1, abs=0.001)
+    assert "set aside: 0.1 Mb in difficult regions" in out
+
+
+@pytest.mark.parametrize(
+    "flags, expect",
+    [
+        (["--difficult", "a.bed", "--difficult", "b.bed"], (["a.bed", "b.bed"], True)),
+        (["--no-difficult"], (None, False)),
+    ],
+)
+def test_bundle_gnomad_passes_difficult_and_split(monkeypatch, tmp_path, flags, expect):
+    seen = {}
+
+    class Stub:
+        meta = {"contigs": ["1"], "missing_contigs": [], "territory_autosome_mb": 1.0, "has_total": True}
+        known = None
+
+        def save(self, path):
+            pass
+
+    def fake(sites, **kwargs):
+        seen.update(kwargs)
+        return Stub()
+
+    monkeypatch.setattr("vcq.api.gnomad_bundle", fake)
+    assert main(["bundle", "gnomad", "--sites", "x.vcf.gz", "--out", str(tmp_path / "o.json"), *flags]) == 0
+    assert (seen["difficult"], seen["split"]) == expect

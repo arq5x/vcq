@@ -279,7 +279,13 @@ def run(
         union = config.difficult.union()
         difficult_mb = territory.intersect(union).autosome_mb
         territory = territory.subtract(union)
-        split_sizes = {"main_autosome_mb": territory.autosome_mb, "difficult_autosome_mb": difficult_mb}
+        split_sizes = {
+            "main_autosome_mb": territory.autosome_mb,
+            "difficult_autosome_mb": difficult_mb,
+            # X in full, PAR included, so the run summary covers the whole territory.
+            "main_x_mb": _x_mb(territory),
+            "difficult_x_mb": _x_mb(whole_territory.intersect(union)),
+        }
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
     off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
@@ -380,7 +386,7 @@ def run(
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
             "window_reference": window_reference,
-            "difficult": _difficult_meta(config.difficult, difficult_status, difficult_summary),
+            "difficult": _difficult_meta(config.difficult, difficult_status, difficult_summary, whole_territory),
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__,
         },
@@ -544,13 +550,24 @@ def list_difficult_regions(
     return rows
 
 
-def _difficult_meta(regions: DifficultRegions | None, status: str, table: dict | None = None) -> dict:
+def _x_mb(territory: Territory) -> float:
+    """Megabases on X in ``territory``, PAR included."""
+    core = core_name(territory.genome.x_chrom)
+    return sum(int((iv[:, 1] - iv[:, 0] + 1).sum()) for c, iv in territory.intervals.items() if c == core) / 1e6
+
+
+def _difficult_meta(
+    regions: DifficultRegions | None, status: str, table: dict | None = None, territory: Territory | None = None
+) -> dict:
     """``meta["difficult"]``: the split's status, and with it on, the regions' summary.
 
     ``bundle_fingerprint`` is the unrestricted set's, which a bundle must
     match; ``fingerprint`` is the regions scanned (restricted by ``--chroms``).
     With the difficult ``table``, each region gains ``mb``, its megabases in
-    the run's territory (autosomes and PAR, as the table's rows).
+    the run's territory (autosomes and PAR, as the table's rows). With the
+    run's whole ``territory``, each also gains ``territory_mb``, its
+    megabases there on every analysed contig including non-PAR X, which the
+    run summary lists.
     """
     if regions is None:
         return {"status": status}
@@ -558,6 +575,9 @@ def _difficult_meta(regions: DifficultRegions | None, status: str, table: dict |
     if table is not None:
         mb = {row["key"]: row["mb"] for row in table["rows"]}
         meta["regions"] = [{**r, "mb": mb[r["key"]]} for r in meta["regions"]]
+    if territory is not None:
+        inside = {r.key: r.intervals.intersect(territory).total_bp() / 1e6 for r in regions.regions}
+        meta["regions"] = [{**r, "territory_mb": inside[r["key"]]} for r in meta["regions"]]
     return meta
 
 

@@ -64,7 +64,9 @@ from vcq.scan.difficult import CATEGORIES
 #: the top-level ``difficult`` table (:func:`vcq.difficult_table.difficult_table`,
 #: or ``{"status": "off: <reason>"}``), ``meta.difficult`` (status, regions
 #: with their ``mb`` in the run's territory, fingerprints),
-#: ``meta.territory``'s ``main_autosome_mb`` and ``difficult_autosome_mb``;
+#: ``meta.territory``'s ``main_autosome_mb``, ``difficult_autosome_mb``,
+#: ``main_x_mb`` and ``difficult_x_mb`` (X in full, PAR included), and each
+#: ``meta.difficult`` region's ``territory_mb`` (all analysed contigs);
 #: with the split on, every estimate and table is over the main slice.
 SCHEMA_VERSION = 16
 
@@ -282,22 +284,24 @@ def _set_aside_lines(meta: dict) -> list[str]:
     """What the difficult-region split set aside, in Mb and as a share of the territory.
 
     A run must say how much of its territory it left out of the main
-    estimates (an exome must not quietly lose targets), per category and per
-    named locus, or why the split is off. X outside the PAR is not in the
-    regions' Mb, so the shares are of the autosomes, the PAR and the main
-    slice's non-PAR X.
+    estimates (an assay must not quietly lose territory), per category and
+    per named locus, or why the split is off. The top line is
+    ``meta.territory``'s ``difficult_autosome_mb`` plus ``difficult_x_mb``
+    (X in full, PAR included); the share is of the whole territory, main
+    plus difficult on the autosomes and X. Each indented line is a region's
+    ``territory_mb`` from ``meta.difficult.regions``: its bases in the run's
+    territory on every analysed contig, non-PAR X included (a region's
+    ``mb`` leaves non-PAR X out, as the difficult table does).
     """
     info = meta.get("difficult")
     if not info:
         return []
     if info.get("status") != "on":
         return [f"  set aside: none ({info.get('status', 'off')})"]
-    regions = [r for r in info.get("regions", []) if r.get("mb")]
     sizes = meta.get("territory", {})
-    par_mb = sum(r["mb"] for r in regions if r["category"] == "par")
-    difficult_mb = sizes.get("difficult_autosome_mb", 0.0) + par_mb
-    whole_mb = sizes.get("main_autosome_mb", 0.0) + sizes.get("difficult_autosome_mb", 0.0) + par_mb \
-        + meta.get("x_mb", 0.0)
+    regions = [r for r in info.get("regions", []) if r.get("territory_mb")]
+    difficult_mb = sizes.get("difficult_autosome_mb", 0.0) + sizes.get("difficult_x_mb", 0.0)
+    whole_mb = sizes.get("main_autosome_mb", 0.0) + sizes.get("main_x_mb", 0.0) + difficult_mb
     if whole_mb <= 0:
         return [f"  set aside: {difficult_mb:.1f} Mb in difficult regions"]
 
@@ -308,7 +312,7 @@ def _set_aside_lines(meta: dict) -> list[str]:
     order = {c: i for i, c in enumerate(CATEGORIES)}
     regions.sort(key=lambda r: order.get(r["category"], len(order)))
     lines = [f"  set aside: {difficult_mb:.1f} Mb in difficult regions ({share(difficult_mb)} of the territory)"]
-    lines += [f"    {r['key']:18s} {r['mb']:7.1f} Mb  {share(r['mb']):>6s}" for r in regions]
+    lines += [f"    {r['key']:18s} {r['territory_mb']:7.1f} Mb  {share(r['territory_mb']):>6s}" for r in regions]
     return lines
 
 
