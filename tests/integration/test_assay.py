@@ -118,7 +118,8 @@ def test_exome_run_unprefixed_vcf_with_chr_bed(tmp_path):
     _write_vcf(vcf, ["a", "b", "c"], lengths, rows, with_ad=False)
     bed = tmp_path / "t.bed"
     bed.write_text("chr1\t1000000\t1100000\n")
-    r = vcq.run(vcf, build="b37", peddy=False, assay="exome", targets=str(bed), padding=0)
+    # split=False: the shipped difficult regions overlap the target, and this test is about naming.
+    r = vcq.run(vcf, build="b37", peddy=False, assay="exome", targets=str(bed), padding=0, split=False)
     assert r.meta["autosome_mb"] == pytest.approx(0.1)
     assert r.meta["n_sites"] == 100
     assert r.meta["n_off_target"] == 100

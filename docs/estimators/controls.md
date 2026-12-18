@@ -28,6 +28,7 @@ a Wilson interval. Each control is labelled:
 | `sample absent` | The sample is not in the VCF (excluded from recall) |
 | `outside targets` | Exome runs only: the site is not in the capture targets, so it was never scanned (excluded from recall) |
 | `reference differs` | With `--reference`: the control's REF is not the reference sequence at its position, so the control itself is wrong (excluded from recall) |
+| `difficult region` | The control's position is in a difficult region (segmental duplication, centromere, named locus and so on), which the main estimates set aside (excluded from recall; see below) |
 
 On an exome run, controls outside the targets are counted separately instead
 of as misses, because the scan drops those sites before the caller's
@@ -37,6 +38,15 @@ whose sample is in the VCF, with outside controls counted as missed. It
 shows how much of a control set the exome cannot reach. If every control is
 outside the targets, the estimator is skipped. Genome runs never use this
 label.
+
+Controls inside difficult regions are left out of the main recall in the
+same way, because every other estimate covers the territory minus those
+regions. They get their own recall instead: `details.n_difficult` is their
+number and `details.difficult_recall` is the share of them detected (by
+the same rules, including haplotype matching), or `null` when there are
+none. A control that is also outside the targets, or whose REF disagrees
+with the reference, keeps that label. With the split off (`split=False`)
+no control gets this label.
 
 ## Matching on the reference
 

@@ -25,7 +25,7 @@ from vcq.scan.reader import HET, HOM_ALT, HOM_REF
 _GENOTYPE = {"0/1": HET, "1/1": HOM_ALT}
 _WRITTEN = {HET: "0/1", HOM_ALT: "1/1"}
 #: Statuses that are not misses by the caller, so stay out of recall.
-_SET_ASIDE = ("sample absent", "outside targets", "reference differs")
+_SET_ASIDE = ("sample absent", "outside targets", "reference differs", "difficult region")
 
 
 def classify(
@@ -73,6 +73,8 @@ class PositiveControls:
         samples = set(ctx.pedigree.samples)
         territory = ctx.territory
         exome = territory is not None and territory.assay == "exome"
+        difficult = ctx.difficult.union() if ctx.difficult is not None else None
+        in_difficult: list[bool] = []  # detected or not, per control set aside as difficult
         table = []
         for number, row in enumerate(controls.rows):
             observed = ctx.counters.control_obs.get(number)
@@ -91,6 +93,11 @@ class PositiveControls:
                     status = "detected, different representation"
                     first = next(call for call in nearby if call[:3] == matched[0])
                     observed = (first[3], first[4], first[5])
+            # Checked by position, as targets are: the main recall covers the
+            # main slice only, and difficult regions get their own.
+            if status not in _SET_ASIDE and difficult is not None and difficult.contains(row["chrom"], row["pos"]):
+                in_difficult.append(status.startswith("detected"))
+                status = "difficult region"
             missed = not status.startswith("detected") and status not in _SET_ASIDE
             table.append({
                 "sample": row["sample"], "chrom": row["chrom"], "pos": row["pos"],
@@ -111,8 +118,12 @@ class PositiveControls:
         n_outside = sum(r["status"] == "outside targets" for r in present)
         n_ref_differs = sum(r["status"] == "reference differs" for r in present)
         usable = [r for r in present if r["status"] not in _SET_ASIDE]
-        if not usable and n_outside:
+        n_difficult = len(in_difficult)
+        if not usable and n_outside and not n_difficult:
             return Skipped(self.name, "every positive control falls outside the targets")
+        if not usable and n_difficult:
+            where = "outside the targets or in a difficult region" if n_outside else "in a difficult region"
+            return Skipped(self.name, f"every positive control falls {where}")
         if not usable:
             return Skipped(self.name, "every positive control's REF disagrees with the reference genome")
         detected = sum(r["status"].startswith("detected") for r in usable)
@@ -137,6 +148,8 @@ class PositiveControls:
                     "n_reference_differs": n_ref_differs,
                     "haplotype_matching": bool(controls.sequence),
                     "recall_including_outside": including,
+                    "n_difficult": n_difficult,
+                    "difficult_recall": sum(in_difficult) / n_difficult if n_difficult else None,
                 },
             )
         ]

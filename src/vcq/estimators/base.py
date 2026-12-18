@@ -24,6 +24,7 @@ import numpy as np
 from vcq.config import RunConfig
 from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ALL, ControlSet, Counters
+from vcq.scan.difficult import DifficultRegions
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
 from vcq.singletons import CAVEAT, SingletonCheck, check_singletons
@@ -144,7 +145,11 @@ class Context:
         :func:`vcq.scan.sketch.relative_pairs` plus ``n_outside``).
     territory
         The run's :class:`~vcq.scan.territory.Territory`, or ``None`` when
-        the caller did not supply one (treated as the whole genome).
+        the caller did not supply one (treated as the whole genome). With
+        difficult regions set aside, the main slice's territory.
+    difficult
+        The difficult regions set aside from :attr:`counters`, or ``None``
+        when the split is off.
     """
 
     counters: Counters
@@ -161,6 +166,7 @@ class Context:
     n_pruned: int = 0
     relatives: tuple[dict, ...] = ()
     territory: Territory | None = None
+    difficult: DifficultRegions | None = None
 
     @property
     def n_spectrum(self) -> int:

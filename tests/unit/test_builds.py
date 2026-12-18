@@ -104,7 +104,8 @@ def test_a_run_counts_only_autosomes_and_x(tmp_path):
             rows.append((chrom, pos, "A", "G", g, None, None))
     path = str(tmp_path / "x.vcf.gz")
     _write_vcf(path, [f"s{i}" for i in range(12)], contigs, rows, with_ad=False)
-    result = vcq.run(path, build="GRCh38", peddy=False)
+    # split=False: the records sit in chr1's telomere, which the shipped difficult regions set aside.
+    result = vcq.run(path, build="GRCh38", peddy=False, split=False)
     per_contig = len(range(100, 2_000, 50))
     assert result.meta["n_sites"] == 2 * per_contig
     assert result.meta["autosome_mb"] == ref["chr1"] / 1e6

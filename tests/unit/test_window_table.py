@@ -117,3 +117,35 @@ def test_windows_against_gnomad_also_give_a_ratio_and_flag_at_pass_variants():
     assert "ratio_pass" not in rows[0] and "flag_pass" not in rows[0]
     rows, _ = _window_table(c, config, None, territory)
     assert "ratio_pass" not in rows[0]
+
+
+def _split(spans):
+    """A run's config with difficult regions over ``spans``, and its main territory."""
+    from vcq.scan.difficult import DifficultRegions, Region
+
+    segdup = Territory.from_regions(spans, GENOME)
+    regions = DifficultRegions(GENOME, (Region("segdup", "segdup", "segdup", segdup),), ("test",))
+    main = Territory.from_regions([("chr1", 1, 3 * W)], GENOME).subtract(regions.union())
+    return RunConfig(genome=GENOME, window=W, difficult=regions), main
+
+
+def test_genome_windows_with_the_split_divide_by_main_bases_and_need_5000_of_them():
+    # Window 0 is all main; window 1 keeps half its bases; window 2 keeps 1,000.
+    config, main = _split([("chr1", W + 1, W + W // 2), ("chr1", 2 * W + 1, 3 * W - 1_000)])
+    c = _counters({("chr1", 0): 100, ("chr1", 1): 50, ("chr1", 2): 10})
+    rows, reference = _window_table(c, config, None, main)
+    assert reference == "median window"
+    assert [r["start"] for r in rows] == [0, W]  # the window with 1,000 main bases is left out
+    assert [r["main_bp"] for r in rows] == [W, W // 2]
+    assert [r["ratio"] for r in rows] == [1.0, 1.0]
+    assert "target_bp" not in rows[0]
+
+
+def test_exome_windows_with_the_split_keep_target_bp_as_main_target_bases():
+    config, _ = _split([("chr1", 5_001, 10_000)])
+    targets = Territory.from_regions([("chr1", 1, 10_000), ("chr1", W + 1, W + 8_000)], GENOME, assay="exome")
+    main = targets.subtract(config.difficult.union())
+    c = _counters({("chr1", 0): 50, ("chr1", 1): 80})
+    rows, _ = _window_table(c, config, None, main)
+    assert [r["target_bp"] for r in rows] == [5_000, 8_000]
+    assert [r["ratio"] for r in rows] == [1.0, 1.0]

@@ -34,6 +34,7 @@ from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters, window
+from vcq.scan.difficult import DifficultRegions
 from vcq.scan.fasta import Fasta
 from vcq.scan.plan import Region, plan_windows
 from vcq.scan.sketch import (
@@ -74,6 +75,8 @@ def run(
     targets: str | None = None,
     padding: int = 50,
     reference: str | None = None,
+    difficult: list[str] | None = None,
+    split: bool = True,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -144,6 +147,14 @@ def run(
         ``controls``, a control missing at its own site is matched as a
         haplotype against its sample's calls nearby, and a control whose REF
         disagrees with the reference is set aside (docs/decisions/0024).
+    difficult
+        Extra difficult-region BEDs (``chrom start end [category [name
+        [label]]]``), added to the regions vcq ships for GRCh37/GRCh38.
+    split
+        Set difficult regions aside (the default): every estimate, per-Mb
+        rate, table and window then covers the territory minus them, and a
+        positive control inside one is reported as ``difficult region``.
+        ``False`` runs over the whole territory, as before the split.
 
     Returns
     -------
@@ -177,6 +188,9 @@ def run(
         declared = chroms if chroms is not None else reader.contig_names(vcf)
         if declared and not config.targets.covering(declared).intervals:
             raise UsageError(f"{targets}: targets share no contig with the VCF {vcf}")
+    # Built once, before relatedness and the scan; a later check turns the
+    # split off by setting ``regions`` to None with its reason.
+    regions, difficult_status = _difficult_regions(config.genome, difficult or [], split)
     provider = load_provider(bundle) if bundle else None
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
@@ -184,6 +198,11 @@ def run(
         if getattr(provider, "known", None) is not None:
             # The scan marks each variant as in the bundle's panel or novel.
             config = replace(config, known=provider.known, known_filtered=getattr(provider, "filtered", None))
+    if regions is not None:
+        # The scan sees the regions on the run's contigs; the bundle fingerprint
+        # stays the whole set's, so a whole-genome bundle still matches.
+        scanned = regions.restricted(regions.union().covering(chroms)) if chroms is not None else regions
+        config = replace(config, difficult=scanned)
     samples = reader.sample_names(vcf)
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
@@ -244,12 +263,24 @@ def run(
                 "check that the VCF's contigs match --build",
                 stacklevel=2,
             )
+    split_sizes = {}
+    if config.difficult is not None:
+        # Every denominator below is the main slice's: the territory minus the regions.
+        union = config.difficult.union()
+        difficult_mb = territory.intersect(union).autosome_mb
+        territory = territory.subtract(union)
+        split_sizes = {"main_autosome_mb": territory.autosome_mb, "difficult_autosome_mb": difficult_mb}
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
     off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
-    # Sampled genome modes keep whole-contig lengths on purpose (spec: genome numbers unchanged).
-    lengths = _contig_lengths(counters.chrom_nonref, result.contigs, config.genome) if sampled \
-        else territory.lengths(counters.chrom_nonref)
+    # Sampled genome modes keep whole-contig lengths on purpose (spec: genome numbers unchanged),
+    # less any difficult bases.
+    if sampled:
+        lengths = _main_lengths(
+            _contig_lengths(counters.chrom_nonref, result.contigs, config.genome), config.difficult, config.genome
+        )
+    else:
+        lengths = territory.lengths(counters.chrom_nonref)
 
     full_evidence = input_kind.evidence(counters)
     full_call, _ = input_kind.detect(full_evidence, detection.hints)
@@ -272,7 +303,8 @@ def run(
                "relatives": relatives}
     labels = tuple(ancestry.label) if ancestry.status == "ok" else None
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
-                  input_type=detection.input_type, ancestry=labels, **context, territory=territory)
+                  input_type=detection.input_type, ancestry=labels, **context, territory=territory,
+                  difficult=config.difficult)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []
@@ -313,7 +345,7 @@ def run(
             "n_skipped_multiallelic": counters.n_skipped, "class_sites": dict(counters.class_sites),
             "autosome_mb": autosome_mb,
             "x_mb": x_mb,
-            "assay": assay, "territory": territory.to_dict(), "n_off_target": counters.n_off_target,
+            "assay": assay, "territory": {**territory.to_dict(), **split_sizes}, "n_off_target": counters.n_off_target,
             "off_target_fraction": off_target_fraction, "kb_occupancy": kb_occupancy,
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
@@ -324,6 +356,7 @@ def run(
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
             else None,
             "window_reference": window_reference,
+            "difficult": _difficult_meta(config.difficult, difficult_status),
             "seconds": round(time.time() - started, 2), "threads": threads,
             "vcq_version": __version__,
         },
@@ -353,7 +386,7 @@ PRESCAN_RECORDS = 20_000
 OFF_TARGET_WARN = 0.10
 EXOME_OCCUPANCY = 0.25
 MIN_ASSAY_SITES = 5000  # fewer records say nothing either way
-MIN_WINDOW_TARGET_BP = 5000  # exome windows with fewer target bases are too noisy to rate (decision 0023)
+MIN_WINDOW_TARGET_BP = 5000  # windows with fewer target (or main) bases are too noisy to rate (decision 0023)
 
 
 def _control_sequences(controls: ControlSet, fasta: Fasta) -> ControlSet:
@@ -381,6 +414,36 @@ def _detect_input(vcf: str, ped: Pedigree, config: RunConfig, requested: str) ->
         for site in islice(sites, PRESCAN_RECORDS):
             acc.add(site)
     return input_kind.resolve(requested, input_kind.evidence(acc.counters), hints)
+
+
+# --------------------------------------------------------------------------
+# Difficult regions: set aside from the main estimates.
+# --------------------------------------------------------------------------
+
+def _difficult_regions(genome: GenomeConfig, beds: list[str], split: bool) -> tuple[DifficultRegions | None, str]:
+    """The run's difficult regions (shipped plus ``beds``) and the split's status.
+
+    Returns
+    -------
+    regions, status
+        ``None`` with ``"off: <reason>"`` when the split is off (``split``
+        is False, or the build ships none and no BED was given), else the
+        regions with ``"on"``.
+    """
+    if not split:
+        return None, "off: disabled by user"
+    user = DifficultRegions.from_beds(beds, genome, with_par=False) if beds else None
+    regions = DifficultRegions.combine(DifficultRegions.shipped(genome), user)
+    if regions is None:
+        return None, "off: no difficult regions for this build"
+    return regions, "on"
+
+
+def _difficult_meta(regions: DifficultRegions | None, status: str) -> dict:
+    """``meta["difficult"]``: the split's status, and with it on, the regions' summary."""
+    if regions is None:
+        return {"status": status}
+    return {"status": status, **regions.to_meta()}
 
 
 # --------------------------------------------------------------------------
@@ -475,6 +538,17 @@ def _contig_lengths(names, header_lengths: dict[str, int], genome: GenomeConfig)
         if length > 0:
             out[name] = length
     return out
+
+
+def _main_lengths(lengths: dict[str, int], difficult: DifficultRegions | None, genome: GenomeConfig) -> dict[str, int]:
+    """``lengths`` (whole-contig bp) less each contig's difficult bases; unchanged without regions.
+
+    Contigs left with no main bases are omitted, as :meth:`Territory.lengths` omits them.
+    """
+    if difficult is None:
+        return lengths
+    whole = Territory.from_regions([(name, 1, length) for name, length in lengths.items()], genome)
+    return whole.subtract(difficult.union()).lengths(lengths)
 
 
 def _total_windows(vcf: str, config: RunConfig, chroms: list[str] | None = None) -> int:
@@ -1145,6 +1219,11 @@ def _window_table(
     excess. Exome windows with fewer than ``MIN_WINDOW_TARGET_BP`` target
     bases are left out, and rows gain ``target_bp``.
 
+    With difficult regions set aside (``config.difficult``), ``territory``
+    is the main slice's. Genome windows are then also divided by their
+    main bases, left out below ``MIN_WINDOW_TARGET_BP`` of them, and rows
+    gain ``main_bp``; an exome's ``target_bp`` is its main target bases.
+
     With ``known_filtered`` in ``config``, rows also give the share of the
     window's calls at variants gnomAD filtered (``filtered``) and at
     variants it lacks (``absent``). Against gnomAD, they then also give
@@ -1158,9 +1237,12 @@ def _window_table(
         One dict per window, and the name of the expectation used.
     """
     exome = territory is not None and territory.assay == "exome"
+    # A window that is mostly difficult holds few main bases, so its count is
+    # read per main base, as an exome window's is per target base.
+    per_base = exome or (territory is not None and config.difficult is not None)
     keys = sorted(c.window_counts)
     target_bp = {}
-    if exome:
+    if per_base:
         target_bp = {(chrom, idx): territory.bases(chrom, idx * config.window + 1, (idx + 1) * config.window)
                      for chrom, idx in keys}
         keys = [k for k in keys if target_bp[k] >= MIN_WINDOW_TARGET_BP]
@@ -1174,7 +1256,7 @@ def _window_table(
         ratio = np.divide(counts / n_samples, exp, out=np.full(len(keys), np.nan), where=exp > 0)
     else:
         reference = "median window"
-        density = counts / np.array([target_bp[k] for k in keys], dtype=float) if exome else counts
+        density = counts / np.array([target_bp[k] for k in keys], dtype=float) if per_base else counts
         median = float(np.median(density)) if len(density) else 0.0
         ratio = density / median if median else np.zeros(len(keys))
     status = config.known_filtered is not None
@@ -1197,7 +1279,7 @@ def _window_table(
                 at_pass = (counts[i] - window[2] - window[3]) / n_samples
                 rp = round(float(at_pass / exp[i]), 3) if exp[i] > 0 else None
                 row["ratio_pass"], row["flag_pass"] = rp, _window_flag(rp)
-        if exome:
-            row["target_bp"] = int(target_bp[key])
+        if per_base:
+            row["target_bp" if exome else "main_bp"] = int(target_bp[key])
         rows.append(row)
     return rows, reference

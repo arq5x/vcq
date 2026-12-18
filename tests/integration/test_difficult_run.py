@@ -1,0 +1,104 @@
+"""A run sets difficult regions aside: main estimates over the territory minus them."""
+
+from __future__ import annotations
+
+import csv
+import json
+
+import pytest
+
+import vcq
+
+W = 200_000
+# chr1 window 1 is wholly difficult; chr2 window 0 keeps only 3,000 main bases.
+BED = "chr1\t200000\t400000\tsegdup\nchr2\t0\t197000\tsegdup\n"
+DIFFICULT_MB = 0.2 + 0.197
+
+
+@pytest.fixture(scope="module")
+def bed(tmp_path_factory):
+    path = tmp_path_factory.mktemp("difficult") / "difficult.bed"
+    path.write_text(BED)
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def split(tiny, tiny_kwargs, bed):
+    return vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **tiny_kwargs)
+
+
+@pytest.fixture(scope="module")
+def plain(tiny, tiny_kwargs):
+    return vcq.run(tiny["modes"]["balanced"]["vcf"], **tiny_kwargs)
+
+
+def _in_bed(chrom: str, pos: int) -> bool:
+    return (chrom == "chr1" and 200_000 < pos <= 400_000) or (chrom == "chr2" and pos <= 197_000)
+
+
+def test_main_rates_divide_by_main_bases(split, plain, bed):
+    assert split.meta["difficult"]["status"] == "on"
+    assert split.meta["difficult"]["sources"] == [bed]
+    whole = plain.meta["autosome_mb"]
+    assert split.meta["autosome_mb"] == pytest.approx(whole - DIFFICULT_MB)
+    assert split.meta["territory"]["main_autosome_mb"] == pytest.approx(whole - DIFFICULT_MB)
+    assert split.meta["territory"]["difficult_autosome_mb"] == pytest.approx(DIFFICULT_MB)
+    for row in split.samples:
+        rate = (row["het"] + row["hom_alt"]) / split.meta["autosome_mb"]
+        assert row["nonref_per_mb"] == pytest.approx(rate, abs=0.006)
+    # The difficult calls left the main counts.
+    assert sum(r["het"] for r in split.samples) < sum(r["het"] for r in plain.samples)
+
+
+def test_split_off_matches_todays_numbers(tiny, tiny_kwargs, bed, plain):
+    off = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], split=False, **tiny_kwargs)
+    assert off.meta["difficult"] == {"status": "off: disabled by user"}
+    assert plain.meta["difficult"] == {"status": "off: no difficult regions for this build"}
+    for key in ("estimates", "samples", "chromosomes", "windows"):
+        assert json.dumps(off.to_dict()[key], sort_keys=True) == json.dumps(plain.to_dict()[key], sort_keys=True)
+    assert off.meta["autosome_mb"] == plain.meta["autosome_mb"]
+    assert "main_autosome_mb" not in off.meta["territory"]
+
+
+def test_window_inside_a_difficult_region_is_left_out(split, plain):
+    starts = {(r["chrom"], r["start"]) for r in split.windows}
+    assert ("chr1", W) in {(r["chrom"], r["start"]) for r in plain.windows}
+    assert ("chr1", W) not in starts  # wholly difficult
+    assert ("chr2", 0) not in starts  # 3,000 main bases, under the 5,000 needed
+    rows = {(r["chrom"], r["start"]): r for r in split.windows}
+    assert rows[("chr1", 0)]["main_bp"] == W
+    assert all("main_bp" not in r for r in plain.windows)
+
+
+def test_controls_in_difficult_regions_are_set_aside(tiny, split, plain):
+    with open(tiny["controls"]) as fh:
+        controls = list(csv.DictReader(fh, delimiter="\t"))
+    inside = [i for i, r in enumerate(controls) if _in_bed(r["chrom"], int(r["pos"]))]
+    assert inside
+    est = next(e for e in split.estimates if e.estimator == "controls")
+    before = next(e for e in plain.estimates if e.estimator == "controls")
+    table = est.details["table"]
+    assert {table[i]["status"] for i in inside} == {"difficult region"}
+    assert sum(r["status"] == "difficult region" for r in table) == len(inside)
+    assert est.details["n_difficult"] == len(inside)
+    detected = sum(before.details["table"][i]["status"].startswith("detected") for i in inside)
+    assert est.details["difficult_recall"] == pytest.approx(detected / len(inside))
+    assert est.n == before.n - len(inside)
+    assert before.details["n_difficult"] == 0 and before.details["difficult_recall"] is None
+
+
+def test_chroms_run_scans_the_regions_on_its_contigs(tiny, tiny_kwargs, bed):
+    r = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], chroms=["chr1"], **tiny_kwargs)
+    assert [x["bp"] for x in r.meta["difficult"]["regions"]] == [200_000]
+    assert r.meta["territory"]["difficult_autosome_mb"] == pytest.approx(0.2)
+    assert r.meta["autosome_mb"] == pytest.approx(0.6)
+
+
+def test_sampled_run_subtracts_difficult_bases(tiny, tiny_kwargs, bed):
+    kwargs = dict(mode="quick", windows=100, seed=1, **tiny_kwargs)
+    plain = vcq.run(tiny["modes"]["balanced"]["vcf"], **kwargs)
+    split = vcq.run(tiny["modes"]["balanced"]["vcf"], difficult=[bed], **kwargs)
+    difficult_mb = split.meta["territory"]["difficult_autosome_mb"]
+    assert difficult_mb == pytest.approx(DIFFICULT_MB)  # every window of the tiny genome is sampled
+    assert split.meta["autosome_mb"] == pytest.approx(plain.meta["autosome_mb"] - difficult_mb)
+    assert ("chr1", W) not in {(w["chrom"], w["start"]) for w in split.windows}
