@@ -18,7 +18,7 @@ from functools import lru_cache
 import numpy as np
 from scipy.stats import hypergeom
 
-from vcq.config import RunConfig
+from vcq.config import RunConfig, core_name
 from vcq.expectations.base import difficult_meta, territory_meta
 from vcq.scan.reader import sample_names
 from vcq.scan.sketch import Pedigree
@@ -195,6 +195,8 @@ def build_bundle(
         "autosome_mb": autosome_mb,
         **territory_meta(recorded),
         "difficult": difficult_meta(config.difficult),
+        # A run on other contigs only has the pooled density to compare with.
+        "contigs": sorted(core_name(c) for c in scanned),
     }
     if config.difficult is not None:
         meta["territory_autosome_mb"] = autosome_mb

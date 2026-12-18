@@ -67,7 +67,8 @@ from vcq.scan.difficult import CATEGORIES
 #: ``meta.territory``'s ``main_autosome_mb``, ``difficult_autosome_mb``,
 #: ``main_x_mb`` and ``difficult_x_mb`` (X in full, PAR included), and each
 #: ``meta.difficult`` region's ``territory_mb`` (all analysed contigs);
-#: with the split on, every estimate and table is over the main slice.
+#: with the split on, every estimate and table is over the main slice;
+#: ``meta.bundle_unseen_contigs`` lists contigs a run scanned that its panel bundle did not.
 SCHEMA_VERSION = 16
 
 

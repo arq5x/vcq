@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 
 import pytest
 
@@ -199,11 +200,22 @@ def test_panel_bundle_built_with_chroms_keeps_the_whole_fingerprint(tiny, bed, t
     assert meta["difficult"]["fingerprint"] == whole.bundle_fingerprint()
     # Only chr1's 0.2 Mb of the regions was set aside from 0.8 Mb.
     assert meta["autosome_mb"] == pytest.approx(0.6)
-    for extra in ([], ["--chroms", "chr1"]):
-        out_dir = tmp_path / ("run" + "".join(extra))
-        assert _run(tiny, out_dir, "--difficult", bed, "--bundle", out, *extra) == 0
-        report = json.load(open(out_dir / "report.json"))
-        assert report["meta"]["difficult"]["status"] == "on"
+    assert meta["contigs"] == ["1"]
+    # A whole-genome run covers chr2 and X, which the bundle's panel never saw.
+    whole_dir = tmp_path / "whole"
+    with pytest.warns(UserWarning, match="pooled density stands in"):
+        assert _run(tiny, whole_dir, "--difficult", bed, "--bundle", out) == 0
+    report = json.load(open(whole_dir / "report.json"))
+    assert report["meta"]["difficult"]["status"] == "on"
+    assert report["meta"]["bundle_unseen_contigs"] == ["2", "X"]
+    # The same --chroms as the bundle: nothing unseen, no warning.
+    chroms_dir = tmp_path / "chr1"
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*pooled density.*")
+        assert _run(tiny, chroms_dir, "--difficult", bed, "--bundle", out, "--chroms", "chr1") == 0
+    report = json.load(open(chroms_dir / "report.json"))
+    assert report["meta"]["difficult"]["status"] == "on"
+    assert report["meta"]["bundle_unseen_contigs"] == []
 
 
 def _grch38_vcf(path, samples, seed):

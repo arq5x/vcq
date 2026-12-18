@@ -193,6 +193,7 @@ def run(
     # split off by setting ``regions`` to None with its reason.
     regions, difficult_status = _difficult_regions(config.genome, difficult or [], split)
     provider = load_provider(bundle) if bundle else None
+    bundle_meta = provider.meta if provider is not None else None
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
@@ -272,6 +273,13 @@ def run(
                 "check that the VCF's contigs match --build",
                 stacklevel=2,
             )
+    unseen = _contigs_unseen_by_bundle(bundle_meta, counters.chrom_nonref, config.genome)
+    if unseen:
+        warnings.warn(
+            f"vcq: the expectations bundle {bundle} was built from {', '.join(bundle_meta['contigs'])} only, "
+            f"so for {', '.join(unseen)} the panel's pooled density stands in",
+            stacklevel=2,
+        )
     split_sizes = {}
     whole_territory = territory
     if config.difficult is not None:
@@ -376,6 +384,7 @@ def run(
             "autosome_mb": autosome_mb,
             "x_mb": x_mb,
             "assay": assay, "territory": {**territory.to_dict(), **split_sizes}, "n_off_target": counters.n_off_target,
+            "bundle_unseen_contigs": unseen,
             "off_target_fraction": off_target_fraction, "kb_occupancy": kb_occupancy,
             "mode": mode, "windows_scanned": windows_scanned, "windows_total": windows_total,
             "sampled_fraction": (windows_scanned / windows_total) if windows_total else 1.0,
@@ -553,6 +562,18 @@ def list_difficult_regions(
             row["target_share"] = inside / whole if whole > 0 else 0.0
         rows.append(row)
     return rows
+
+
+def _contigs_unseen_by_bundle(meta: dict | None, scanned, genome: GenomeConfig) -> list[str]:
+    """Analysed contigs a run scanned that an empirical bundle's panel never covered.
+
+    Bundles that list no ``contigs`` (older ones) and gnomAD bundles (which
+    have their own ``--chroms`` advice) give ``[]``.
+    """
+    if not meta or meta.get("bundle_kind") == "gnomad" or not meta.get("contigs"):
+        return []
+    seen = set(meta["contigs"])
+    return sorted({core_name(c) for c in scanned if genome.analyzed(c)} - seen)
 
 
 def _x_mb(territory: Territory) -> float:
