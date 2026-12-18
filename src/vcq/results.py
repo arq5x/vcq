@@ -48,8 +48,14 @@ from vcq.estimators.base import Estimate, Quantity, Skipped
 #: (docs/decisions/0023): ``meta.window_reference``; window rows gain
 #: ``expected_per_person`` and ``observed_per_person`` (gnomAD reference),
 #: ``filtered`` and ``absent`` (bundle version 6 or later); ``ratio`` may be
-#: ``null`` where gnomAD expects nothing.
-SCHEMA_VERSION = 12
+#: ``null`` where gnomAD expects nothing. 13: positive controls matched as
+#: haplotypes (docs/decisions/0024): ``meta.reference``; control table rows
+#: gain ``matched_as`` and ``nearby``; statuses ``detected, different
+#: representation`` and ``reference differs``; the controls estimate's
+#: details gain ``n_reference_differs`` and ``haplotype_matching``. 14: the
+#: spectrum estimate's ``details.curve`` gains ``sites`` (observed sites per
+#: bin) and ``total_sites``.
+SCHEMA_VERSION = 14
 
 
 @dataclass

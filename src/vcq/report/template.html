@@ -223,6 +223,7 @@
     <h2>Does the frequency spectrum have the expected shape and size?</h2>
     <p class="lead">Observed over expected sites by the number of individuals with the variant. False positives raise the singleton bar; missed genotypes move sites to fewer individuals and lower the total. The fitted line is the expectation after the fitted miss rate and false positives.</p>
     <div class="plot" id="spec_counts" style="min-height:480px"></div>
+    <div class="plot" id="spec_fraction" style="min-height:480px;margin-top:var(--s4)"></div>
     <div class="plot" id="spec_ratio" style="margin-top:var(--s4)"></div>
     <h2>Is the misfit in one ancestry or in all of them?</h2>
     <p class="lead">The same fit for each ancestry label against its own gnomAD group. A misfit in one label points to the reference panel; a misfit in every label points to the callset.</p>
@@ -536,6 +537,11 @@ const DOCS = {
     theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
     limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow.',
     src: 'docs/estimators/spectrum.md'},
+  spec_fraction: {title: 'Frequency spectrum: share of variants',
+    how: 'The spectrum above as the share of all variants in each bin of the number of individuals (log-spaced bins, the same as above): a bin\'s sites over all sites in the plot, so the points add up to 100%. Hover gives each bin\'s number of variants; the title gives the total. The expectation, the fit and the neutral spectrum are each divided by their own total, so the comparison is of shape only, as in the ratio plot below. Counts are of sites among the unrelated spectrum set; a cohort larger than the bundle supports is projected down, which makes counts fractional (rounded here).',
+    read: 'Points above the expectation in the first bin mean more singletons than expected (false positives, or a population with more recent growth than the reference); below it, singletons are being lost. Because shares add to 100%, an excess in one bin lowers every other bin; the sites-per-Mb plot above shows which bins changed in absolute terms.',
+    limits: 'Shows shape only; the scale (how many sites in total against the expectation) is in the plot above and in the ratio plot\'s title. Wider bins hold more of the variants simply because they span more counts of individuals.',
+    src: 'docs/estimators/spectrum.md'},
   spec_labels: {title: 'The spectrum fit by ancestry label',
     how: 'The same fit repeated for the unrelated samples of each ancestry label against its own gnomAD group: false positives per Mb, sensitivity, shape divergence and scale.',
     read: 'A misfit in one label only points to the reference group (it does not describe those samples, or too few samples); a misfit in every label points to the callset itself.',
@@ -575,13 +581,13 @@ const DOCS = {
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
   ctrl_bar: {title: 'Positive controls by outcome',
-    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. Recall is detected over controls whose sample is present (outside-target controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
+    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. With --reference, a control not found at its own site is also matched as a haplotype against its sample\'s calls within 100 bases (detected, different representation), and a control whose reference allele is not the reference sequence is labelled reference differs. Recall is detected over controls whose sample is present (outside-target and reference-differs controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
     read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
     theory: 'The only direct, model-free measure of sensitivity here; everything else infers it.',
     limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole territory. Says nothing about precision.',
     src: 'docs/estimators/controls.md'},
   ctrl_table: {title: 'Every positive control',
-    how: 'One row per control with its sample, position, alleles, expected genotype and outcome; misses first.',
+    how: 'One row per control with its sample, position, alleles, expected genotype and outcome; misses first. matched_as names the calls that matched a control written differently; nearby lists a missed control\'s sample\'s calls within 100 bases, with genotype and allele depths (often the same variant at a slightly different position or with another allele, which points to a mistake in the control).',
     read: 'Sort by status or by sample: misses concentrated in one sample suggest a sample problem, in one region a calling problem.',
     src: 'docs/estimators/controls.md'},
 };
@@ -1005,6 +1011,34 @@ function controls() {
   table('ctrl_table', [...c.details.table].sort((a, b) => (a.status.startsWith('detected') ? 1 : 0) - (b.status.startsWith('detected') ? 1 : 0)), null, select);
 }
 
+// The spectrum as each bin's share of all variants, with counts on hover.
+// Model curves are densities per carrier count; times the bin width they are
+// per-bin amounts, then each is divided by its own total.
+function specFraction(v, d, r) {
+  const span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
+  const width = v.first.map((a, i) => v.last[i] - a + 1);
+  const share = ys => { const per = ys.map((y, i) => (y || 0) * width[i]), sum = per.reduce((a, b) => a + b, 0);
+    return per.map(x => sum > 0 && x > 0 ? x / sum : null); };
+  const line = (ys, name, style) => ({x: v.carriers, y: share(ys), name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
+    hovertemplate: `${name}, individuals %{customdata}: %{y:.2%} of variants<extra></extra>`});
+  // Reports before schema 14 have no counts: shares come from the density.
+  const sites = v.sites || null, total = sites ? v.total_sites : null;
+  const observedShare = sites ? sites.map(n => total > 0 && n > 0 ? n / total : null) : share(v.observed);
+  const hover = sites
+    ? sites.map((n, i) => [span[i], count(n)])
+    : span.map(s => [s, 'unknown']);
+  draw('spec_fraction', [
+    line(v.expected, 'expected', {color: C.petrol, dash: 'dash'}),
+    line(v.fitted, 'fitted (errors and misses)', {color: GREY}),
+    line(v.neutral, 'neutral, constant size', {color: C.teal, dash: 'dot'}),
+    {x: v.carriers, y: observedShare, name: 'observed', mode: 'markers', customdata: hover,
+      marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}},
+      hovertemplate: 'observed, individuals %{customdata[0]}: %{y:.2%} of variants (%{customdata[1]} variants)<extra></extra>'}],
+    base(total != null ? `Share of variants by number of individuals · ${count(total)} variants` : 'Share of variants by number of individuals (counts need a newer report)',
+      {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'log'},
+       yaxis: {title: axisTitle('share of variants in the bin'), type: 'log', tickformat: '.1~%'}}));
+}
+
 function spectrum() {
   const r = R(), sp = r.spectrum || {}, f = est(r, 'spectrum', 'fp_per_mb');
   const notes = [];
@@ -1038,17 +1072,19 @@ function spectrum() {
           hovertemplate: 'observed, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>'}],
         base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'log'},
           yaxis: {title: axisTitle('sites per Mb per number of individuals'), type: 'log', exponentformat: 'power'}}));
-    } else draw('spec_counts', [
+      specFraction(v, d, r);
+    } else { empty('spec_fraction', 'Shares of variants need a report from vcq with the plotting curve (JSON schema 11 or later).');
+    draw('spec_counts', [
       {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
       {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
       ...(d.neutral_per_mb ? [{x: d.bins, y: d.neutral_per_mb, name: 'neutral, constant size', mode: 'lines', line: {color: C.teal, dash: 'dot', width: 2}}] : []),
       {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 9, line: {width: 1, color: '#FFFFFF'}}}],
-      base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}}));
+      base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}})); }
     table('spec_labels', (d.by_label || []).map(x => ({label: x.label, gnomad_group: x.group || '', people: x.people, status: x.status,
       fp_per_mb: x.fp_per_mb, sensitivity: x.sensitivity, shape_kl_bits: x.shape_kl_bits, scale_ratio: x.scale_ratio})));
     $('spec_labels_note').innerHTML = (d.by_label || []).length ? '' : '<p class="notice">Fits by ancestry label need a gnomAD bundle and inferred ancestry.</p>';
   } else { const why = (r.skipped.find(k => k.estimator === 'spectrum') || {}).reason || 'not run';
-    ['spec_ratio', 'spec_counts'].forEach(id => empty(id, `The spectrum fit did not run: ${why}.`)); table('spec_labels', []); $('spec_labels_note').innerHTML = ''; }
+    ['spec_ratio', 'spec_counts', 'spec_fraction'].forEach(id => empty(id, `The spectrum fit did not run: ${why}.`)); table('spec_labels', []); $('spec_labels_note').innerHTML = ''; }
 }
 
 // Per-sample het and hom-alt against gnomAD, one box per ancestry label.

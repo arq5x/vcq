@@ -33,7 +33,8 @@ from vcq.results import RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
-from vcq.scan.counters import Accumulator, ControlSet, Counters
+from vcq.scan.counters import Accumulator, ControlSet, Counters, window
+from vcq.scan.fasta import Fasta
 from vcq.scan.plan import Region, plan_windows
 from vcq.scan.sketch import (
     MALE,
@@ -72,6 +73,7 @@ def run(
     assay: str = "genome",
     targets: str | None = None,
     padding: int = 50,
+    reference: str | None = None,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -137,6 +139,11 @@ def run(
         ``"genome"``. Matched to the VCF with or without ``chr``.
     padding
         Bases added to each end of every target before merging (default 50).
+    reference
+        Optional reference FASTA (uncompressed, with a ``.fai`` index). With
+        ``controls``, a control missing at its own site is matched as a
+        haplotype against its sample's calls nearby, and a control whose REF
+        disagrees with the reference is set aside (docs/decisions/0024).
 
     Returns
     -------
@@ -154,6 +161,10 @@ def run(
         contig with the VCF.
     """
     check_assay(assay, targets, padding, mode)
+    if reference and not controls:
+        warnings.warn("vcq: --reference is used only with --controls; ignoring it", stacklevel=2)
+    # Opened before the scan: a missing index should not cost a full scan.
+    fasta = Fasta(reference) if reference and controls else None
     started = time.time()
     config = RunConfig(genome=BUILDS[build], threads=threads, window=window, check_pedigree=peddy)
     if chroms is not None:
@@ -191,6 +202,8 @@ def run(
     ped, spectrum = _spectrum(ped, check, ancestry)
     ped, relatives = _relatives(ped, check)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
+    if fasta is not None:
+        control_set = _control_sequences(control_set, fasta)
     # Ancestry labels split the carrier spectrum and weight a gnomAD bundle.
     ped, provider, stratum, mix = _strata(ped, ancestry, provider)
     spectrum = {**spectrum, **mix}
@@ -292,6 +305,7 @@ def run(
         windows=windows,
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
+            "reference": reference if fasta is not None else None,
             "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
             "n_trios": int(len(ped.trios)), "n_trios_listed": n_trios_listed,
             "n_spectrum": ped.n_spectrum,
@@ -340,6 +354,23 @@ OFF_TARGET_WARN = 0.10
 EXOME_OCCUPANCY = 0.25
 MIN_ASSAY_SITES = 5000  # fewer records say nothing either way
 MIN_WINDOW_TARGET_BP = 5000  # exome windows with fewer target bases are too noisy to rate (decision 0023)
+
+
+def _control_sequences(controls: ControlSet, fasta: Fasta) -> ControlSet:
+    """Read the reference around each control whose sample is in the VCF."""
+    numbers = {number for hits in controls.index.values() for number, _ in hits}
+    sequence = {}
+    for number in sorted(numbers):
+        row = controls.rows[number]
+        lo, hi = window(row)
+        lo = max(lo, 1)
+        bases = fasta.fetch(row["chrom"], lo, hi)
+        if bases:
+            sequence[number] = (lo, bases)
+    if numbers and not sequence:
+        warnings.warn(f"vcq: no control's contig is in {fasta.path}; controls match by exact alleles only",
+                      stacklevel=3)
+    return replace(controls, sequence=sequence)
 
 
 def _detect_input(vcf: str, ped: Pedigree, config: RunConfig, requested: str) -> input_kind.InputDetection:

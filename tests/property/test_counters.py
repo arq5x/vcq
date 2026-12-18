@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 
 from vcq.config import SIMULATED, RunConfig
 from vcq.expectations.known import KnownVariants
-from vcq.scan.counters import Accumulator, Counters
+from vcq.scan.counters import CONTROL_FLANK, Accumulator, ControlSet, Counters
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
 from vcq.scan.territory import Territory
@@ -48,6 +48,12 @@ KNOWN = replace(CONFIG, known=KnownVariants.from_variants(
 KNOWN_FILTERED = replace(KNOWN, known_filtered=KnownVariants.from_variants(
     (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(4, 5001, 4) for alt in "CGT"
 ))
+#: Controls on each contig, spread so some sites fall in two controls' windows.
+CONTROLS = ControlSet.from_rows(
+    [{"sample": f"s{i % N}", "chrom": chrom, "pos": pos, "ref": "A", "alt": "C"}
+     for i, (chrom, pos) in enumerate((c, p) for c in ("chr1", "chr2", "chrX") for p in range(50, 5001, 150))],
+    list(PED.samples),
+)
 TARGETED = replace(
     CONFIG,
     targets=Territory.from_regions([("chr1", 1, 2000), ("chrX", 3000, 4000)], SIMULATED, assay="exome"),
@@ -64,8 +70,8 @@ def sites(draw):
                 draw(st.booleans()), gt, depth - alt, alt)
 
 
-def counters_of(stream, config=CONFIG, ped=PED) -> Counters:
-    acc = Accumulator(ped, config)
+def counters_of(stream, config=CONFIG, ped=PED, controls=CONTROLS) -> Counters:
+    acc = Accumulator(ped, config, controls)
     for site in stream:
         acc.add(site)
     return acc.counters
@@ -84,6 +90,9 @@ def assert_equal(a: Counters, b: Counters) -> None:
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
     assert a.n_off_target == b.n_off_target
     assert a.novel_sites == b.novel_sites
+    assert a.control_obs == b.control_obs
+    assert a.control_nearby.keys() == b.control_nearby.keys()
+    assert all(sorted(a.control_nearby[k]) == sorted(b.control_nearby[k]) for k in a.control_nearby)
     assert a.n_spectrum == b.n_spectrum and a.strata == b.strata
 
 
@@ -304,3 +313,19 @@ def test_windows_split_calls_by_gnomad_status_like_the_contigs(stream):
         assert absent == int(c.chrom_novel.get(chrom, np.zeros(N)).sum())
         assert all(v[2] + v[3] <= v[1] for v in windows)
     assert all(v[2] == v[3] == 0 for v in counters_of(stream).window_counts.values())
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(sites(), min_size=1, max_size=30))
+def test_controls_collect_their_samples_nearby_calls(stream):
+    c = counters_of(stream)
+    for number, calls in c.control_nearby.items():
+        row = CONTROLS.rows[number]
+        for pos, ref, alt, g, _, _ in calls:
+            assert abs(pos - row["pos"]) <= CONTROL_FLANK and g in (1, 2)
+    expected = sum(
+        1 for s in stream for row in CONTROLS.rows
+        if s.chrom == row["chrom"] and abs(s.pos - row["pos"]) <= CONTROL_FLANK
+        and s.gt[int(row["sample"][1:])] in (1, 2)
+    )
+    assert sum(len(v) for v in c.control_nearby.values()) == expected

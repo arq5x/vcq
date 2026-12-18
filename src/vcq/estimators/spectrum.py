@@ -110,10 +110,14 @@ def curve(observed: np.ndarray, expected: np.ndarray, fitted: np.ndarray, neutra
         (the bin's carrier counts), and ``observed``, ``expected``,
         ``fitted`` and ``neutral`` as sites per Mb per carrier count (four
         significant digits). An empty observed bin is ``None``, since the
-        plot's y axis is logarithmic.
+        plot's y axis is logarithmic. ``sites`` is each bin's observed site
+        count and ``total_sites`` their sum (rounded to whole sites: a
+        projected spectrum has fractional counts), for the plot of each
+        bin's share of all sites.
     """
     bins = log_bins(len(observed) - 1)
     centre, obs = per_carrier(observed / mb, bins)
+    sites = [int(round(x)) for x in bin_spectrum(observed, bins)]
 
     def sig(values: np.ndarray, drop_zero: bool = False) -> list:
         return [None if (drop_zero and v <= 0) or not np.isfinite(v) else float(f"{v:.4g}") for v in values]
@@ -126,6 +130,8 @@ def curve(observed: np.ndarray, expected: np.ndarray, fitted: np.ndarray, neutra
         "expected": sig(per_carrier(expected, bins)[1]),
         "fitted": sig(per_carrier(fitted, bins)[1]),
         "neutral": sig(per_carrier(neutral, bins)[1]),
+        "sites": sites,
+        "total_sites": sum(sites),
     }
 
 

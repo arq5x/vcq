@@ -49,6 +49,11 @@ report/           JSON -> one self-contained HTML file
    `Context.relatives` names the pairs for the `sharing` estimator.
 4. `api.run` builds a `Context` (counters, pedigree, genome sizes, optional
    expectations and controls) and hands it to every registered estimator.
+   With `--reference`, the reference around each control is read before the
+   scan (`scan/fasta.py`, into `ControlSet.sequence`); the scan keeps each
+   control's sample's calls nearby (`Counters.control_nearby`), and the
+   `controls` estimator matches them as haplotypes (`haplotype.py`,
+   decision 0024).
 5. Each estimator returns `Estimate` objects in one of two shared units, or
    a `Skipped` with a reason.
 6. `agreement.assess` measures how well the estimators of each quantity

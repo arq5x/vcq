@@ -11,6 +11,7 @@ Estimators read these counters and never see the VCF.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -64,6 +65,12 @@ def variant_class(ref: str, alt: str) -> str:
     return MNV
 
 
+#: Bases either side of a control within which its sample's calls are kept,
+#: so a variant written another way (shifted in a repeat, split or merged)
+#: can still be matched to it (docs/decisions/0024).
+CONTROL_FLANK = 100
+
+
 @dataclass
 class ControlSet:
     """Positive-control variants: known to be present in specific samples.
@@ -76,22 +83,50 @@ class ControlSet:
     index
         Site key ``(chrom, pos, ref, alt)`` to a list of
         ``(control_number, sample_index)``.
+    sequence
+        Control number to ``(start, bases)``: the reference around it
+        (:func:`window`), read from ``--reference`` after the scan. Empty
+        without a reference; then controls match by exact alleles only.
     """
 
     rows: list[dict]
     index: dict[tuple, list[tuple[int, int]]]
+    sequence: dict[int, tuple[int, str]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Per contig, each control's window sorted by start, for nearby().
+        spans: dict[str, list[tuple[int, int, int, int]]] = {}
+        for hits in self.index.values():
+            for number, s in hits:
+                row = self.rows[number]
+                lo, hi = window(row)
+                spans.setdefault(row["chrom"], []).append((lo, hi, number, s))
+        self._near = {chrom: sorted(v) for chrom, v in spans.items()}
+        self._starts = {chrom: [w[0] for w in v] for chrom, v in self._near.items()}
+        self._widest = max((hi - lo for v in self._near.values() for lo, hi, _, _ in v), default=0)
+
+    @classmethod
+    def from_rows(cls, rows: list[dict], samples: list[str]) -> "ControlSet":
+        """Index control rows (``pos`` already an int) against VCF sample order.
+
+        Controls naming a sample that is not in the VCF are kept and later
+        reported as ``sample absent``.
+        """
+        where = {s: i for i, s in enumerate(samples)}
+        index: dict[tuple, list[tuple[int, int]]] = {}
+        for number, row in enumerate(rows):
+            if row["sample"] in where:
+                key = (row["chrom"], row["pos"], row["ref"], row["alt"])
+                index.setdefault(key, []).append((number, where[row["sample"]]))
+        return cls(rows=rows, index=index)
 
     @classmethod
     def from_tsv(cls, path: str, samples: list[str]) -> "ControlSet":
         """Read a tab-separated file with a header row.
 
         Required columns: ``sample``, ``chrom``, ``pos``, ``ref``, ``alt``.
-        Controls naming a sample that is not in the VCF are kept and later
-        reported as ``sample absent``.
         """
-        where = {s: i for i, s in enumerate(samples)}
         rows: list[dict] = []
-        index: dict[tuple, list[tuple[int, int]]] = {}
         with open(path) as handle:
             header = handle.readline().rstrip("\n").split("\t")
             for line in handle:
@@ -99,12 +134,26 @@ class ControlSet:
                     continue
                 row = dict(zip(header, line.rstrip("\n").split("\t")))
                 row["pos"] = int(row["pos"])
-                number = len(rows)
                 rows.append(row)
-                if row["sample"] in where:
-                    key = (row["chrom"], row["pos"], row["ref"], row["alt"])
-                    index.setdefault(key, []).append((number, where[row["sample"]]))
-        return cls(rows=rows, index=index)
+        return cls.from_rows(rows, samples)
+
+    def nearby(self, chrom: str, pos: int, ref_len: int) -> list[tuple[int, int]]:
+        """``(control_number, sample_index)`` of controls whose window holds a record.
+
+        A record counts when its whole REF span lies inside the window.
+        """
+        starts = self._starts.get(chrom)
+        if not starts:
+            return []
+        end = pos + ref_len - 1
+        first = bisect_left(starts, pos - self._widest)
+        last = bisect_right(starts, pos)
+        return [(number, s) for lo, hi, number, s in self._near[chrom][first:last] if lo <= pos and end <= hi]
+
+
+def window(row: dict) -> tuple[int, int]:
+    """1-based inclusive span of reference kept around a control."""
+    return row["pos"] - CONTROL_FLANK, row["pos"] + len(row["ref"]) - 1 + CONTROL_FLANK
 
 
 @dataclass
@@ -185,6 +234,11 @@ class Counters:
         estimator (docs/decisions/0009-merged-input-bounds.md).
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
+    control_nearby
+        Control number to its sample's non-reference calls within
+        :data:`CONTROL_FLANK` bases, as ``(pos, ref, alt, genotype, ad_ref,
+        ad_alt)`` (AD ``-1`` without AD). Lists from disjoint parts of the
+        file concatenate; the order of calls carries no meaning.
     novel_sites
         ``(chrom, pos, ref, alt, carriers)`` for every analysed site absent
         from ``RunConfig.known`` with at least one non-reference genotype,
@@ -252,6 +306,7 @@ class Counters:
     class_tv: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))
     class_sites: dict[str, int] = field(default_factory=lambda: dict.fromkeys(VARIANT_CLASSES, 0))
     control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    control_nearby: dict[int, list[tuple[int, str, str, int, int, int]]] = field(default_factory=dict)
     novel_sites: list[tuple[str, int, str, str, int]] = field(default_factory=list)
     n_sites: int = 0
     n_skipped: int = 0
@@ -308,6 +363,8 @@ class Counters:
         for vc in VARIANT_CLASSES:
             self.class_sites[vc] += other.class_sites[vc]
         self.control_obs.update(other.control_obs)
+        for number, calls in other.control_nearby.items():
+            self.control_nearby[number] = self.control_nearby.get(number, []) + calls
         self.novel_sites.extend(other.novel_sites)
         self.n_sites += other.n_sites
         self.n_skipped += other.n_skipped
@@ -381,6 +438,21 @@ class Accumulator:
         bins = np.minimum((frac * self.config.ab_bins).astype(np.int64), self.config.ab_bins - 1)
         return idx[ok], bins
 
+    def _controls(self, site: Site) -> None:
+        """Record the genotype at each control's own site and its sample's nearby calls."""
+        c, raw = self.counters, site.gt
+        has_ad = site.ad_ref is not None
+
+        def ad(s: int) -> tuple[int, int]:
+            return (int(site.ad_ref[s]), int(site.ad_alt[s])) if has_ad else (-1, -1)
+
+        for number, s in self.controls.index.get((site.chrom, site.pos, site.ref, site.alt), ()):
+            c.control_obs[number] = (int(raw[s]), *ad(s))
+        for number, s in self.controls.nearby(site.chrom, site.pos, len(site.ref)):
+            if raw[s] == HET or raw[s] == HOM_ALT:
+                c.control_nearby.setdefault(number, []).append(
+                    (site.pos, site.ref, site.alt, int(raw[s]), *ad(s)))
+
     def add(self, site: Site | None) -> None:
         """Update the counters with one site (``None`` marks a skipped record)."""
         c = self.counters
@@ -389,6 +461,10 @@ class Accumulator:
             return
         if not self.config.genome.analyzed(site.chrom):
             return
+        if self.controls is not None:
+            # Before the targets filter: a control's call may be written just
+            # outside the targets (left-aligned) though the control is inside.
+            self._controls(site)
         targets = self.config.targets
         if targets is not None and not targets.contains(site.chrom, site.pos):
             c.n_off_target += 1
@@ -419,13 +495,6 @@ class Accumulator:
             g_unknown = np.where(unknown, MISSING, raw).astype(np.int8)
         else:
             g = g_unknown = raw
-
-        if self.controls is not None:
-            hits = self.controls.index.get((site.chrom, site.pos, site.ref, site.alt))
-            if hits:
-                for number, s in hits:
-                    ad = (int(site.ad_ref[s]), int(site.ad_alt[s])) if has_ad else (-1, -1)
-                    c.control_obs[number] = (int(raw[s]), *ad)
 
         if site.chrom not in c.chrom_nonref:
             c.chrom_nonref[site.chrom] = np.zeros(c.n_samples, dtype=np.int64)
