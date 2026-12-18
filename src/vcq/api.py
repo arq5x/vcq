@@ -710,9 +710,9 @@ def gnomad_bundle(
     def all_sites():
         for path in sites:
             mine = [name for core, (p, name) in owner.items() if p == path]
-            regions = [f"{c}:{s}-{e}" for c, s, e in territory.spans(mine)]
-            if regions:
-                yield from reader.gnomad_sites(path, list(groups), regions=regions, field_format=field_format,
+            spans = [f"{c}:{s}-{e}" for c, s, e in territory.spans(mine)]
+            if spans:
+                yield from reader.gnomad_sites(path, list(groups), regions=spans, field_format=field_format,
                                                filtered=True)
 
     provider = build_provider(all_sites(), weights=weights or {g: 1.0 for g in groups}, territory=territory,

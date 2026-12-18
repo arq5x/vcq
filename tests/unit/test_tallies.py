@@ -11,7 +11,7 @@ from vcq.scan.counters import Accumulator
 from vcq.scan.difficult import DifficultRegions, Region
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
-from vcq.scan.tallies import bin_width, interval_of, interval_spans
+from vcq.scan.tallies import bin_width, bundle_bin_key, interval_of, interval_spans
 from vcq.scan.territory import Territory
 
 N = 3
@@ -107,6 +107,22 @@ def test_tallies_count_calls_per_region_and_interval():
         (1, 0): [1, 2, 0, 0],
     }
     assert acc.difficult.n_sites == 3 and acc.counters.n_sites == 1
+
+
+def test_hemizygous_x_counts_in_the_slice_but_not_the_tallies():
+    # The bundle's region sums leave out hemizygous X (gnomAD's AN does not count people there).
+    x_region = region("user", [("chrX", 1, 1000)])
+    config = replace(CONFIG, difficult=DifficultRegions(SIMULATED, (x_region,), ("test",)))
+    acc = Accumulator(PED, config)
+    acc.add(site("chrX", 500))
+    assert acc.difficult.n_sites == 1
+    assert acc.tallies.nonref.tolist() == [[0, 0, 0]]
+    assert acc.tallies.intervals == {} and acc.tallies.bins == {}
+
+
+def test_bundle_bin_key_names_the_region_and_core_contig():
+    assert bundle_bin_key(DIFFICULT.regions, (1, "chr1", 9)) == ("locus:MAPT", "1", 9)
+    assert bundle_bin_key(DIFFICULT.regions, (0, "2", 0)) == ("segdup", "2", 0)
 
 
 def test_no_difficult_regions_means_no_split():

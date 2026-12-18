@@ -279,8 +279,8 @@ class GnomadProvider:
             (:func:`vcq.scan.tallies.interval_spans` order); ``bins``:
             ``(region key, core contig name, bin)`` to the same, with bin
             ``(pos - 1) // bin_width(region)``. Bin contigs carry no ``chr``,
-            so a run maps its VCF contig names through
-            :func:`vcq.config.core_name`. Not per Mb. ``None`` for a bundle
+            so a run maps its scan bin keys through
+            :func:`vcq.scan.tallies.bundle_bin_key`. Not per Mb. ``None`` for a bundle
             built without difficult regions.
         """
         if self.meta.get("difficult") is None or "by_region" not in self.sums:

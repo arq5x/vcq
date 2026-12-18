@@ -185,3 +185,28 @@ def test_empirical_bundle_carries_the_split(tiny, beds):
     # The tiny session bundle (unsplit, version 3 since this change) is refused by a split run.
     with pytest.raises(UsageError, match="sets no difficult regions aside"):
         _run(tiny, bundle=tiny["bundle"], difficult=[bed])
+
+
+def test_region_tallies_read_one_against_the_bundle_and_leave_out_hemizygous_x(tiny, beds):
+    """Observed calls per person per region match the bundle's; non-PAR X is on neither side."""
+    from vcq.scan import scan
+    from vcq.scan.reader import sample_names
+    from vcq.scan.sketch import Pedigree
+
+    vcf = tiny["modes"]["balanced"]["vcf"]
+    bed = _write(beds[2], "x.bed", "chr1\t100000\t300000\tsegdup\nchrX\t100000\t400000\tuser\n")
+    regions = _regions(bed)
+    provider = build_provider(_gnomad_like(vcf), {"nfe": 1.0}, territory=TERRITORY, difficult=regions)
+    expected = provider.nonref_by_region()["regions"]
+    x_calls = sum(
+        int(((s.gt == 1) | (s.gt == 2)).sum())
+        for s in iter_sites(vcf)
+        if s is not None and s.chrom == "chrX" and 100_000 < s.pos <= 400_000
+    )
+    assert x_calls > 0  # the X interval holds calls, so leaving them out is tested
+    result = scan(vcf, Pedigree.unrelated(sample_names(vcf)), RunConfig(genome=SIMULATED, difficult=regions))
+    observed = result.tallies.nonref.mean(axis=1)
+    keys = [r.key for r in regions.regions]
+    assert observed[keys.index("segdup")] / expected["segdup"] == pytest.approx(1.0, abs=0.01)
+    assert observed[keys.index("user")] == 0 and expected["user"] == 0
+    assert result.difficult.n_sites > 0 and int(result.difficult.x_het.sum() + result.difficult.x_homalt.sum()) > 0

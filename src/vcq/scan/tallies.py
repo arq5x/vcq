@@ -74,6 +74,27 @@ def interval_of(regions: tuple[Region, ...], region_index: int, chrom: str, pos:
     return lookup(flat_index(regions[region_index]), chrom, pos)
 
 
+def bundle_bin_key(regions: tuple[Region, ...], key: tuple[int, str, int]) -> tuple[str, str, int]:
+    """A scan bin key as a bundle keys it.
+
+    Parameters
+    ----------
+    regions
+        ``DifficultRegions.regions``.
+    key
+        ``(region index, contig as in the VCF, bin)``, a key of
+        :attr:`RegionTallies.bins`.
+
+    Returns
+    -------
+    tuple
+        ``(region key, core contig name, bin)``, a key of
+        ``GnomadProvider.nonref_by_region()["bins"]``.
+    """
+    region_index, chrom, b = key
+    return regions[region_index].key, core_name(chrom), b
+
+
 def interval_spans(region: Region) -> list[tuple[str, int, int]]:
     """``(core contig, start, end)`` of each interval of ``region``, in flat-index order.
 
@@ -92,12 +113,15 @@ class RegionTallies:
 
     A site in several regions (a named locus inside a segmental duplication)
     counts in each of them here, though only once in the slice's counters.
+    Only autosomes and the PAR are tallied, as the bundle's region sums
+    cover them (:meth:`vcq.expectations.gnomad.GnomadProvider.nonref_by_region`);
+    hemizygous X sites in a region count in the slice's counters only.
 
     Attributes
     ----------
     nonref, het, homalt
         Shape ``(n_regions, n_samples)``: each sample's non-reference, het and
-        hom-alt genotype calls in each region (non-PAR X included).
+        hom-alt genotype calls in each region.
     filtered, absent
         Shape ``(n_regions, n_samples)``: those non-reference calls at
         variants gnomAD filtered (``RunConfig.known_filtered``) and at

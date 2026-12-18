@@ -411,10 +411,15 @@ def test_overlapping_regions_count_once_in_the_slice(stream):
     assert np.array_equal(
         sum(acc.difficult.chrom_nonref.values(), np.zeros(N, dtype=np.int64)), sum(nonref, np.zeros(N, dtype=np.int64))
     )
-    # Each region's tallies count every site it holds, so a site in both counts in both.
+    # Each region's tallies count every site it holds, so a site in both counts in both;
+    # hemizygous X (all of the simulated build's X) is left to the slice's counters.
     t = acc.tallies
     for r, region in enumerate(DIFFICULT.regions):
-        held = [s for s in inside if region.intervals.contains(s.chrom, s.pos)]
+        held = [
+            s
+            for s in inside
+            if region.intervals.contains(s.chrom, s.pos) and not SIMULATED.is_hemizygous_x(s.chrom, s.pos)
+        ]
         calls = sum((((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in held), np.zeros(N, dtype=np.int64))
         assert np.array_equal(t.nonref[r], calls), region.key
         assert sum(int(v[0]) for (i, _), v in t.intervals.items() if i == r) == len(held)

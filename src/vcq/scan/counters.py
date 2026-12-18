@@ -493,8 +493,11 @@ class Accumulator:
             c.n_off_target += 1
             return
         if self.difficult is not None and self._union.contains(site.chrom, site.pos):
-            hits = self.config.difficult.classify(site.chrom, site.pos)
-            self._tally(hits, site, *self._count(self.difficult, site))
+            counted = self._count(self.difficult, site)
+            # The tallies cover autosomes and the PAR, as the bundle's region
+            # sums do: gnomAD's AN on hemizygous X does not count people.
+            if not self.config.genome.is_hemizygous_x(site.chrom, site.pos):
+                self._tally(self.config.difficult.classify(site.chrom, site.pos), site, *counted)
             return
         self._count(c, site)
 
