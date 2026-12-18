@@ -248,6 +248,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=1, help="worker processes for the scan (default 1)")
     _add_assay(p, modes=False)
     _add_difficult(p)
+    p.add_argument("--chroms", help="comma-separated contigs of the panel to build from (default: all); "
+                                    "runs with or without --chroms accept the bundle")
     p.add_argument("--out", required=True, help="output bundle file (JSON)")
 
     p = actions.add_parser("gnomad", help="bundle from gnomAD sites VCFs, weighted by ancestry at run time",
@@ -338,7 +340,7 @@ def _dispatch(args: argparse.Namespace) -> int:
 
         provider = panel_bundle(args.panel, build=args.build, assay=args.assay, targets=args.targets,
                                 padding=args.padding, threads=args.threads, difficult=args.difficult,
-                                split=_split(args))
+                                split=_split(args), chroms=_chroms(args.chroms))
         provider.save(args.out)
         print(f"bundle written: {args.out}  (panel of {provider.max_n})")
 
@@ -377,9 +379,9 @@ def _dispatch(args: argparse.Namespace) -> int:
         header = ["key", "category", "label", "mb"] + (["target_mb", "target_share"] if args.targets else [])
         print("\t".join(header))
         for r in rows:
-            cells = [r["key"], r["category"], r["label"], f"{r['mb']:.1f}"]
+            cells = [r["key"], r["category"], r["label"], f"{r['mb']:.3f}"]
             if args.targets:
-                cells += [f"{r['target_mb']:.1f}", f"{100 * r['target_share']:.1f}%"]
+                cells += [f"{r['target_mb']:.3f}", f"{100 * r['target_share']:.1f}%"]
             print("\t".join(cells))
 
     elif args.command == "simulate":

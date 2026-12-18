@@ -137,7 +137,7 @@ class EmpiricalProvider:
 
 
 def build_bundle(
-    panel_vcf: str, config: RunConfig, targets: Territory | None = None
+    panel_vcf: str, config: RunConfig, targets: Territory | None = None, chroms: list[str] | None = None
 ) -> EmpiricalProvider:
     """Scan a reference panel VCF and derive an expectations bundle.
 
@@ -150,6 +150,11 @@ def build_bundle(
         Capture territory for an exome bundle (``Territory.from_bed``). Sites
         outside it are dropped and the rates divide by the targets on the
         contigs scanned. ``None`` builds a genome bundle over whole contigs.
+    chroms
+        Contigs (as the panel names them) to scan; ``None`` for all. With
+        ``config.difficult``, the scan sees the regions on these contigs only
+        while ``meta["difficult"]`` records the whole set's fingerprint, as a
+        ``--chroms`` run does, so runs with or without ``--chroms`` accept it.
 
     With ``config.difficult`` (the whole-genome set, as a run builds it),
     the scan sets sites in the regions aside and the histogram and the
@@ -162,7 +167,11 @@ def build_bundle(
     from vcq.scan import scan
 
     samples = sample_names(panel_vcf)
-    result = scan(panel_vcf, Pedigree.unrelated(samples), replace(config, targets=targets))
+    difficult = config.difficult
+    if difficult is not None and chroms is not None:
+        difficult = difficult.restricted(difficult.union().covering(chroms))
+    result = scan(panel_vcf, Pedigree.unrelated(samples), replace(config, targets=targets, difficult=difficult),
+                  chroms=chroms)
     counters = result.counters
     scanned = set(counters.chrom_nonref)
     if targets is not None:
@@ -172,10 +181,10 @@ def build_bundle(
         spans, _ = _whole_contigs(scanned, result.contigs, config.genome)
         recorded = Territory.from_regions(spans, config.genome)
         autosome_mb = recorded.autosome_mb
-    if config.difficult is not None:
+    if difficult is not None:
         # The scan's counters are the main slice's, so are the bases.
         scanned_territory = targets.covering(scanned) if targets is not None else recorded
-        autosome_mb = scanned_territory.subtract(config.difficult.union()).autosome_mb
+        autosome_mb = scanned_territory.subtract(difficult.union()).autosome_mb
     hist = counters.total_carrier_hist().astype(float) / autosome_mb
     nonref = float((counters.het + counters.homalt).mean() / autosome_mb)
     meta = {

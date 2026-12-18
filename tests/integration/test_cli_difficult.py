@@ -10,6 +10,7 @@ import pytest
 from vcq.cli import main
 from vcq.config import BUILDS
 from vcq.scan.difficult import CATEGORIES, DifficultRegions
+from vcq.scan.territory import Territory
 
 # chr1 window 1 is wholly difficult (a segdup); chr2 holds a named locus.
 BED = "chr1\t200000\t400000\tsegdup\nchr2\t500000\t600000\tlocus\tTESTLOC\tTest locus\n"
@@ -60,19 +61,43 @@ def test_regions_command_lists_every_region(capsys):
     assert "17q21.31" in by_key["locus:17q21.31"][2]
 
 
-def test_regions_with_targets_reports_their_share(tmp_path, capsys):
-    targets = tmp_path / "t.bed"
-    # 1 Mb wholly inside PAR1 (chrX 10,001-2,781,479 on GRCh38).
-    targets.write_text("chrX\t1000000\t2000000\n")
-    assert main(["regions", "--targets", str(targets), "--padding", "0"]) == 0
-    lines = capsys.readouterr().out.strip().splitlines()
+def _table(out: str) -> dict[str, dict[str, str]]:
+    lines = out.strip().splitlines()
     header = lines[0].split("\t")
-    rows = {r.split("\t")[0]: dict(zip(header, r.split("\t"))) for r in lines[1:]}
-    par = rows["par"]
-    assert float(par["target_mb"]) == pytest.approx(1.0, abs=0.05)
-    assert float(par["target_share"].rstrip("%")) == pytest.approx(100.0, abs=0.5)
-    assert float(rows["telomere"]["target_mb"]) == 0.0
-    assert float(rows["segdup"]["target_mb"]) <= 1.0
+    return {r.split("\t")[0]: dict(zip(header, r.split("\t"))) for r in lines[1:]}
+
+
+def test_regions_with_targets_reports_their_share(tmp_path, capsys):
+    shipped = DifficultRegions.shipped(BUILDS["GRCh38"])
+    segdup = next(r for r in shipped.regions if r.key == "segdup")
+    chrom, iv = next((c, v) for c, v in segdup.intervals.intervals.items() if len(v))
+    start = int(iv[len(iv) // 2][0]) + 1000  # inside a segdup interval
+    targets = tmp_path / "t.bed"
+    # 1 Mb wholly inside PAR1 (chrX 10,001-2,781,479 on GRCh38), and a 5 kb target in a segdup.
+    targets.write_text(f"chrX\t1000000\t2000000\nchr{chrom}\t{start}\t{start + 5000}\n")
+    assert main(["regions", "--targets", str(targets), "--padding", "50"]) == 0
+    rows = _table(capsys.readouterr().out)
+    padded = Territory.from_bed(str(targets), 50, BUILDS["GRCh38"])
+    expected = segdup.intervals.intersect(padded).total_bp() / 1e6
+    assert expected >= 5100 / 1e6  # the 5 kb target plus 50 bp each side, and any segdup in the PAR target
+    assert float(rows["segdup"]["target_mb"]) == pytest.approx(expected, abs=5e-4)
+    assert float(rows["segdup"]["target_share"].rstrip("%")) == pytest.approx(
+        100 * expected / (padded.total_bp() / 1e6), abs=0.1
+    )
+    assert float(rows["par"]["target_mb"]) == pytest.approx(1.0, abs=0.001)
+
+
+def test_regions_prints_small_loci_with_three_decimals(tmp_path, capsys):
+    bed = tmp_path / "d.bed"
+    bed.write_text("chr1\t1000000\t1100000\tlocus\tTESTLOC\tTest locus\n")
+    targets = tmp_path / "t.bed"
+    targets.write_text("chr1\t1090000\t1200000\n")
+    assert main(["regions", "--difficult", str(bed), "--targets", str(targets), "--padding", "50"]) == 0
+    row = _table(capsys.readouterr().out)["locus:TESTLOC"]
+    assert row["mb"] == "0.100"
+    # 1,089,950 to 1,100,000 lies in the region: 10,050 bp of 110,100 padded.
+    assert row["target_mb"] == "0.010"
+    assert float(row["target_share"].rstrip("%")) == pytest.approx(100 * 10050 / 110100, abs=0.1)
 
 
 def test_run_no_difficult_turns_the_split_off(tiny, bed, tmp_path, capsys):
@@ -146,3 +171,98 @@ def test_bundle_gnomad_passes_difficult_and_split(monkeypatch, tmp_path, flags, 
     monkeypatch.setattr("vcq.api.gnomad_bundle", fake)
     assert main(["bundle", "gnomad", "--sites", "x.vcf.gz", "--out", str(tmp_path / "o.json"), *flags]) == 0
     assert (seen["difficult"], seen["split"]) == expect
+
+
+def test_panel_bundle_built_with_chroms_keeps_the_whole_fingerprint(tiny, bed, tmp_path):
+    out = str(tmp_path / "chr1.json")
+    assert (
+        main(
+            [
+                "bundle",
+                "build",
+                "--panel",
+                tiny["panel"],
+                "--build",
+                "sim",
+                "--difficult",
+                bed,
+                "--chroms",
+                "chr1",
+                "--out",
+                out,
+            ]
+        )
+        == 0
+    )
+    whole = DifficultRegions.from_beds([bed], BUILDS["sim"], with_par=False)
+    meta = json.load(open(out))["meta"]
+    assert meta["difficult"]["fingerprint"] == whole.bundle_fingerprint()
+    # Only chr1's 0.2 Mb of the regions was set aside from 0.8 Mb.
+    assert meta["autosome_mb"] == pytest.approx(0.6)
+    for extra in ([], ["--chroms", "chr1"]):
+        out_dir = tmp_path / ("run" + "".join(extra))
+        assert _run(tiny, out_dir, "--difficult", bed, "--bundle", out, *extra) == 0
+        report = json.load(open(out_dir / "report.json"))
+        assert report["meta"]["difficult"]["status"] == "on"
+
+
+def _grch38_vcf(path, samples, seed):
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    lines = [
+        "##fileformat=VCFv4.2",
+        "##contig=<ID=chr22,length=50818468>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples),
+    ]
+    for pos in range(16_000_000, 16_000_200, 2):
+        gts = "\t".join(["0/0", "0/1", "1/1"][g] for g in rng.integers(0, 3, size=len(samples)))
+        lines.append(f"chr22\t{pos}\t.\tA\tG\t.\tPASS\t.\tGT\t{gts}")
+    path.write_text("\n".join(lines) + "\n")
+    return str(path)
+
+
+def test_cli_panel_bundle_with_shipped_grch38_regions(tmp_path):
+    panel = _grch38_vcf(tmp_path / "panel.vcf", ["P1", "P2", "P3", "P4"], 1)
+    cohort = _grch38_vcf(tmp_path / "cohort.vcf", ["S1", "S2", "S3"], 2)
+    bundle = str(tmp_path / "b.json")
+    assert main(["bundle", "build", "--panel", panel, "--chroms", "chr22", "--out", bundle]) == 0
+    shipped = DifficultRegions.shipped(BUILDS["GRCh38"])
+    meta = json.load(open(bundle))["meta"]
+    assert meta["difficult"]["fingerprint"] == shipped.bundle_fingerprint()
+    for extra in ([], ["--chroms", "chr22"]):
+        out = tmp_path / ("run" + "".join(extra))
+        assert main(["run", cohort, "--no-peddy", "--bundle", bundle, "--out", str(out), *extra]) == 0
+        assert json.load(open(out / "report.json"))["meta"]["difficult"]["status"] == "on"
+
+
+def test_exome_summary_set_aside_is_the_overlap_with_the_padded_targets(tiny, tmp_path, capsys):
+    targets = tmp_path / "t.bed"
+    targets.write_text("chr1\t100000\t300000\nchr2\t100000\t300000\nchrX\t400000\t500000\n")
+    bed = tmp_path / "d.bed"
+    bed.write_text("chr1\t250000\t400000\tsegdup\n")
+    assert (
+        _run(
+            tiny,
+            tmp_path / "ex",
+            "--assay",
+            "exome",
+            "--targets",
+            str(targets),
+            "--padding",
+            "50",
+            "--difficult",
+            str(bed),
+        )
+        == 0
+    )
+    genome = BUILDS["sim"]
+    padded = Territory.from_bed(str(targets), 50, genome)
+    overlap = DifficultRegions.from_beds([str(bed)], genome, with_par=False).union().intersect(padded).total_bp()
+    assert overlap == 50_050
+    mb, share = overlap / 1e6, 100 * overlap / padded.total_bp()
+    out = capsys.readouterr().out
+    assert f"set aside: {mb:.1f} Mb in difficult regions ({share:.1f}% of the territory)" in out
+    line = next(x for x in out.splitlines() if x.startswith("    segdup"))
+    assert f"{mb:.1f} Mb" in line and f"{share:.1f}%" in line

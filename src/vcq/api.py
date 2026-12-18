@@ -479,11 +479,14 @@ def panel_bundle(
     threads: int = 1,
     difficult: list[str] | None = None,
     split: bool = True,
+    chroms: list[str] | None = None,
 ):
     """Build an empirical expectations bundle from a reference panel VCF.
 
     ``difficult`` and ``split`` are as for :func:`run`: the bundle sets the
     same regions aside, so a default run on GRCh37/GRCh38 accepts it.
+    ``chroms`` restricts the scan to those contigs; the bundle still records
+    the whole regions' fingerprint, so runs with or without ``--chroms`` accept it.
 
     Raises
     ------
@@ -498,7 +501,9 @@ def panel_bundle(
     genome = BUILDS[build]
     territory = Territory.from_bed(targets, padding, genome) if assay == "exome" else None
     regions, _ = _difficult_regions(genome, difficult or [], split)
-    return build_bundle(panel, RunConfig(genome=genome, threads=threads, difficult=regions), territory)
+    if chroms is not None:
+        chroms = _check_chroms(chroms, reader.contig_names(panel), genome)
+    return build_bundle(panel, RunConfig(genome=genome, threads=threads, difficult=regions), territory, chroms)
 
 
 def list_difficult_regions(
