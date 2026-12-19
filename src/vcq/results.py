@@ -13,7 +13,6 @@ import os
 from dataclasses import dataclass, field
 
 from vcq.estimators.base import Estimate, Quantity, Skipped
-from vcq.headline import relatedness_counts
 from vcq.novel import COLUMNS as NOVEL_COLUMNS
 from vcq.scan.difficult import CATEGORIES
 
@@ -312,6 +311,15 @@ class RunResult:
             else:
                 lines.append(f"  ancestry     not estimated: {anc.get('reason', '')}")
         return "\n".join(lines)
+
+
+def relatedness_counts(check: dict) -> tuple[int, int]:
+    """``(related, duplicate)`` pairs among those contradicting the pedigree (or, without one, independence).
+
+    ``check`` is ``pedigree_check`` with ``status`` ``"ok"``.
+    """
+    dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
+    return check["n_contradicted_pairs"] - dups, dups
 
 
 def _set_aside_lines(meta: dict) -> list[str]:

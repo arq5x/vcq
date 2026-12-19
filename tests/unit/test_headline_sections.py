@@ -39,6 +39,20 @@ def test_too_few_controls_give_way_to_sharing():
     assert [r["estimator"] for r in out["others"]] == ["controls"]
 
 
+def test_few_controls_alone_are_the_last_resort():
+    out = recall([controls(8, value=0.75)])
+    assert out["chosen"]["estimator"] == "controls"
+    assert out["chosen"]["n_scored"] == 8 and out["chosen"]["n_found"] == 6
+    assert out["text"] == "6 of 8 positive controls found (75%): only 8 could be scored, too few to measure recall."
+
+
+def test_rarefaction_is_the_last_resort_after_the_others():
+    out = recall([sens("rarefaction", 0.97, 0.40, 1.0), sens("sharing", 0.98, 0.5, 1.0)])
+    assert out["chosen"]["estimator"] == "sharing"
+    assert [r["estimator"] for r in out["others"]] == ["rarefaction"]
+    assert recall([sens("rarefaction", 0.9, 0.88, 0.92)])["chosen"]["estimator"] == "rarefaction"
+
+
 def test_lower_bound_is_the_last_resort():
     out = recall([sens("spectrum", 0.97, 0.40, 1.0)])
     assert out["chosen"]["estimator"] == "spectrum"
@@ -106,6 +120,17 @@ def test_spectrum_line():
     assert out["not_covered"] == ["eas"]
 
 
+def test_spectrum_reads_the_fp_reading():
+    sensitivity = sens("spectrum", 0.97, 0.95, 0.99)
+    out = spectrum([sensitivity, spectrum_fp(1.07, [0.92, 1.02])])
+    assert out["scale_ratio"] == 1.07
+
+
+def test_spectrum_without_a_fit():
+    out = spectrum([spectrum_fp(None, [None, None])])
+    assert out == {"status": "not run", "reason": "no spectrum fit to report"}
+
+
 def test_spectrum_fewer_sites():
     assert spectrum([spectrum_fp(0.9, [1.0])])["text"].startswith("10% fewer sites")
 
@@ -168,6 +193,25 @@ def test_red_flags():
     assert any(f.startswith("1 sample is an outlier") and "a" in f for f in flags)
     assert "No singletons: they were filtered." in flags
     assert "3 control misses have a call nearby: check the controls file or pass --reference" in flags
+
+
+def test_pedigree_contradiction_flag():
+    pairs = [{"contradicts": True, "reason": "listed as parent and child; unrelated"}] * 2
+    result = run_dict(
+        pedigree_check={"status": "ok", "n_contradicted_pairs": 2, "pairs": pairs, "excess_het": []},
+        meta={**META, "pedigree": "cohort.ped", "singletons": {"flagged": False, "reason": ""}},
+    )
+    assert red_flags(result) == ["2 related pairs contradict the pedigree"]
+
+
+def test_outlier_list_names_five_then_counts():
+    result = run_dict(samples=[sample(f"s{i}", outlier="het") for i in range(8)])
+    assert red_flags(result) == ["8 samples are outliers for their group: s0, s1, s2, s3, s4 and 3 more"]
+
+
+def test_singletons_flag_without_a_reason():
+    result = run_dict(meta={**META, "singletons": {"flagged": True}})
+    assert len(red_flags(result)) == 1
 
 
 def test_not_measured():

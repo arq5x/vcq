@@ -14,6 +14,7 @@ import math
 
 from vcq.agreement import I2_FLAG
 from vcq.estimators.base import Quantity, labels
+from vcq.results import relatedness_counts
 
 #: Status tags, in the order they are listed when several apply.
 UNINFORMATIVE = "uninformative"
@@ -228,6 +229,8 @@ NO_RECALL = (
 )
 #: Recall estimators in order of preference: the most direct measure first.
 _RECALL_ORDER = ("controls", "transmission", "sharing", "spectrum")
+#: Every sensitivity reading, in the order one is picked when none is informative.
+_LAST_RESORT_ORDER = (*_RECALL_ORDER, "rarefaction")
 #: Fewest scored controls for controls to lead the recall line.
 MIN_CONTROLS = 10
 
@@ -245,10 +248,19 @@ def _recall_row(e: dict, meta: dict, fit: dict) -> dict:
         details = e.get("details") or {}
         row["n_missed_nearby"] = details.get("n_missed_nearby", 0)
         row["recall_setting_aside_nearby"] = details.get("recall_setting_aside_nearby")
+        # The value is the detected share of the scored controls (Wilson's point estimate).
+        row["n_scored"] = e["n"]
+        row["n_found"] = round(e["value"] * e["n"])
     return row
 
 
 def _recall_text(row: dict) -> str:
+    if row["estimator"] == "controls" and row["n_scored"] < MIN_CONTROLS:
+        n = row["n_scored"]
+        return (
+            f"{row['n_found']} of {n} positive controls found ({row['value']:.0%}): "
+            f"only {n} could be scored, too few to measure recall."
+        )
     if LOWER_BOUND_ONLY in row["tags"]:
         return f"Recall at least {row['low']:.1%}, from {row['label']} (lower bound only)."
     return f"Recall {row['value']:.1%} ({row['low']:.1%} to {row['high']:.1%}), from {row['label']}."
@@ -269,13 +281,16 @@ def recall(estimates: list[dict], meta: dict | None = None, fit: dict | None = N
     dict
         ``chosen``: the first informative (ran, not ``lower bound only``)
         estimate in the order controls (with at least :data:`MIN_CONTROLS`
-        scored), transmission, sharing, spectrum; failing that the first
-        lower-bound one in that order; ``None`` when none of them ran.
+        scored), transmission, sharing, spectrum; failing that, as a last
+        resort, the first sensitivity reading that ran in the order
+        controls (however few scored), transmission, sharing, spectrum,
+        rarefaction; ``None`` only when no sensitivity estimate ran.
         ``others``: every other sensitivity estimate. On merged input the
         lower of an estimator's two readings stands for it. Rows hold
         ``estimator, label, value, low, high, tags``, and for controls
-        ``n_missed_nearby`` and ``recall_setting_aside_nearby``. ``text``:
-        one sentence, or :data:`NO_RECALL`.
+        ``n_missed_nearby``, ``recall_setting_aside_nearby``, ``n_scored``
+        and ``n_found``. ``text``: one sentence (saying how few controls
+        were scored when that is all there is), or :data:`NO_RECALL`.
     """
     meta, fit = meta or {}, fit or {}
     lowest: dict[str, dict] = {}
@@ -289,10 +304,10 @@ def recall(estimates: list[dict], meta: dict | None = None, fit: dict | None = N
         if name in rows and (name != "controls" or lowest[name]["n"] >= MIN_CONTROLS)
     ]
     informative = [r for r in eligible if LOWER_BOUND_ONLY not in r["tags"]]
-    chosen = (informative or eligible or [None])[0]
-    others = [r for r in rows.values() if r is not chosen]
-    order = {name: i for i, name in enumerate(_RECALL_ORDER)}
-    others.sort(key=lambda r: order.get(r["estimator"], len(order)))
+    order = {name: i for i, name in enumerate(_LAST_RESORT_ORDER)}
+    ran = sorted(rows.values(), key=lambda r: order.get(r["estimator"], len(order)))
+    chosen = (informative or ran or [None])[0]
+    others = [r for r in ran if r is not chosen]
     return {"chosen": chosen, "others": others, "text": NO_RECALL if chosen is None else _recall_text(chosen)}
 
 
@@ -318,13 +333,17 @@ def spectrum(estimates: list[dict], skipped: list[dict] = ()) -> dict:
         ``not_covered`` (ancestry labels gnomAD does not cover) and
         ``text``; or ``{"status": "not run", "reason": ...}``.
     """
-    e = next((e for e in estimates if e["estimator"] == "spectrum"), None)
+    # The fit's details sit on the FP reading; the sensitivity reading may not carry them.
+    mine = [e for e in estimates if e["estimator"] == "spectrum"]
+    e = next((e for e in mine if e["quantity"] == _FP), None) or next((e for e in mine if e.get("details")), None)
     if e is None:
         reason = next((s["reason"] for s in skipped if s["estimator"] == "spectrum"), "not run")
         return {"status": "not run", "reason": reason}
     details = e.get("details") or {}
     scale = details.get("scale_ratio")
     ratios = [r for r in details.get("ratio") or [] if r is not None and math.isfinite(r)]
+    if scale is None and not ratios:
+        return {"status": "not run", "reason": "no spectrum fit to report"}
     parts = []
     if scale is not None:
         parts.append(f"{abs(scale - 1):.0%} {'more' if scale >= 1 else 'fewer'} sites than expected")
@@ -422,16 +441,11 @@ def not_measured(result: dict) -> list[dict]:
 # ---------------------------------------------------------------- red flags
 
 
-def relatedness_counts(check: dict) -> tuple[int, int]:
-    """``(related, duplicate)`` pairs among those contradicting the pedigree (or, without one, independence)."""
-    dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
-    return check["n_contradicted_pairs"] - dups, dups
-
-
 def _plural(n: int, one: str) -> str:
     return f"{n} {one}{'' if n == 1 else 's'}"
 
 
+_NO_SINGLETONS_TEXT = "Too few singletons: rare variants may have been filtered out of this callset."
 #: Outlier samples named in a red flag before the rest are counted.
 _NAMED = 5
 
@@ -464,7 +478,7 @@ def red_flags(result: dict) -> list[str]:
         flags.append(f"{_plural(len(outliers), 'sample')} {verb} for their group: {names}")
     singletons = (result.get("meta") or {}).get("singletons") or {}
     if singletons.get("flagged"):
-        flags.append(singletons["reason"])
+        flags.append(singletons.get("reason") or _NO_SINGLETONS_TEXT)
     ctrl = next((e for e in result.get("estimates") or [] if e["estimator"] == "controls"), None)
     missed = ((ctrl or {}).get("details") or {}).get("n_missed_nearby", 0)
     if missed:
