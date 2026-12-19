@@ -260,9 +260,11 @@
     <div class="grid2"><div class="plot" id="anc_pc12" style="min-height:420px"></div><div class="plot" id="anc_pc34" style="min-height:420px"></div></div>
     <h2>Samples by ancestry</h2>
     <div class="scroll"><table id="anc_table"></table></div>
+    <div id="resid_block">
     <h2>Does each sample carry the genotypes its ancestry predicts?</h2>
     <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in standard errors (estimated over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error.</p>
     <div class="grid2"><div class="plot" id="spec_het"></div><div class="plot" id="spec_hom"></div></div>
+    </div>
   </section>
 
   <section id="tab-popgen-summary">
@@ -281,9 +283,11 @@
     <div id="spec_labels_note"></div>
     <div class="scroll"><table id="spec_labels"></table></div>
     <p class="eyebrow">Discovery and allele frequency</p>
+    <div id="discovery_block">
     <h2>Does discovery grow like a real population?</h2>
     <p class="lead">Real variants are shared, so new samples mostly rediscover known sites. Independent errors add a constant number of new sites per sample: an excess slope on the left plot and a floor on the right.</p>
     <div class="grid2"><div class="plot" id="rare_curve"></div><div class="plot" id="rare_private"></div></div>
+    </div>
     <div class="grid2"><div class="plot" id="sfs"></div><div class="plot" id="titv"></div></div>
     <h2>Are singleton heterozygotes shaped like real ones?</h2>
     <p class="lead">Allele fraction of singleton hets (bars) against this cohort's hets at common sites (real) and the error shape. Mass under the error curve is the false-positive fraction.</p>
@@ -884,6 +888,8 @@ function neutralTrace(x, y) {
 }
 function frequency() {
   const r = R(), rf = est(r, 'rarefaction', 'fp_per_mb');
+  // No bundle: the discovery heading and its plots go together (Error Profiles lists why).
+  $('discovery_block').classList.toggle('is-hidden', !rf);
   if (rf) { const d = rf.details;
     draw('rare_curve', [
       {x: d.n, y: d.expected, name: 'expected (reference panel)', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
@@ -1087,9 +1093,9 @@ function drawWindows(r) {
 let diffKey = null;
 function showDifficult(key) { if (key && key !== 'main') { diffKey = key; difficult(R()); } }
 const escHTML = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
-const DIFF_TOP = 50;
-// What the JSON calls the rest of the analysed region: everything analysed outside the difficult regions.
-const restOf = r => r.meta.assay === 'exome' ? 'rest of the exome' : 'rest of the analysed region';  // intervals listed; the table's CSV and difficult_intervals.tsv hold all of them
+const DIFF_TOP = 50;  // intervals listed; the table's CSV and difficult_intervals.tsv hold all of them
+// What the JSON calls the main slice: everything analysed outside the difficult regions.
+const restOf = r => r.meta.assay === 'exome' ? 'rest of the exome' : 'rest of the analysed region';
 function difficultOff(msg) {
   $('difficult_note').innerHTML = `<p class="notice">${msg}</p>`;
   ['difficult_controls', 'difficult_title', 'difficult_intervals_note'].forEach(id => { $(id).innerHTML = ''; });
@@ -1410,6 +1416,8 @@ function residuals() {
   };
   resid('spec_het', 'het_residual_z', 'Heterozygous genotypes against the expectation for each ancestry');
   resid('spec_hom', 'homalt_residual_z', 'Hom-alt genotypes against the expectation for each ancestry');
+  // Without residuals (no gnomAD bundle or ancestry) the heading goes with the plots.
+  $('resid_block').classList.toggle('is-hidden', !r.samples.some(x => x.het_residual_z != null || x.homalt_residual_z != null));
 }
 
 function sharing() {
@@ -1452,6 +1460,8 @@ const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() :
 const capital = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 // Controls lead the recall line with a count only when this many were scored (vcq.headline.MIN_CONTROLS).
 const MIN_CONTROLS = 10;
+// The singleton red flag's text when meta.singletons has no reason (vcq.headline._NO_SINGLETONS_TEXT).
+const NO_SINGLETONS_TEXT = 'Too few singletons: rare variants may have been filtered out of this callset.';
 function summary() {
   const r = R(), h = r.headline, m = r.meta;
   const show = (key, html) => { $(`summary_${key}`).innerHTML = html || ''; $(`summary_${key}_row`).classList.toggle('is-hidden', !html); };
@@ -1503,8 +1513,11 @@ function summary() {
     : `${escHTML(capital(s.text))}${s.not_covered.length ? `; gnomAD does not cover ${s.not_covered.map(escHTML).join(', ')}` : ''}.`);
   show('not_measured', h.not_measured.length ? `<ul>${h.not_measured.map(x => `<li>${escHTML(capital(x.text))}.</li>`).join('')}</ul>` : '');
   // Missing singletons lead every tab in the red-flag strip above; they are not repeated here.
-  const sg = m.singletons, flags = h.red_flags.filter(f => !(sg && sg.flagged && f === sg.reason));
-  show('flags', flags.length ? `<ul>${flags.map(f => `<li>${escHTML(f)}</li>`).join('')}</ul>` : 'None: no duplicate, related or outlier samples flagged.');
+  // The headline words the singleton flag as meta.singletons.reason, or its fallback when that is missing.
+  const sg = m.singletons, strip = sg && sg.flagged ? [sg.reason, NO_SINGLETONS_TEXT] : [];
+  const flags = h.red_flags.filter(f => !strip.includes(f));
+  show('flags', flags.length ? `<ul>${flags.map(f => `<li>${escHTML(f)}</li>`).join('')}</ul>`
+    : strip.length ? 'None besides the flag above.' : 'None: no duplicate, related or outlier samples flagged.');
 
   // The spectrum plot, titled with the headline's conclusion.
   const f = est(r, 'spectrum', 'fp_per_mb');
@@ -1514,10 +1527,11 @@ function summary() {
 
   // Each method's estimate with its interval, labelled in plain words.
   const firstSentence = t => t ? (t.match(/^.*?\.(?=\s|$)/) || [t])[0] : null;
-  methods('summary_fp', p.rows, x => x.per_sample, x => x.per_sample_low, x => x.per_sample_high, calls,
-    firstSentence(p.agreement.text) || 'False calls per sample, by method', 'false calls per sample', {rangemode: 'tozero'});
+  // Recall first: with no recall rows its plot hides, and the false-call plot is then drawn full width.
   methods('summary_sens', [...(ch ? [ch] : []), ...rec.others], x => x.value, x => x.low, x => x.high, x => pct(x, 1),
     ch ? rec.text : 'Recall, by method', 'recall: share of real non-reference genotypes called', {tickformat: '.0%'}, ch);
+  methods('summary_fp', p.rows, x => x.per_sample, x => x.per_sample_low, x => x.per_sample_high, calls,
+    firstSentence(p.agreement.text) || 'False calls per sample, by method', 'false calls per sample', {rangemode: 'tozero'});
   table('summary_table', p.rows.map(x => ({method: x.label, false_calls_per_sample: x.per_sample, low: x.per_sample_low, high: x.per_sample_high,
     'per_1,000_calls': x.per_1000_calls, share_of_private_calls: x.private_share, tags: x.tags.join(', '), estimator: x.estimator, value_per_mb: x.value})),
     ['method', 'false_calls_per_sample', 'per_1,000_calls', 'share_of_private_calls', 'tags'], null,
@@ -1566,7 +1580,7 @@ function render() {
   // A callset without singletons is a property of the data the reader must
   // see before any number, so it leads every tab (decisions 0018, 0019).
   const sg = m.singletons;
-  $('redflags').innerHTML = sg && sg.flagged ? `<div class="flagbox" role="alert"><b>Red flag</b><b>This callset has almost no singletons.</b> ${sg.reason} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown with a caveat: their fits describe a spectrum whose first class is missing, so do not trust their numbers.</div>` : '';
+  $('redflags').innerHTML = sg && sg.flagged ? `<div class="flagbox" role="alert"><b>Red flag</b><b>This callset has almost no singletons.</b> ${sg.reason || NO_SINGLETONS_TEXT} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown with a caveat: their fits describe a spectrum whose first class is missing, so do not trust their numbers.</div>` : '';
   const tt = m.territory, assay = m.assay === 'exome' && tt ? `exome, ${fmt(tt.autosome_mb, 1)} Mb of targets` : (m.assay || 'genome');
   $('meta').textContent = `${R().label} · ${assay} · ${m.n_samples.toLocaleString()} samples · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}`;
   TABS[tab]();

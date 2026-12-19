@@ -251,6 +251,49 @@ def test_report_summary_tab_reads_the_headline(result, tmp_path):
     assert all(row["label"] in table for row in head["precision"]["rows"])
 
 
+def _at_most(head, data):
+    head["precision"]["range"] = {"at_most": 3.2}
+    return "summary_precision", "At most 3</span> false calls per sample"
+
+
+def _one_informative(head, data):
+    rows = head["precision"]["rows"]
+    for row in rows[1:]:
+        row["tags"] = ["uninformative"]
+    rows[0]["tags"] = []
+    head["precision"]["range"] = rows[0]["per_sample"]
+    return "summary_precision", f"from {rows[0]['label']}"
+
+
+def _no_recall(head, data):
+    head["recall"] = {"chosen": None, "others": [], "text": headline.NO_RECALL}
+    return "summary_recall", headline.NO_RECALL
+
+
+def _spectrum_not_run(head, data):
+    head["spectrum"] = {"status": "not run", "reason": "no expectations bundle was supplied"}
+    return "summary_spectrum", "Not run (no expectations bundle was supplied)."
+
+
+def _only_the_singleton_flag(head, data):
+    data["meta"]["singletons"].update(flagged=True, reason=None)
+    head["red_flags"] = ["Too few singletons: rare variants may have been filtered out of this callset."]
+    return "summary_flags", "None besides the flag above."
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("edit", [_at_most, _one_informative, _no_recall, _spectrum_not_run, _only_the_singleton_flag])
+def test_report_summary_tab_handles_each_headline_shape(result, tmp_path, edit):
+    """Each shape the headline can take reads as words on the Summary tab."""
+    result.write(str(tmp_path))
+    path = tmp_path / "report.json"
+    data = json.loads(path.read_text())
+    head = data["headline"]
+    element, says = edit(head, data)
+    path.write_text(json.dumps(data))
+    assert says in _report_js("report_smoke.js", path, element)
+
+
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
 def test_report_leads_with_missing_singletons(result, tmp_path):
     """A flagged callset gets a banner above the tabs, on every tab (decision 0018)."""
