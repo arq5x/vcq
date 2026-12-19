@@ -206,3 +206,45 @@ def test_merged_readings_are_tagged():
     f = fit(False, [influence("sharing", 0.10), influence("sharing", 0.30, outlier=True)])
     rows = precision(readings, META, f)["rows"]
     assert [r["tags"] for r in rows] == [["unknown as ref"], ["outlier", "unknown as unknown"]]
+
+
+HEMI = estimate("hemizygous", 1.234, 0.9, 1.6)
+
+
+def run_fit(objects):
+    """The run's fit as api.py builds it: all estimates, plus the autosomal ones."""
+    f = assess(objects)
+    f["autosomal"] = assess([e for e in objects if e.estimator != "hemizygous"])
+    return f
+
+
+def test_hemizygous_stays_out_of_the_agreement_sentence():
+    objects = [estimate(e["estimator"], e["value"], e["low"], e["high"]) for e in REAL]
+    f = run_fit([*objects, HEMI])
+    assert f["heterogeneity"]["fp_per_mb"]["k"] == 6
+    assert f["autosomal"]["heterogeneity"]["fp_per_mb"]["k"] == 5
+    p = precision([*REAL, HEMI.to_dict()], META, f)
+    assert p["agreement"]["text"] == precision(REAL, META, assess(objects))["agreement"]["text"]
+    assert "hemizygous" not in p["agreement"]["text"] and "6" not in p["agreement"]["text"]
+    assert [r["tags"] for r in p["rows"]] == [r["tags"] for r in precision(REAL, META, assess(objects))["rows"]]
+
+
+def test_hemizygous_outlier_is_not_named():
+    # Hemizygous far from five agreeing estimates: the whole fit flags it, the autosomal fit does not.
+    agreeing = [
+        estimate(n, 0.12, 0.10, 0.14) for n in ("allele_fraction", "sharing", "titv", "spectrum", "transmission")
+    ]
+    far = estimate("hemizygous", 5.0, 4.8, 5.2)
+    f = run_fit([*agreeing, far])
+    assert f["heterogeneity"]["fp_per_mb"]["flagged"]
+    p = precision([e.to_dict() for e in [*agreeing, far]], META, f)
+    assert p["agreement"]["text"] == "The 5 estimates agree within their intervals."
+
+
+def test_fit_without_autosomal_part_falls_back():
+    rows = [influence(e["estimator"], e["value"], loo_i2=0.7) for e in REAL]
+    rows[2] = influence("titv", 0.402, outlier=True, loo_value=0.12, loo_i2=0.0)
+    old = fit(True, rows)
+    assert "autosomal" not in old
+    assert sentence(old).startswith("The estimates disagree by more than their intervals allow. Without Ti/Tv")
+    assert [r["tags"] for r in precision(REAL, META, old)["rows"] if r["estimator"] == "titv"][0] == ["outlier"]

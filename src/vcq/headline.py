@@ -24,10 +24,16 @@ NO_SINGLETONS = "unreliable: no singletons"
 #: Estimators whose answer leans on the gnomAD panel matching the cohort.
 _PANEL = ("spectrum", "rarefaction")
 #: Measures recurrent errors per Mb of X in males: a different quantity,
-#: kept out of the precision rows, the range and the agreement arithmetic.
+#: kept out of the precision rows and the range here, and out of the
+#: agreement arithmetic through ``fit["autosomal"]`` (see :func:`_autosomal`).
 _HEMIZYGOUS = "hemizygous"
 _FP, _SENS = Quantity.FP_PER_MB.value, Quantity.SENSITIVITY.value
 _DISAGREE = "The estimates disagree by more than their intervals allow"
+
+
+def _autosomal(fit: dict) -> dict:
+    """The fit without hemizygous: ``fit["autosomal"]``, else the whole fit (older JSON)."""
+    return fit.get("autosomal") or fit
 
 
 def _influence(e: dict, fit: dict) -> dict | None:
@@ -36,7 +42,7 @@ def _influence(e: dict, fit: dict) -> dict | None:
     Merged input can hold two readings of one estimator; their values tell
     them apart.
     """
-    het = (fit.get("heterogeneity") or {}).get(e["quantity"])
+    het = (_autosomal(fit).get("heterogeneity") or {}).get(e["quantity"])
     if not het:
         return None
     rows = [i for i in het["influence"] if i["estimator"] == e["estimator"]]
@@ -55,7 +61,8 @@ def tags(e: dict, meta: dict, fit: dict) -> list[str]:
     meta
         The run's ``meta`` (reads ``assay``).
     fit
-        :func:`vcq.agreement.assess` output, or ``{}``.
+        The run's ``fit`` (:func:`vcq.agreement.assess` output, with its
+        ``autosomal`` part), or ``{}``.
 
     Returns
     -------
@@ -136,13 +143,14 @@ def agreement_sentence(fit: dict, meta: dict, names: dict[str, str]) -> str | No
     Parameters
     ----------
     fit
-        :func:`vcq.agreement.assess` output, or ``{}``.
+        The run's ``fit`` (:func:`vcq.agreement.assess` output, with its
+        ``autosomal`` part), or ``{}``.
     meta
         The run's ``meta`` (reads ``autosome_mb``).
     names
         Estimator name to plain label.
     """
-    het = (fit.get("heterogeneity") or {}).get(_FP)
+    het = (_autosomal(fit).get("heterogeneity") or {}).get(_FP)
     if not het or het["k"] < 2:
         return None
     k = het["k"]
@@ -174,7 +182,8 @@ def precision(estimates: list[dict], meta: dict, fit: dict) -> dict:
         The run's ``meta``: ``autosome_mb`` (Mb), ``calls_per_mb`` and
         ``singletons_per_mb`` (per sample per Mb), ``assay``.
     fit
-        :func:`vcq.agreement.assess` output, or ``{}``.
+        The run's ``fit`` (:func:`vcq.agreement.assess` output, with its
+        ``autosomal`` part), or ``{}``.
 
     Returns
     -------

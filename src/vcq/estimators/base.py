@@ -91,7 +91,7 @@ class Estimate:
         d = asdict(self)
         d["quantity"] = self.quantity.value
         d["demography"] = self.demography.value
-        d["label"] = labels().get(self.estimator, self.estimator)
+        d["label"] = getattr(_REGISTRY.get(self.estimator), "label", None) or self.estimator
         return d
 
 
@@ -248,7 +248,7 @@ def labels() -> dict[str, str]:
     An estimator without a ``label`` attribute (a third-party plugin written
     before labels existed) is labelled by its name. Plugins appear once
     :func:`all_estimators` has loaded them, as every run does; this function
-    does not scan entry points itself because :meth:`Estimate.to_dict` calls it.
+    does not scan entry points itself.
     """
     import vcq.estimators  # noqa: F401  (registers the built-ins)
 

@@ -56,6 +56,21 @@ from vcq.scan.sketch import (
 from vcq.scan.territory import Territory
 
 
+def _fit(estimates: list[Estimate]) -> dict:
+    """Estimator agreement, plus the same over the autosomal estimates only.
+
+    Agreement describes the reading the reported value comes from; with
+    merged input both transmission readings would otherwise count twice.
+    ``fit["autosomal"]`` leaves out hemizygous, which measures recurrent
+    errors per Mb of X in males; the headline's agreement sentence and
+    ``outlier`` tags read it.
+    """
+    kept = [e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]
+    fit = assess(kept)
+    fit["autosomal"] = assess([e for e in kept if e.estimator != "hemizygous"])
+    return fit
+
+
 def run(
     vcf: str,
     build: str = "GRCh38",
@@ -432,9 +447,7 @@ def run(
         pedigree_check={**check.to_dict(), **applied},
         ancestry=ancestry.to_dict(),
         spectrum=spectrum,
-        # Agreement describes the reading the reported value comes from; with
-        # merged input both transmission readings would otherwise count twice.
-        fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
+        fit=_fit(estimates),
         input=detection.to_dict(),
         difficult=difficult_summary,
         novel=novel,
