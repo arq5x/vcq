@@ -343,7 +343,14 @@ def run(
                 estimates.extend(outcome)
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
-    extra = {"novel_sites": counters.novel_sites} if config.known is not None else {}
+    extra = {}
+    if config.known is not None:
+        # Every novel variant is listed, those in difficult regions after the
+        # main slice's, so setting regions aside hides none of them.
+        difficult_novel = result.difficult.novel_sites if result.difficult is not None else []
+        extra["novel_sites"] = [(*s, "main") for s in counters.novel_sites] + [
+            (*s, "difficult") for s in difficult_novel
+        ]
     windows, window_reference = _window_table(
         counters, config, provider, territory, n_samples=len(samples),
         sampled=windows_scanned < windows_total,
@@ -392,7 +399,8 @@ def run(
             "input_type": detection.input_type,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             "singletons": ctx.singletons.to_dict(),
-            "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry) if config.known is not None
+            "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry, result.difficult)
+            if config.known is not None
             else None,
             "window_reference": window_reference,
             "difficult": _difficult_meta(config.difficult, difficult_status, difficult_summary, whole_territory),
@@ -1110,7 +1118,14 @@ def _sample_table(
     return rows
 
 
-def _novelty(c: Counters, ped: Pedigree, autosome_mb: float, provider, ancestry: anc.AncestryResult) -> dict:
+def _novelty(
+    c: Counters,
+    ped: Pedigree,
+    autosome_mb: float,
+    provider,
+    ancestry: anc.AncestryResult,
+    difficult: Counters | None = None,
+) -> dict:
     """Observed against expected calls at variants absent from the gnomAD bundle.
 
     ``expected_per_mb`` is the bundle's leave-one-out expectation for one
@@ -1120,6 +1135,11 @@ def _novelty(c: Counters, ped: Pedigree, autosome_mb: float, provider, ancestry:
     Observed above expected points at false positives, which are mostly
     novel, or at ancestry gnomAD does not represent. A diagnostic, not an
     estimate of a rate.
+
+    Everything is over the main slice ``c``, except
+    ``n_novel_sites_difficult``: the novel variants in ``difficult`` (the
+    difficult slice's counters), which ``novel_sites.tsv`` also lists; 0
+    without the split.
     """
     from vcq.expectations.gnomad import LABEL_TO_GROUP
 
@@ -1142,6 +1162,7 @@ def _novelty(c: Counters, ped: Pedigree, autosome_mb: float, provider, ancestry:
         "observed_median_by_label": by_label,
         "n_samples_compared": int(covered.sum()),
         "n_novel_sites": len(c.novel_sites),
+        "n_novel_sites_difficult": len(difficult.novel_sites) if difficult is not None else 0,
         "n_novel_calls": int(c.novel.sum()),
         "n_known_variants": len(provider.known),
     }

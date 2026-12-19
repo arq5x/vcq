@@ -149,3 +149,51 @@ def test_every_report_tab_renders_with_novelty(novelty, tmp_path):
     done = subprocess.run(["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "report.json")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_novel_sites_in_difficult_regions_are_listed_after_the_main_slice(novelty, tiny, tmp_path):
+    """novel_sites.tsv keeps every novel variant: the main slice's first, then the difficult regions'."""
+    from vcq.scan.difficult import DifficultRegions
+
+    vcf, sites, _, _ = novelty
+    bed = tmp_path / "d.bed"
+    bed.write_text("chr1\t100000\t300000\tsegdup\n")
+    regions = DifficultRegions.from_beds([str(bed)], SIMULATED, with_par=False)
+    panel = [
+        {"nfe": (10, 20_000, 0), "total": (10, 20_000, 0), "variant": (s.chrom, s.pos, s.ref, s.alt)}
+        for s in sites
+        if s.pos % 2 == 0
+    ]
+    bundle = str(tmp_path / "split.json")
+    build_provider(panel, {"nfe": 1.0}, territory=TERRITORY, difficult=regions).save(bundle)
+    result = vcq.run(vcf, build="sim", bundle=bundle, difficult=[str(bed)], window=200_000)
+    _, listed = _expected(sites, len(tiny["samples"]))
+    inside = [s for s in listed if s[0] == "chr1" and 100_000 < s[1] <= 300_000]
+    outside = [s for s in listed if s not in inside]
+    assert inside and outside
+    nov = result.meta["novelty"]
+    assert nov["n_novel_sites"] == len(outside)  # the main slice's, as the rest of meta.novelty
+    assert nov["n_novel_sites_difficult"] == len(inside)
+
+    result.write(str(tmp_path / "run"))
+    with open(tmp_path / "run" / "novel_sites.tsv") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    got = [(r["chrom"], int(r["pos"]), r["ref"], r["alt"], int(r["carriers"]), r["slice"]) for r in rows]
+    assert got == [(*s, "main") for s in outside] + [(*s, "difficult") for s in inside]
+    if __import__("shutil").which("node") is not None:
+        import os
+        import subprocess
+
+        root = os.path.dirname(os.path.dirname(__file__))
+        template = os.path.join(os.path.dirname(vcq.__file__), "report", "template.html")
+        done = subprocess.run(
+            ["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "run" / "report.json")],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "SMOKE_SHOW": "verdicts"},
+        )
+        assert done.returncode == 0, done.stderr
+        assert (
+            f"{len(outside):,} novel variants in the main slice are listed in novel_sites.tsv, "
+            f"which also lists {len(inside):,} in difficult regions"
+        ) in done.stdout

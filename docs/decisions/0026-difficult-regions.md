@@ -29,7 +29,9 @@ chr5 70 Mb (SMN1/SMN2) dominated the window flags.
    use the main slice and the territory less the regions. No estimator
    runs on the difficult slice; it is reported as a diagnostic table
    (Genome summary tab, JSON `difficult`, `difficult_regions.tsv`,
-   `difficult_intervals.tsv`, `difficult_samples.tsv`). A positive control
+   `difficult_intervals.tsv`, `difficult_samples.tsv`); `novel_sites.tsv`
+   lists the slice's novel variants after the main slice's, with `slice`
+   `difficult`. A positive control
    inside a region has status `difficult region` and is left out of the
    main recall. JSON schema 16.
 2. **The regions.** Categories `segdup`, `false_dup`, `centromere`,

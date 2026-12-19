@@ -114,7 +114,10 @@ With such a bundle, `vcq run` looks up every scanned variant and reports:
   over the samples that mix covers, their difference (`excess_per_mb`),
   medians by ancestry label, and counts.
 - `novel_sites.tsv`: every novel variant with its carrier count (autosomes
-  and X).
+  and X) and its `slice`: `main`, or `difficult` for a variant inside a
+  difficult region (docs/difficult-regions.md), listed after the main
+  slice's. `meta.novelty` covers the main slice; its
+  `n_novel_sites_difficult` counts the rest.
 
 False positives are mostly novel, so observed above expected points at
 them; so does ancestry that gnomAD does not represent. It is a diagnostic,

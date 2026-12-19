@@ -129,7 +129,8 @@ have been built with the same regions ('vcq regions' lists them).
 Outputs in --out: vcq.html (the report), report.json (everything in it),
 estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers),
 controls.tsv when --controls is given, and novel_sites.tsv (variants absent
-from gnomAD) with a gnomAD bundle that records variants."""
+from gnomAD, in the main slice and in difficult regions, marked by its slice
+column) with a gnomAD bundle that records variants."""
 
 RUN_EPILOG = """\
 examples:

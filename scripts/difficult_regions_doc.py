@@ -55,7 +55,9 @@ the capture kit, so that is reported per run, not here.
   calls along its span, and each sample's ratio.
 - A run's output directory holds `difficult_regions.tsv` (one row per
   region), `difficult_intervals.tsv` (every interval of every region in the
-  run's territory) and `difficult_samples.tsv` (per-sample rates).
+  run's territory) and `difficult_samples.tsv` (per-sample rates). With a
+  gnomAD bundle that records variants, `novel_sites.tsv` lists novel variants
+  in the regions too, after the main slice's, with `slice` `difficult`.
 - `--difficult BED` adds regions of your own to the shipped ones (repeatable).
   Columns are tab-separated `chrom`, `start` (0-based), `end`, then an optional
   `category` (one of `segdup`, `false_dup`, `centromere`, `telomere`, `par`,
