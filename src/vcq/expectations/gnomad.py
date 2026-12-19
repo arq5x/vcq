@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+from array import array
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
@@ -48,8 +49,8 @@ from vcq.scan.tallies import bin_width, flat_index, lookup
 from vcq.scan.territory import Territory
 from vcq.stats.binomial import binom_pmf
 
-BUNDLE_VERSION = 8
-LOADABLE_VERSIONS = (2, 3, 4, 5, 6, 7, 8)
+BUNDLE_VERSION = 9
+LOADABLE_VERSIONS = (2, 3, 4, 5, 6, 7, 8, 9)
 BUNDLE_KIND = "gnomad"
 
 #: Carrier-frequency grid: log-spaced, 30 bins per decade from 1e-7 to 1.
@@ -84,6 +85,20 @@ VARIANTS_SUFFIX = ".variants.npy"
 
 #: Suffix of the file that holds the keys of variants that failed gnomAD's filters.
 FILTERED_SUFFIX = ".filtered.npy"
+
+#: Suffix of the file that holds the bundle's occupied 10 bp bins.
+OCCUPANCY_SUFFIX = ".occupancy.npz"
+
+#: Width in bp of the bins that record where gnomAD has any record (version 9).
+OCCUPANCY_BIN = 10
+
+#: How far past the territory, in bp, a bundle build reads sites for
+#: occupancy only, so a site near a target's edge can still be compared
+#: with gnomAD's neighbourhood.
+OCCUPANCY_MARGIN = 200
+
+#: Unordered ``{ref, alt}`` pairs of transition SNVs.
+TRANSITIONS = (frozenset("AG"), frozenset("CT"))
 
 #: Width of the bins in which a bundle keeps expected genotypes per position
 #: (``sums["by_window"]``); a run's window must be a multiple of it.
@@ -165,6 +180,17 @@ class GnomadProvider:
         The subset of ``known`` that failed gnomAD's filters, so a run can
         split its calls into gnomAD PASS, gnomAD-filtered and absent sites
         per chromosome. ``None`` for bundles built before version 6.
+    occupancy
+        Core contig name (``"1"``, ``"X"``) to the sorted, unique ``uint32``
+        indexes of the :data:`OCCUPANCY_BIN` bp bins holding at least one
+        gnomAD record (PASS or filtered), bin ``(pos - 1) // OCCUPANCY_BIN``,
+        over the territory widened by ``meta["occupancy_margin"]`` bp. See
+        :meth:`gnomad_within`. ``None`` for bundles built before version 9.
+    cells_ti_per_mb, cells_tv_per_mb
+        Transition and transversion SNV sites per Mb in each cell, aligned
+        with ``cells_per_mb`` (the same main-slice sites as the spectrum;
+        indels are in neither), shape ``(cells,)``. See
+        :meth:`singleton_ti_fraction`. ``None`` before version 9.
     """
 
     groups: tuple[str, ...]
@@ -175,6 +201,9 @@ class GnomadProvider:
     meta: dict
     known: KnownVariants | None = None
     filtered: KnownVariants | None = None
+    occupancy: dict[str, np.ndarray] | None = None
+    cells_ti_per_mb: np.ndarray | None = None
+    cells_tv_per_mb: np.ndarray | None = None
 
     # -------------------------------------------------- ExpectationProvider
     @property
@@ -182,7 +211,7 @@ class GnomadProvider:
         used = self.weights > 0
         return int((MAX_N_FRACTION * self.sums["people"][used] / self.weights[used]).min())
 
-    def carrier_spectrum(self, n: int, miss: float = 0.0) -> np.ndarray:
+    def carrier_spectrum(self, n: int, miss: float = 0.0, density: np.ndarray | None = None) -> np.ndarray:
         """Expected sites per Mb by number of carriers among ``n`` people.
 
         Parameters
@@ -192,6 +221,10 @@ class GnomadProvider:
             (see :func:`allocate`).
         miss
             Probability that each true non-reference genotype is missed.
+        density
+            Sites per Mb in each cell, shape ``(cells,)``, in place of
+            ``cells_per_mb`` (for example ``cells_ti_per_mb``, to project
+            transitions only).
 
         Returns
         -------
@@ -199,6 +232,7 @@ class GnomadProvider:
         exactly ``k`` called carriers. Entry 0 holds sites that exist in the
         panel but are invariant in the cohort.
         """
+        density = self.cells_per_mb if density is None else density
         parts = allocate(n, self.weights)
         out = np.zeros(n + 1)
         # Cells sorted by their largest carrier frequency, so each chunk's
@@ -216,8 +250,57 @@ class GnomadProvider:
                 k = np.arange(min(n_g, int(np.ceil(top))) + 1)[None, :]
                 group = binom_pmf(k, n_g, p[:, None])
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
-            out[: pmf.shape[1]] += self.cells_per_mb[rows] @ np.clip(pmf, 0.0, None)
+            out[: pmf.shape[1]] += density[rows] @ np.clip(pmf, 0.0, None)
         return out
+
+    def singleton_ti_fraction(self, n: int) -> float | None:
+        """Expected transition fraction of SNVs seen as singletons among ``n`` people.
+
+        Each cell's transitions and transversions are weighted by its chance
+        of exactly one carrier, the projection :meth:`carrier_spectrum` makes.
+
+        Returns
+        -------
+        float or None
+            Transitions over transitions plus transversions among expected
+            singleton SNVs. ``None`` for bundles without transition
+            densities (before version 9), or with no expected singleton SNV.
+        """
+        if self.cells_ti_per_mb is None or self.cells_tv_per_mb is None:
+            return None
+        ti = float(self.carrier_spectrum(n, density=self.cells_ti_per_mb)[1])
+        tv = float(self.carrier_spectrum(n, density=self.cells_tv_per_mb)[1])
+        return ti / (ti + tv) if ti + tv > 0 else None
+
+    def gnomad_within(self, chrom: str, pos: np.ndarray, d: int) -> np.ndarray | None:
+        """Whether gnomAD has a record within ``d`` bp of each position.
+
+        Parameters
+        ----------
+        chrom
+            Contig name, with or without ``chr``.
+        pos
+            1-based positions, shape ``(n,)``.
+        d
+            Distance in bp.
+
+        Returns
+        -------
+        ndarray of bool or None
+            Shape ``(n,)``; True where an occupied :data:`OCCUPANCY_BIN` bp
+            bin overlaps ``[pos - d, pos + d]``, so a record up to
+            ``OCCUPANCY_BIN - 1`` bp further away can count. ``None`` for
+            bundles without occupancy (before version 9).
+        """
+        if self.occupancy is None:
+            return None
+        pos = np.asarray(pos, dtype=np.int64)
+        bins = self.occupancy.get(core_name(chrom))
+        if bins is None or len(bins) == 0:
+            return np.zeros(pos.shape, dtype=bool)
+        lo = (np.maximum(pos - d, 1) - 1) // OCCUPANCY_BIN
+        hi = (pos + d - 1) // OCCUPANCY_BIN
+        return np.searchsorted(bins, lo, side="left") < np.searchsorted(bins, hi, side="right")
 
     def sites_per_mb(self, n: np.ndarray, miss: float = 0.0) -> np.ndarray:
         log_absent = np.log1p(-np.minimum(self.q * (1.0 - miss), 1 - 1e-12))  # (cells, groups)
@@ -406,7 +489,8 @@ class GnomadProvider:
 
         With ``known``, the keys go to ``path + ".variants.npy"`` (and with
         ``filtered``, to ``path + ".filtered.npy"``) and the JSON names those
-        files; keep them together.
+        files; keep them together. With ``occupancy``, the occupied bins go
+        to ``path + ".occupancy.npz"`` (meta ``occupancy_file``).
         """
         meta = dict(self.meta)
         if self.known is not None:
@@ -417,17 +501,27 @@ class GnomadProvider:
             filtered_path = path + FILTERED_SUFFIX
             self.filtered.save(filtered_path)
             meta.update(filtered_file=os.path.basename(filtered_path), n_filtered_variants=len(self.filtered))
-        with open(path, "w") as out:
-            json.dump(
-                {
-                    "meta": meta,
-                    "groups": list(self.groups),
-                    "sums": {k: v.tolist() for k, v in self.sums.items()},
-                    "cells_per_mb": self.cells_per_mb.tolist(),
-                    "q": self.q.tolist(),
-                },
-                out,
+        if self.occupancy is not None:
+            occupancy_path = path + OCCUPANCY_SUFFIX
+            # np.savez appends .npz to a path without it; a handle keeps the name exact.
+            with open(occupancy_path, "wb") as handle:
+                np.savez_compressed(handle, **self.occupancy)
+            meta.update(
+                occupancy_file=os.path.basename(occupancy_path),
+                n_occupied_bins=sum(len(b) for b in self.occupancy.values()),
             )
+        data = {
+            "meta": meta,
+            "groups": list(self.groups),
+            "sums": {k: v.tolist() for k, v in self.sums.items()},
+            "cells_per_mb": self.cells_per_mb.tolist(),
+            "q": self.q.tolist(),
+        }
+        if self.cells_ti_per_mb is not None and self.cells_tv_per_mb is not None:
+            data["cells_ti_per_mb"] = self.cells_ti_per_mb.tolist()
+            data["cells_tv_per_mb"] = self.cells_tv_per_mb.tolist()
+        with open(path, "w") as out:
+            json.dump(data, out)
 
     @classmethod
     def load(cls, path: str) -> "GnomadProvider":
@@ -439,6 +533,7 @@ class GnomadProvider:
         groups = tuple(data["groups"])
         known = _load_keys(path, meta, "variants_file", "n_variants")
         filtered = _load_keys(path, meta, "filtered_file", "n_filtered_variants")
+        ti, tv = data.get("cells_ti_per_mb"), data.get("cells_tv_per_mb")
         return cls(
             groups,
             np.array(data["cells_per_mb"]),
@@ -448,7 +543,28 @@ class GnomadProvider:
             meta,
             known,
             filtered,
+            _load_occupancy(path, meta),
+            np.array(ti, dtype=float) if ti is not None else None,
+            np.array(tv, dtype=float) if tv is not None else None,
         )
+
+
+def _load_occupancy(path: str, meta: dict) -> dict[str, np.ndarray] | None:
+    """The occupied bins a bundle's metadata names under ``occupancy_file``."""
+    if not meta.get("occupancy_file"):
+        return None
+    occupancy_path = os.path.join(os.path.dirname(os.path.abspath(path)), meta["occupancy_file"])
+    if not os.path.exists(occupancy_path):
+        raise ValueError(
+            f"{path}: its occupancy bins {meta['occupancy_file']} are missing; "
+            "keep the bundle's .npy and .npz files next to it"
+        )
+    with np.load(occupancy_path) as data:
+        occupancy = {core: data[core].astype(np.uint32) for core in data.files}
+    n = sum(len(b) for b in occupancy.values())
+    if n != meta.get("n_occupied_bins"):
+        raise ValueError(f"{occupancy_path}: holds {n} bins, the bundle expects {meta.get('n_occupied_bins')}")
+    return occupancy
 
 
 def _load_keys(path: str, meta: dict, file_key: str, count_key: str) -> KnownVariants | None:
@@ -509,6 +625,7 @@ def build_provider(
     min_people: int = 100,
     source: str = "",
     difficult: DifficultRegions | None = None,
+    margin: int = 0,
 ) -> GnomadProvider:
     """Accumulate gnomAD site counts into a provider.
 
@@ -552,6 +669,19 @@ def build_provider(
         (:meth:`GnomadProvider.nonref_by_region`). ``meta["difficult"]``
         records the regions (``None`` without them) so ``run`` can refuse a
         bundle that split differently.
+    margin
+        How far past ``territory``, in bp, ``sites`` were read (the build
+        reads :data:`OCCUPANCY_MARGIN`). With ``margin > 0``, a site whose
+        position lies outside ``territory`` only records occupancy: it
+        enters no sum, spectrum cell, ``known`` or ``filtered`` set, and no
+        count but ``meta["n_margin_sites"]``.
+
+    Notes
+    -----
+    Every site read with a ``"variant"``, PASS or filtered, inside the
+    territory or in the margin, marks its :data:`OCCUPANCY_BIN` bp bin in
+    ``occupancy``. Each spectrum cell also counts its transition and
+    transversion SNVs (``cells_ti_per_mb``, ``cells_tv_per_mb``).
     """
     union = difficult.union() if difficult is not None else None
     main = territory.subtract(union) if union is not None else territory
@@ -563,7 +693,7 @@ def build_provider(
     w = w / w.sum()
     k = len(groups)
 
-    cells: dict[tuple[int, ...], list] = {}  # bins -> [sites, summed q per group]
+    cells: dict[tuple[int, ...], list] = {}  # bins -> [sites, summed q per group, transitions, transversions]
     het, homalt, p_sum = np.zeros(k), np.zeros(k), np.zeros(k)
     pp = np.zeros((k, k))
     people_sum = np.zeros(k)
@@ -586,10 +716,17 @@ def build_provider(
     by_bin: dict[tuple[int, str, int], np.ndarray] = {}
     indexes = [flat_index(r) for r in difficult.regions] if difficult is not None else []
     widths = [bin_width(r) for r in difficult.regions] if difficult is not None else []
-    n_difficult = 0
+    n_difficult = n_margin = 0
+    # Core contig -> occupied bin of each site read, duplicates included.
+    occupied: dict[str, array] = {}
 
     for site in sites:
         if VARIANT in site:
+            chrom, pos = site[VARIANT][0], int(site[VARIANT][1])
+            occupied.setdefault(core_name(chrom), array("I")).append((pos - 1) // OCCUPANCY_BIN)
+            if margin > 0 and not territory.contains(chrom, pos):
+                n_margin += 1
+                continue
             collector.add(*site[VARIANT])
         if site.get(FILTERED):
             n_filtered += 1
@@ -632,9 +769,13 @@ def build_provider(
             bin_key = (core, (int(site[VARIANT][1]) - 1) // WINDOW_BIN)
             by_window[bin_key] = by_window.get(bin_key, np.zeros(k)) + q
         p = ac / (2.0 * people)
-        cell = cells.setdefault(frequency_bins(q), [0, np.zeros(k)])
+        cell = cells.setdefault(frequency_bins(q), [0, np.zeros(k), 0, 0])
         cell[0] += 1
         cell[1] += q
+        if VARIANT in site:
+            ref, alt = str(site[VARIANT][2]).upper(), str(site[VARIANT][3]).upper()
+            if len(ref) == 1 and len(alt) == 1 and ref in "ACGT" and alt in "ACGT":
+                cell[2 if frozenset((ref, alt)) in TRANSITIONS else 3] += 1
         het += (ac - 2.0 * hom) / people
         homalt += hom / people
         p_sum += p
@@ -693,6 +834,9 @@ def build_provider(
         "n_difficult_sites": n_difficult,
         "by_region_interval_keys": [[region_keys[i], j] for i, j in interval_keys],
         "by_region_bin_keys": [[region_keys[i], c, b] for i, c, b in bin_keys],
+        "occupancy_bin": OCCUPANCY_BIN,
+        "occupancy_margin": margin,
+        "n_margin_sites": n_margin,
     }
     known = collector.finish() if len(collector) else None
     filtered = None
@@ -701,4 +845,7 @@ def build_provider(
         # Recorded even when empty, so a run knows the split is available.
         filtered = filtered_collector.finish()
         meta["n_filtered_variants"] = len(filtered)
-    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta, known, filtered)
+    occupancy = {core: np.unique(np.array(b, dtype=np.uint32)) for core, b in occupied.items()} if occupied else None
+    ti = np.array([c[2] for c in cells.values()], dtype=float) / callable_mb
+    tv = np.array([c[3] for c in cells.values()], dtype=float) / callable_mb
+    return GnomadProvider(tuple(groups), count / callable_mb, q_mean, w, sums, meta, known, filtered, occupancy, ti, tv)

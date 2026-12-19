@@ -200,6 +200,9 @@ def run(
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
+        old = _old_gnomad_bundle(provider.meta)
+        if old is not None:
+            warnings.warn(f"vcq: {old}", stacklevel=2)
         # The bundle's sums must be over the same bases as the run's counts.
         if check_difficult(provider.meta, regions) == "off" and regions is not None:
             if difficult:
@@ -828,7 +831,7 @@ def gnomad_bundle(
         Bad assay options, a contig found in two files, or no file holding
         a record on any analysed contig.
     """
-    from vcq.expectations.gnomad import build_provider
+    from vcq.expectations.gnomad import OCCUPANCY_MARGIN, build_provider
 
     check_assay(assay, targets, padding, "full")
     if build not in BUILDS:
@@ -879,17 +882,47 @@ def gnomad_bundle(
     def all_sites():
         for path in sites:
             mine = [name for core, (p, name) in owner.items() if p == path]
-            spans = [f"{c}:{s}-{e}" for c, s, e in territory.spans(mine)]
+            # Widened for occupancy only; build_provider keeps the margin's sites out of everything else.
+            spans = [f"{c}:{s}-{e}" for c, s, e in _widened(territory.spans(mine), OCCUPANCY_MARGIN)]
             if spans:
                 yield from reader.gnomad_sites(path, list(groups), regions=spans, field_format=field_format,
                                                filtered=True)
 
     provider = build_provider(all_sites(), weights=weights or {g: 1.0 for g in groups}, territory=territory,
-                              min_people=min_people, difficult=regions,
+                              min_people=min_people, difficult=regions, margin=OCCUPANCY_MARGIN,
                               source="gnomAD sites: " + ", ".join(os.path.basename(p) for p in sites))
     provider.meta["contigs"] = names
     provider.meta["missing_contigs"] = [c for c in wanted if c not in owner]
     return provider
+
+
+def _widened(spans: list[Region], margin: int) -> list[Region]:
+    """``spans`` (sorted within each contig) each widened by ``margin`` bp, start clipped at 1.
+
+    Spans that come to overlap or touch are merged, so no record is read twice.
+    """
+    out: list[Region] = []
+    for chrom, start, end in spans:
+        start, end = max(1, start - margin), end + margin
+        if out and out[-1][0] == chrom and start <= out[-1][2] + 1:
+            out[-1] = (chrom, out[-1][1], max(out[-1][2], end))
+        else:
+            out.append((chrom, start, end))
+    return out
+
+
+def _old_gnomad_bundle(meta: dict) -> str | None:
+    """The warning for a gnomAD bundle built before version 9, else ``None``."""
+    from vcq.expectations.gnomad import BUNDLE_KIND
+
+    version = int(meta.get("bundle_version") or 0)
+    if meta.get("bundle_kind") != BUNDLE_KIND or version >= 9:
+        return None
+    return (
+        f"gnomAD bundle version {version} has no transition densities or occupancy bins: titv is "
+        "uncalibrated and absent sites are not compared with gnomAD's neighbourhood; rebuild with "
+        "'vcq bundle gnomad' for both"
+    )
 
 
 def _check_chroms(chroms: list[str], declared: list[str], genome: GenomeConfig) -> list[str]:

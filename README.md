@@ -171,13 +171,15 @@ capture kit, then use the same `--targets` and `--padding` in every run.
 ### Step 1: turn the targets into padded regions
 
 vcq pads each target by `--padding` bp (default 50) itself. The regions
-file below only limits what bcftools pulls out of gnomAD, so pad it the
-same way:
+file below only limits what bcftools pulls out of gnomAD. Pad it by 250 bp:
+the 50 bp padding plus 200 bp more, because the bundle also records where
+gnomAD has any record up to 200 bp past the padded targets (it uses those
+records for nothing else):
 
 ```bash
 BED=capture.bed
 grep -vE '^(track|browser|#)' $BED \
-  | awk -v OFS='\t' '{s = $2 - 50; if (s < 0) s = 0; print $1, s, $3 + 50}' \
+  | awk -v OFS='\t' '{s = $2 - 250; if (s < 0) s = 0; print $1, s, $3 + 250}' \
   | sort -k1,1 -k2,2n \
   | awk -v OFS='\t' '$1 == c && $2 <= e {if ($3 > e) e = $3; next}
                      {if (c != "") print c, s, e; c = $1; s = $2; e = $3}
@@ -227,7 +229,8 @@ cloud VM or a cluster with a fast link. On a slow link the many small
 requests add up: chr22 below took about 45 minutes on a 2 MB/s link.
 There, download the 23 files first (`gcloud storage cp` or `curl -O`, with
 their `.tbi`) and point `GNOMAD` at the local directory. The output is small: about
-36 MB (1.0 million records) for chr22's targets.
+36 MB (1.0 million records) for chr22's targets, measured with 50 bp
+regions before the 250 bp widening; the timing above was too.
 
 ### Step 3: build the bundle
 
@@ -236,8 +239,8 @@ vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
     --assay exome --targets $BED --padding 50 --out gnomad.exome.bundle.json
 ```
 
-This writes `gnomad.exome.bundle.json` and `gnomad.exome.bundle.json.variants.npy`.
-Keep the two files together. The bundle sets the same difficult regions
+This writes `gnomad.exome.bundle.json` beside its `.variants.npy`,
+`.filtered.npy` and `.occupancy.npz` files. Keep them together. The bundle sets the same difficult regions
 aside as a run does; pass the same `--difficult` or `--no-difficult`
 options to both. A run refuses a bundle that split differently, and runs
 with the split off (with a warning) on a bundle built before the split.

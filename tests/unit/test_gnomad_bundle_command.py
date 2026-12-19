@@ -58,6 +58,38 @@ def test_per_chromosome_files_cover_their_contigs(tmp_path, bed):
     assert not exp.known.contains("chr1", 240000, "C", "T")
 
 
+def test_the_build_reads_occupancy_past_the_padded_targets(tmp_path, bed):
+    # Padded target chr1:219951-221050; 221150 is 100 bp past it, 221300 is 250 bp past.
+    rows = [("chr1", 220500, "A", "G"), ("chr1", 221150, "C", "T"), ("chr1", 221300, "C", "T")]
+    exp = gnomad_bundle([_sites(tmp_path, "c1", rows)], assay="exome", targets=bed, padding=50, groups=("nfe",))
+    assert exp.meta["n_sites"] == 1 and exp.meta["n_margin_sites"] == 1
+    assert not exp.known.contains("chr1", 221150, "C", "T")
+    assert exp.occupancy["1"].tolist() == [220499 // 10, 221149 // 10]
+    assert exp.gnomad_within("chr1", [221040], 200).tolist() == [True]
+
+
+def test_widened_spans_clip_at_one_and_merge():
+    from vcq.api import _widened
+
+    spans = [("chr1", 100, 200), ("chr1", 500, 600), ("chr1", 1001, 1100), ("chr1", 1800, 1900),
+             ("chr2", 5000, 5000)]
+    # 500-600 overlaps the first once widened, 1001-1100 touches it, 1800-1900 stays apart.
+    assert _widened(spans, 200) == [("chr1", 1, 1300), ("chr1", 1600, 2100), ("chr2", 4800, 5200)]
+    assert _widened(spans, 0) == spans
+
+
+def test_bundles_before_version_9_warn_once_with_the_rebuild_command():
+    from vcq.api import _old_gnomad_bundle
+
+    message = _old_gnomad_bundle({"bundle_kind": "gnomad", "bundle_version": 8})
+    assert message == (
+        "gnomAD bundle version 8 has no transition densities or occupancy bins: titv is uncalibrated and "
+        "absent sites are not compared with gnomAD's neighbourhood; rebuild with 'vcq bundle gnomad' for both"
+    )
+    assert _old_gnomad_bundle({"bundle_kind": "gnomad", "bundle_version": 9}) is None
+    assert _old_gnomad_bundle({"bundle_version": 3}) is None  # empirical bundles never had them
+
+
 def test_a_contig_in_two_files_is_refused(tmp_path, bed):
     a = _sites(tmp_path, "a", [("chr1", 220500, "A", "G")])
     b = _sites(tmp_path, "b", [("chr1", 220600, "A", "G")])

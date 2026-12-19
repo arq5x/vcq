@@ -52,7 +52,7 @@ def test_main_sums_leave_out_difficult_sites(regions):
     outside = [s for s in sites if not _in(regions, s)]
     # The same bundle built from main sites only, over main bases.
     ref = build_provider(outside, {"afr": 0.5, "nfe": 0.5}, main)
-    assert split.meta["bundle_version"] == BUNDLE_VERSION == 8
+    assert split.meta["bundle_version"] == BUNDLE_VERSION == 9
     assert split.meta["callable_mb"] == pytest.approx(main.autosome_mb) == pytest.approx(2.0 - 0.3)
     assert split.meta["territory_autosome_mb"] == pytest.approx(main.autosome_mb)
     assert split.meta["n_sites"] == ref.meta["n_sites"]
