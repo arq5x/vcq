@@ -290,12 +290,20 @@ class GnomadProvider:
             Shape ``(n,)``; True where an occupied :data:`OCCUPANCY_BIN` bp
             bin overlaps ``[pos - d, pos + d]``, so a record up to
             ``OCCUPANCY_BIN - 1`` bp further away can count. ``None`` for
-            bundles without occupancy (before version 9).
+            bundles without occupancy (before version 9) and for a contig the
+            bundle did not read (``meta["occupancy_contigs"]``, else
+            ``meta["contigs"]``), so gnomAD having nothing there is never
+            mistaken for gnomAD seeing nothing. All False on a contig it read
+            that holds no record.
         """
         if self.occupancy is None:
             return None
+        core = core_name(chrom)
+        covered = self.meta.get("occupancy_contigs", self.meta.get("contigs"))
+        if covered is not None and core not in {core_name(c) for c in covered}:
+            return None
         pos = np.asarray(pos, dtype=np.int64)
-        bins = self.occupancy.get(core_name(chrom))
+        bins = self.occupancy.get(core)
         if bins is None or len(bins) == 0:
             return np.zeros(pos.shape, dtype=bool)
         lo = (np.maximum(pos - d, 1) - 1) // OCCUPANCY_BIN
@@ -840,6 +848,8 @@ def build_provider(
         "by_region_bin_keys": [[region_keys[i], c, b] for i, c, b in bin_keys],
         "occupancy_bin": OCCUPANCY_BIN,
         "occupancy_margin": margin,
+        # The contigs occupancy was read on, so a contig outside them is unknown, not empty.
+        "occupancy_contigs": sorted(territory.intervals),
         "n_margin_sites": n_margin,
     }
     known = collector.finish() if len(collector) else None

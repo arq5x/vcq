@@ -66,8 +66,25 @@ def test_gnomad_within_reads_bins_overlapping_the_window(margin_provider):
     # 1500 lies in bin 149, which covers 1491-1500.
     hits = p.gnomad_within("chr1", np.array([1200, 1480, 1481, 1510, 1511]), 10)
     assert hits.tolist() == [False, False, True, True, False]
-    assert p.gnomad_within("chr2", np.array([1500]), 200).tolist() == [False]
     assert p.gnomad_within("1", np.array([1500]), 0).tolist() == [True]
+
+
+def test_gnomad_within_is_unknown_on_a_contig_the_bundle_did_not_read(margin_provider):
+    assert margin_provider.meta["occupancy_contigs"] == ["1"]
+    assert margin_provider.gnomad_within("chr2", np.array([1500]), 200) is None
+
+
+def test_gnomad_within_is_false_on_a_read_contig_with_no_record():
+    both = Territory.from_regions([("chr1", 1000, 2000), ("chr2", 1000, 2000)], SIMULATED)
+    p = build_provider(_margin_sites(), {"nfe": 1.0}, both, min_people=10, margin=OCCUPANCY_MARGIN)
+    assert p.gnomad_within("chr2", np.array([1500]), 200).tolist() == [False]
+
+
+def test_gnomad_within_falls_back_to_the_bundle_contigs(margin_provider):
+    meta = {k: v for k, v in margin_provider.meta.items() if k != "occupancy_contigs"}
+    p = replace(margin_provider, meta={**meta, "contigs": ["chr1"]})
+    assert p.gnomad_within("chr2", np.array([1500]), 200) is None
+    assert p.gnomad_within("chr1", np.array([1500]), 0).tolist() == [True]
 
 
 def test_without_margin_every_site_enters_as_before():

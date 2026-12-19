@@ -78,6 +78,11 @@ from vcq.scan.difficult import CATEGORIES
 #: ``n_novel_sites_difficult`` (its other counts are the main slice's) and
 #: ``novel_sites.tsv`` a ``slice`` column (``main``, ``difficult``);
 #: ``meta.bundle_unseen_contigs`` lists contigs a run scanned that its panel bundle did not.
+#: Since then (additive, still 16 until the next bump): ``novel``, gnomAD-absent
+#: sites and calls per sample by likely cause (:func:`vcq.novel.summarize`), and
+#: ``novel_sites.tsv`` gains the evidence columns ``het``, ``hom_alt``,
+#: ``hom_ref``, ``het_ab``, ``inbreeding_f``, ``gnomad_within_10bp``,
+#: ``gnomad_within_200bp``, ``target_edge_distance`` and the ``class``.
 SCHEMA_VERSION = 16
 
 

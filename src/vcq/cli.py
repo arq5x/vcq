@@ -130,7 +130,11 @@ Outputs in --out: vcq.html (the report), report.json (everything in it),
 estimates.tsv, samples.tsv, regions.bed (windows flagged as outliers),
 controls.tsv when --controls is given, and novel_sites.tsv (variants absent
 from gnomAD, in the main slice and in difficult regions, marked by its slice
-column) with a gnomAD bundle that records variants."""
+column) with a gnomAD bundle that records variants. Each absent variant has
+its genotype counts, het allele balance, inbreeding F, whether gnomAD has a
+record within 10 and 200 bp, its distance to a target edge (exome) and a
+class: artifact-shaped, other representation, gnomAD blind spot or
+unexplained."""
 
 RUN_EPILOG = """\
 examples:

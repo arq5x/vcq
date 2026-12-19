@@ -29,12 +29,13 @@ from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.difficult_table import difficult_table
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
-from vcq.expectations.base import check_bundle, check_difficult, load_provider
+from vcq.expectations.base import ExpectationProvider, check_bundle, check_difficult, load_provider
+from vcq.novel import classify, summarize
 from vcq.results import RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
 from vcq.scan import reader, scan
-from vcq.scan.counters import Accumulator, ControlSet, Counters, window
+from vcq.scan.counters import Accumulator, ControlSet, Counters, NovelSite, window
 from vcq.scan.difficult import DifficultRegions
 from vcq.scan.fasta import Fasta
 from vcq.scan.plan import Region, plan_windows
@@ -1167,7 +1168,12 @@ def _sample_table(
     return rows
 
 
-def _novel_classes(sites: list, provider, targets: Territory | None, n_samples: int) -> tuple[list[dict], dict]:
+def _novel_classes(
+    sites: list[tuple[NovelSite, str]],
+    provider: ExpectationProvider | None,
+    targets: Territory | None,
+    n_samples: int,
+) -> tuple[list[dict], dict]:
     """Classify gnomAD-absent sites (:func:`vcq.novel.classify`) and summarize the main slice.
 
     ``sites`` are ``(NovelSite, slice)`` pairs, both slices together so a
@@ -1176,7 +1182,6 @@ def _novel_classes(sites: list, provider, targets: Territory | None, n_samples: 
     Returns the rows for ``novel_sites.tsv`` and the ``novel`` block.
     """
     from vcq.expectations.gnomad import GnomadProvider
-    from vcq.novel import classify, summarize
 
     within = provider.gnomad_within if isinstance(provider, GnomadProvider) else None
     rows = classify(sites, within, targets)

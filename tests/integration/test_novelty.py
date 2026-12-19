@@ -215,8 +215,14 @@ def test_absent_sites_are_classified_and_summarized(novelty, tiny, tmp_path):
     header, rows = _novel_rows(tmp_path / "run")
     assert header == list(COLUMNS) and len(header) == 15
     assert rows and {r["class"] for r in rows} <= set(CLASSES)
-    # A version 9 bundle has occupancy; a genome has no target edges.
-    assert all(r["gnomad_within_10bp"] in ("True", "False") for r in rows)
+    # A version 9 bundle has occupancy on the contigs it read (not chrX here);
+    # a genome has no target edges.
+    read = {r["chrom"] for r in rows if r["chrom"].removeprefix("chr") in TERRITORY.intervals}
+    assert read and read != {r["chrom"] for r in rows}
+    for r in rows:
+        assert r["gnomad_within_10bp"] in (("True", "False") if r["chrom"] in read else ("",))
+        if r["chrom"] not in read:
+            assert r["class"] in ("artifact-shaped", "other representation", "unexplained")
     assert all(r["target_edge_distance"] == "" for r in rows)
     assert all(int(r["hom_ref"]) + int(r["het"]) + int(r["hom_alt"]) <= len(tiny["samples"]) for r in rows)
 

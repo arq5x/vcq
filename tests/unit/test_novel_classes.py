@@ -159,3 +159,26 @@ def test_summary_counts_main_sites_and_calls_per_sample_by_class():
     assert s["all"]["gnomAD blind spot"] == {"sites": 0, "calls_per_sample": 0.0}
     assert s["recurrent"]["artifact-shaped"] == {"sites": 1, "calls_per_sample": 0.4}
     assert s["recurrent"]["unexplained"] == {"sites": 0, "calls_per_sample": 0.0}
+
+
+def test_a_contig_gnomad_did_not_read_is_never_a_blind_spot():
+    from vcq.expectations.gnomad import OCCUPANCY_MARGIN, build_provider
+
+    territory = Territory.from_regions([("chr1", 1000, 2000), ("chr2", 1000, 2000)], SIMULATED)
+    panel = [{"nfe": (3, 2000, 0), "variant": ("chr1", 1500, "A", "G")}]
+    provider = build_provider(panel, {"nfe": 1.0}, territory, min_people=10, margin=OCCUPANCY_MARGIN)
+    unread = ("chr3", 1500, "A", "G", 3, 97, 3, 0, 15, 30)
+    empty = ("chr2", 1500, "A", "G", 3, 97, 3, 0, 15, 30)
+    rows = classify([(unread, "main"), (empty, "main")], provider.gnomad_within, None)
+    assert rows[0]["gnomad_within_200bp"] is None and rows[0]["class"] == "unexplained"
+    assert rows[1]["gnomad_within_200bp"] is False and rows[1]["class"] == "gnomAD blind spot"
+
+
+def test_a_split_variant_across_slices_is_other_representation():
+    a = ("chr1", 32672759, "AT", "A", 289, 2632, 279, 10, 2700, 5900)
+    b = ("chr1", 32672765, "T", "A", 289, 2632, 279, 10, 2700, 5900)
+    rows = classify([(a, "main"), (b, "difficult")], None, None)
+    assert [(r["slice"], r["class"]) for r in rows] == [
+        ("main", "other representation"),
+        ("difficult", "other representation"),
+    ]
