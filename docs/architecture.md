@@ -74,7 +74,8 @@ PAR): one `Region` per category or named locus, each a `Territory`, so
 subtracting and intersecting reuse the territory's interval code. Before
 the scan, `api.run` checks the bundle's split with
 `expectations.base.check_difficult` (same fingerprint, or an old bundle
-that turns the split off) and puts the regions in `RunConfig.difficult`.
+that turns the shipped split off; with `--difficult` BEDs an old bundle is
+an error) and puts the regions in `RunConfig.difficult`.
 The accumulator then sends each site to one of two `Counters`: the main
 slice, or `difficult` when the site is in any region. Sites in the
 difficult slice are also added to `scan.tallies.RegionTallies`: per

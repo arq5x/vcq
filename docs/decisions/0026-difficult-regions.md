@@ -72,10 +72,12 @@ chr5 70 Mb (SMN1/SMN2) dominated the window flags.
    (gnomAD), and record the regions' fingerprint in `meta.difficult`. At
    run time:
    - same fingerprint: the run proceeds;
-   - an older bundle (gnomAD before 8, empirical before 3): the run turns
-     the split off, warns, and says so in the report (`meta.difficult.status`
-     `off: bundle predates the split`), so an unsplit expectation is never
-     compared with a split callset;
+   - an older bundle (gnomAD before 8, empirical before 3): with the
+     shipped regions only, the run turns the split off, warns, and says so
+     in the report (`meta.difficult.status` `off: bundle predates the
+     split`), so an unsplit expectation is never compared with a split
+     callset; with `--difficult` BEDs, which the user asked for, it is an
+     error;
    - a split bundle with the run's split off, or the reverse with a
      version 8/3 bundle, or a different fingerprint: an error naming both
      sets, with the advice to rebuild or pass the matching `--difficult`

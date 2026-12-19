@@ -169,8 +169,11 @@ def run(
         the build always excludes (Y, the mitochondrion).
     UsageError
         For an inconsistent ``assay``/``targets``/``padding``/``mode``
-        (:func:`check_assay`), a malformed BED, or targets that share no
-        contig with the VCF.
+        (:func:`check_assay`), a malformed BED, targets that share no
+        contig with the VCF, a bundle whose difficult regions differ from
+        the run's, or ``difficult`` BEDs with a bundle that predates the
+        split (with the shipped regions only, such a bundle turns the split
+        off with a warning).
     """
     check_assay(assay, targets, padding, mode)
     if reference and not controls:
@@ -199,6 +202,14 @@ def run(
         check_bundle(provider.meta, config.targets if assay == "exome" else Territory.from_regions([], config.genome))
         # The bundle's sums must be over the same bases as the run's counts.
         if check_difficult(provider.meta, regions) == "off" and regions is not None:
+            if difficult:
+                # Regions the user asked for are not dropped silently; only
+                # the shipped default gives way to an old bundle.
+                raise UsageError(
+                    f"the expectations bundle {bundle} predates the difficult-region split, so it cannot "
+                    f"set aside the regions in {', '.join(difficult)}; rebuild the bundle with those "
+                    "--difficult options, or run without them"
+                )
             warnings.warn(
                 f"vcq: the expectations bundle {bundle} predates the difficult-region split, so this run "
                 "sets no difficult regions aside; rebuild the bundle to use the split",

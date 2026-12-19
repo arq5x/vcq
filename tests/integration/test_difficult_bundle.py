@@ -112,9 +112,11 @@ def test_chromosome_expectation_is_over_main_bases(split_run, tiny):
     assert table["expected_per_mb"]["chr1"] == pytest.approx(per_person / 0.75, rel=1e-3)
 
 
-def test_old_bundle_turns_the_split_off(tiny, beds, gnomad):
+def test_old_bundle_turns_the_shipped_split_off(tiny, beds, gnomad, monkeypatch):
+    # The simulated build ships no regions; stand the BED in for a build's shipped ones.
+    monkeypatch.setattr(DifficultRegions, "shipped", staticmethod(lambda genome: _regions(beds[0])))
     with pytest.warns(UserWarning, match="predates the difficult-region split"):
-        r = _run(tiny, bundle=gnomad["old"], difficult=[beds[0]])
+        r = _run(tiny, bundle=gnomad["old"])
     assert r.meta["difficult"] == {"status": "off: bundle predates the split"}
     assert "main_autosome_mb" not in r.meta["territory"]
     assert r.meta["autosome_mb"] == pytest.approx(1.6)
@@ -129,6 +131,13 @@ def no_scan(monkeypatch):
 
     monkeypatch.setattr(vcq.api, "scan", boom)
     monkeypatch.setattr(vcq.api, "_relatedness_and_ancestry", boom)
+
+
+def test_old_bundle_with_regions_asked_for_is_refused(tiny, beds, gnomad, no_scan):
+    """--difficult BED asks for regions an old bundle cannot honour: an error, not a silent turn-off."""
+    with pytest.raises(UsageError, match="predates the difficult-region split") as info:
+        _run(tiny, bundle=gnomad["old"], difficult=[beds[0]])
+    assert "d.bed" in str(info.value)
 
 
 def test_mismatched_split_is_refused_before_the_scan(tiny, beds, gnomad, no_scan):
