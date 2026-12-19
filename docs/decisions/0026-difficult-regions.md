@@ -146,7 +146,9 @@ leave-one-out outlier both times.
 as their picture of real variation (docs/estimators/allele_fraction.md,
 titv.md). In segmental duplications the common calls are partly paralog
 artifacts: the segdup row's median het allele fraction is 0.425 against
-the main slice's 0.475, and its Ti/Tv is 2.11 against 2.89. Before the
+the main slice's 0.475 (each the midpoint of a 0.05-wide bin, so one bin
+lower; the low-tail shares below carry the argument), and its Ti/Tv is
+2.11 against 2.89. Before the
 split those calls pulled the "real" reference toward the error shape, so
 errors among singletons looked real. After it, the common het
 allele-fraction histogram lost most of its low tail (its share below 0.2
@@ -217,15 +219,21 @@ serial or I/O-bound whatever the split (ROADMAP item 9).
 Decision 0025 left the `spectrum` fit, the singleton check, `rarefaction`
 and the per-sample het and hom-alt residuals counting every call against
 gnomAD's PASS-only sums. The split removed most of the excess they saw:
-calls at filtered variants fell from 8.3% to 2.4% of the main slice's,
+calls at filtered variants fell from 8.3% of all autosomal calls (before
+the split) to 2.4% of the main slice's,
 and the main slice reads 1.018 of gnomAD with all calls and 0.988 at PASS
 variants.
 
-- **Per-sample het and hom-alt residuals.** The median het ratio is now
-  1.000 and hom-alt 1.046. What is left at filtered and absent variants
-  (2.9% of calls) is within the size of a PASS-only correction, which
-  would push het slightly below 1. These residuals do not obviously need
-  PASS-split counts.
+- **Per-sample het residual.** The median het ratio, observed over
+  expected, is now 0.9997. A PASS-only correction could move it by at
+  most the 2.9% of main-slice calls at filtered or absent variants, and
+  would push it slightly below 1. It does not obviously need PASS-split
+  counts.
+- **Per-sample hom-alt residual.** The median hom-alt ratio is 1.046, an
+  excess of 4.6%: larger than the whole 2.9% of main-slice calls at
+  filtered or absent variants, so a PASS-only correction cannot explain
+  it even if every such call were hom-alt. It stays open, with the
+  spectrum.
 - **Spectrum scale and singleton check.** `scale_ratio` 1.068 and the
   singleton ratio 1.091 still exceed what 2.9% of calls could explain if
   those calls were spread evenly over frequency. Calls at absent variants

@@ -107,8 +107,10 @@ ruff check src tests && ruff format --check src tests
 
 ## What the prototype has not seen
 
-Much real data. Accuracy is validated on `vcq.simulate` output only. The one
-real run so far is 1000 Genomes chr22 (`docs/validation.md`), a smoke test
-with no truth set; it is too small for ancestry or relatedness. Expect
+Much real data. Accuracy is validated on `vcq.simulate` output only. Two
+real runs so far, neither with a truth set (`docs/validation.md`): 1000
+Genomes chr22, a smoke test too small for ancestry or relatedness, and a
+2,921-sample DeepVariant exome callset, before and after the
+difficult-region split (decision 0026). Expect
 surprises from multi-allelic sites, indels, missing AD, depth variation,
 ancestry structure, and scale. `--chroms` restricts a run to named contigs.
