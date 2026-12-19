@@ -39,6 +39,12 @@ shows how much of a control set the exome cannot reach. If every control is
 outside the targets, the estimator is skipped. Genome runs never use this
 label.
 
+`details.n_missed_nearby` is the number of missed controls whose sample has
+a call within 5 bp of the control, often the same variant written
+differently or a wrong control. `details.recall_setting_aside_nearby` is
+detected over usable controls minus those misses (`null` when none remain).
+The estimate's value and interval do not change.
+
 Controls inside difficult regions are left out of the main recall in the
 same way, because every other estimate covers the territory minus those
 regions. They get their own recall instead: `details.n_difficult` is their

@@ -25,6 +25,8 @@ from vcq.scan.reader import HET, HOM_ALT, HOM_REF
 _GENOTYPE = {"0/1": HET, "1/1": HOM_ALT}
 _WRITTEN = {HET: "0/1", HOM_ALT: "1/1"}
 #: Statuses that are not misses by the caller, so stay out of recall.
+#: A missed control with a call this close (bases) in its sample is "nearby".
+NEARBY_BP = 5
 _SET_ASIDE = ("sample absent", "outside targets", "reference differs", "difficult region")
 
 
@@ -79,6 +81,7 @@ class PositiveControls:
         targets = ctx.config.targets if exome and ctx.config.targets is not None else territory
         in_difficult: list[bool] = []  # detected or not, per control set aside as difficult
         table = []
+        n_missed_nearby = 0
         for number, row in enumerate(controls.rows):
             observed = ctx.counters.control_obs.get(number)
             nearby = sorted(ctx.counters.control_nearby.get(number, []))
@@ -102,6 +105,8 @@ class PositiveControls:
                 in_difficult.append(status.startswith("detected"))
                 status = "difficult region"
             missed = not status.startswith("detected") and status not in _SET_ASIDE
+            if missed and status != "sample absent" and any(abs(call[0] - row["pos"]) <= NEARBY_BP for call in nearby):
+                n_missed_nearby += 1
             table.append({
                 "sample": row["sample"], "chrom": row["chrom"], "pos": row["pos"],
                 "ref": row["ref"], "alt": row["alt"], "source": row.get("source", ""),
@@ -137,6 +142,10 @@ class PositiveControls:
         # Outside controls count as missed here, as an upper-bound view of
         # what the assay as a whole would recall; wrong controls stay out.
         including = detected / (len(usable) + n_outside)
+        # A miss with a call within a few bases is often the same variant
+        # written differently, so recall is also read without those misses.
+        kept = len(usable) - n_missed_nearby
+        setting_aside = detected / kept if kept else None
         return [
             Estimate(
                 estimator=self.name,
@@ -151,6 +160,8 @@ class PositiveControls:
                     "n_reference_differs": n_ref_differs,
                     "haplotype_matching": bool(controls.sequence),
                     "recall_including_outside": including,
+                    "n_missed_nearby": n_missed_nearby,
+                    "recall_setting_aside_nearby": setting_aside,
                     "n_difficult": n_difficult,
                     "difficult_recall": sum(in_difficult) / n_difficult if n_difficult else None,
                 },
