@@ -5,6 +5,8 @@ Used by the validation benchmark and the slow tests. Requires msprime.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import msprime
 import numpy as np
 
@@ -25,13 +27,25 @@ def demography(two_groups: bool) -> msprime.Demography:
     return d
 
 
-def simulate(panel: dict[str, int], cohort: dict[str, int], windows: int, window_mb: float, seed: int):
+def simulate(
+    panel: dict[str, int],
+    cohort: dict[str, int],
+    windows: int,
+    window_mb: float,
+    seed: int,
+    ti_fraction: Callable[[np.ndarray], np.ndarray] | None = None,
+):
     """Simulate panel site counts and cohort carrier spectra.
 
     Parameters
     ----------
     panel, cohort
         Group name to number of diploid people.
+    ti_fraction
+        Optional: maps panel allele frequencies, shape ``(sites,)``, to the
+        probability that each site is a transition. When given, every site is
+        drawn a transition (A>G) or transversion (A>C), each panel site gets
+        ``"variant": ("chr1", pos, ref, alt)``, and a sixth value is returned.
 
     Returns
     -------
@@ -45,11 +59,15 @@ def simulate(panel: dict[str, int], cohort: dict[str, int], windows: int, window
     carriers
         Per window, a boolean matrix ``(sites, cohort people)`` of carriers,
         for error injection.
+    transitions
+        Only with ``ti_fraction``: per window, a boolean array, one entry per
+        row of that window's ``carriers``, True for a transition.
     """
     groups = sorted(panel)
     n_cohort = sum(cohort.values())
     samples = {g: panel[g] + cohort.get(g, 0) for g in groups}
-    sites, spectra, carrier_sets = [], [], []
+    sites, spectra, carrier_sets, transitions = [], [], [], []
+    rng = np.random.default_rng(seed)
     het = hom = novel = 0.0
     for w in range(windows):
         ts = msprime.sim_ancestry(
@@ -73,19 +91,28 @@ def simulate(panel: dict[str, int], cohort: dict[str, int], windows: int, window
         total_ac = sum(s[0] for s in stats.values())
         total_hom = sum(s[1] for s in stats.values())
         total_an = 2 * sum(panel.values())
+        if ti_fraction is not None:
+            is_ti = rng.random(len(total_ac)) < ti_fraction(total_ac / total_an)
+            # Windows laid end to end on one contig, so positions are distinct across windows.
+            pos = (w * window_mb * 1e6 + ts.tables.sites.position).astype(np.int64) + 1
         for i in np.flatnonzero(total_ac > 0):
             site = {g: (int(stats[g][0][i]), 2 * panel[g], int(stats[g][1][i])) for g in groups}
             site["total"] = (int(total_ac[i]), total_an, int(total_hom[i]))
+            if ti_fraction is not None:
+                site["variant"] = ("chr1", int(pos[i]), "A", "G" if is_ti[i] else "C")
             sites.append(site)
         mine = dosage[:, cohort_cols]
         carriers = mine > 0
         spectra.append(np.bincount(carriers.sum(axis=1), minlength=n_cohort + 1))
         carrier_sets.append(carriers[carriers.any(axis=1)])
+        if ti_fraction is not None:
+            transitions.append(is_ti[carriers.any(axis=1)])
         het += (mine == 1).sum()
         hom += (mine == 2).sum()
         novel += carriers[total_ac == 0].sum()
     scale = n_cohort * windows * window_mb
-    return sites, np.array(spectra), (het / scale, hom / scale, novel / scale), carrier_sets
+    out = sites, np.array(spectra), (het / scale, hom / scale, novel / scale), carrier_sets
+    return out if ti_fraction is None else (*out, transitions)
 
 
 def inject_errors(carrier_sets, n: int, window_mb: float, fp_per_mb: float, miss: float, seed: int) -> np.ndarray:
