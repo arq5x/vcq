@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import vcq
+from vcq import headline
 from vcq.cli import main
 from vcq.config import BUILDS, RunConfig
 from vcq.results import SCHEMA_VERSION
@@ -202,7 +203,7 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
                  "--controls", tiny["controls"], "--bundle", bundle, "--out", out])
     assert code == 0
     printed = capsys.readouterr().out
-    assert "false positives per sample per Mb" in printed and "score" not in printed
+    assert "FALSE calls/sample" in printed and "score" not in printed
     assert os.path.exists(os.path.join(out, "vcq.html"))
 
 
@@ -262,14 +263,15 @@ def test_summary_marks_estimates_fitted_without_singletons(result):
     """Estimates fitted to a callset lacking singletons are marked unreliable (decision 0019)."""
     from dataclasses import replace
 
-    marker = "[unreliable: no singletons]"
+    marker = "unreliable: no singletons"
     assert marker not in result.summary()
     flagged = [replace(e, details={**e.details, "singletons_flagged": True}) if e.estimator == "spectrum" else e
                for e in result.estimates]
-    lines = replace(result, estimates=flagged).summary().splitlines()
-    spectrum = [line for line in lines if line.strip().startswith("spectrum")]
+    changed = replace(result, estimates=flagged)
+    lines = replace(changed, headline=headline.build(changed.to_dict())).summary().splitlines()
+    spectrum = [line for line in lines if line.strip().startswith("gnomAD frequency-spectrum fit")]
     assert spectrum and all(marker in line for line in spectrum)
-    assert not any(marker in line for line in lines if line.strip().startswith("rarefaction"))
+    assert not any(marker in line for line in lines if line.strip().startswith("gnomAD discovery curve"))
 
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")

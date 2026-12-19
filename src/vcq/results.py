@@ -240,7 +240,88 @@ class RunResult:
         )
 
     def summary(self) -> str:
-        """A short plain-text summary for the terminal."""
+        """A short plain-text summary for the terminal.
+
+        Leads with the headline (:attr:`headline`); a result built outside
+        :func:`vcq.run`, which has none, gets the estimator-by-estimator
+        listing.
+        """
+        if self.headline is None:
+            return self._plain_summary()
+        return self._headline_summary(self.headline)
+
+    def _headline_summary(self, head: dict) -> str:
+        """The summary led by the headline: the answer first, the method table after."""
+        meta, cohort = self.meta, head["cohort"]
+        n = cohort["n_samples"]
+        assay = meta.get("assay")
+        what = f"{n:,} sample{'' if n == 1 else 's'}" + (f", {assay}" if assay else "")
+        lines = [f"vcq  {self.label}   {what}"]
+        if assay == "exome":
+            lines.append(f"  assay: exome, {meta['autosome_mb']:.1f} Mb of targets (autosomes), "
+                         f"{meta['x_mb']:.1f} Mb (X)")
+            k = meta.get("n_off_target", 0)
+            lines.append(f"  {k} off-target record{'' if k == 1 else 's'} outside the targets, not counted")
+        if meta.get("mode", "full") != "full":
+            pct = 100 * meta.get("sampled_fraction", 1.0)
+            lines.append(f"  {meta['mode']} mode: {pct:.0f}% of the genome "
+                         f"(seed {meta.get('seed', 0)}); rerun full before reporting")
+        if self.input.get("input_type") == "merged":
+            lines.append(f"  merged input ({self.input.get('source', 'auto')}): {self.input.get('reason', '')}")
+            lines.append("  bounded estimators are shown for both readings of an unknown genotype")
+        lines.extend(_set_aside_lines(meta))
+        singletons = meta.get("singletons")
+        if singletons and singletons.get("flagged"):
+            lines.append(f"  {'RED FLAG':{_W}s}{singletons['reason']}")
+        lines.append("")
+
+        def put(label: str, *texts: str) -> None:
+            for i, text in enumerate(texts):
+                lines.append(f"  {label if i == 0 else '':{_W}s}{text}")
+
+        mb, per_mb = meta.get("autosome_mb"), meta.get("calls_per_mb")
+        if mb and per_mb:
+            put("calls per sample", f"~{per_mb * mb:,.0f} non-reference genotypes ({per_mb:,.0f} per Mb)")
+        prec = head["precision"]
+        put("FALSE calls/sample", *_false_calls(prec))
+        put("MISSED calls", *_missed_calls(head["recall"]))
+        spec = head["spectrum"]
+        if spec.get("status") == "not run":
+            put("frequency spectrum", "not run" if spec["reason"] == "not run" else f"not run ({spec['reason']})")
+        else:
+            gap = f"; gnomAD does not cover {', '.join(spec['not_covered'])}" if spec["not_covered"] else ""
+            put("frequency spectrum", spec["text"] + gap)
+        for i, item in enumerate(head["not_measured"]):
+            put("not measured" if i == 0 else "", item["text"])
+        lines.append("")
+        lines.extend(_method_table(head))
+        lines.append("")
+        flags = [f for f in head["red_flags"] if not (singletons and f == singletons.get("reason"))]
+        put("samples", ", ".join(flags) if flags else "no duplicate, related or outlier samples flagged")
+        sex = cohort["sex"]
+        if n:
+            parts = [f"{k} {cohort['sex_fraction'][k]:.0%} ({v:,})" for k, v in sex.items() if v or k != "unknown"]
+            put("sex", ", ".join(parts))
+        if cohort["ancestry"]:
+            order = sorted(cohort["ancestry_fraction"].items(), key=lambda kv: -kv[1])
+            put("ancestry", ", ".join(f"{k} {'<1%' if 0 < f < 0.005 else f'{f:.0%}'}" for k, f in order))
+        elif self.ancestry and self.ancestry.get("status") != "ok":
+            put("ancestry", f"not estimated: {self.ancestry.get('reason', '')}")
+        if self.skipped:
+            put("not run", *[f"{s.estimator} ({s.reason})" for s in self.skipped])
+        check = self.pedigree_check
+        if check and meta.get("pedigree"):
+            if check["status"] == "ok":
+                put("pedigree", f"{check['n_contradicted_pairs']} pairs contradict it, "
+                                f"{len(check['excluded_trios'])} trios excluded, "
+                                f"{check['n_sex_errors']} sex mismatches")
+            else:
+                put("pedigree", f"not checked: {check['reason']}")
+        elif check and check["status"] != "ok":
+            put("relatedness", f"not checked: {check['reason']}")
+        return "\n".join(lines)
+
+    def _plain_summary(self) -> str:
         lines = [f"vcq  {self.label}"]
         assay = self.meta.get("assay")
         if assay == "exome":
@@ -311,6 +392,77 @@ class RunResult:
             else:
                 lines.append(f"  ancestry     not estimated: {anc.get('reason', '')}")
         return "\n".join(lines)
+
+
+#: Width of the label column in the headline summary.
+_W = 22
+
+
+def _count(x: float) -> str:
+    return f"{x:.0f}" if x >= 1 else f"{x:.1f}"
+
+
+def _false_calls(prec: dict) -> list[str]:
+    """The FALSE calls/sample answer: the range, then the agreement sentence."""
+    rng = prec["range"]
+    if rng is None:
+        return ["not measured: no false-positive estimator ran"]
+    if isinstance(rng, dict):
+        answer = f"at most {_count(rng['at_most'])}"
+    elif isinstance(rng, list):
+        answer = f"{_count(rng[0])} to {_count(rng[1])}"
+    else:
+        # One informative row: its interval, not just its value.
+        row = next(r for r in prec["rows"] if "uninformative" not in r["tags"])
+        answer = f"~{_count(rng)} ({_count(row['per_sample_low'])} to {_count(row['per_sample_high'])})"
+    text = prec["agreement"]["text"]
+    return [answer + (f"  {text}" if text else "")]
+
+
+def _missed_calls(rec: dict) -> list[str]:
+    """The MISSED calls answer: the chosen recall, the near-miss note and the other readings."""
+    chosen = rec["chosen"]
+    if chosen is None:
+        return [rec["text"]]
+    if chosen["estimator"] == "controls" and chosen["n_scored"] >= 10:
+        text = (f"{chosen['n_found']} of {chosen['n_scored']} {chosen['label']} found "
+                f"({chosen['value']:.0%}, {100 * chosen['low']:.0f}-{chosen['high']:.0%})")
+        near = chosen.get("n_missed_nearby", 0)
+        if near:
+            text += f"; {near} miss{'es' if near != 1 else ''} {'have' if near != 1 else 'has'} a call nearby"
+            aside = chosen.get("recall_setting_aside_nearby")
+            if aside is not None:
+                text += f" (recall {aside:.0%} setting those aside)"
+    else:
+        text = rec["text"]
+    others = [
+        f"{r['label']} " + (f"at least {r['low']:.0%}" if "lower bound only" in r["tags"] else f"{r['value']:.0%}")
+        for r in rec["others"]
+    ]
+    return [text, *([f"also: {'; '.join(others)}"] if others else [])]
+
+
+def _method_table(head: dict) -> list[str]:
+    """Per-method false calls per sample (counts) and recall (percent) with 95% intervals."""
+    def tag(tags: list[str]) -> str:
+        return f"  [{', '.join(tags)}]" if tags else ""
+
+    out = [f"  {'false calls per sample, by method':{_W + 30}s}{'estimate':>9s}  95% interval"]
+    for r in head["precision"]["rows"]:
+        out.append(f"    {r['label']:{_W + 28}s}{r['per_sample']:9.1f}  "
+                   f"{r['per_sample_low']:.1f} - {r['per_sample_high']:.1f}{tag(r['tags'])}")
+    hemi = head["precision"]["hemizygous"]
+    if hemi:
+        out.append(f"    {hemi['text']}")
+    rec = head["recall"]
+    rows = ([rec["chosen"]] if rec["chosen"] else []) + rec["others"]
+    if rows:
+        out.append("")
+        out.append(f"  {'recall, by method':{_W + 30}s}{'estimate':>9s}  95% interval")
+        for r in rows:
+            out.append(f"    {r['label']:{_W + 28}s}{100 * r['value']:8.1f}%  "
+                       f"{100 * r['low']:.1f}% - {100 * r['high']:.1f}%{tag(r['tags'])}")
+    return out
 
 
 def relatedness_counts(check: dict) -> tuple[int, int]:

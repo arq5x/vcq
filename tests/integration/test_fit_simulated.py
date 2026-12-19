@@ -33,7 +33,7 @@ def test_fit_is_in_the_result_and_json(result):
     every = [e for e in result.estimates if e.quantity is vcq.Quantity.FP_PER_MB]
     # Agreement counts every estimator, spectrum included.
     assert fp["k"] == len(every) and any(e.estimator == "spectrum" for e in every)
-    assert "agreement" in result.summary()
+    assert "FALSE calls/sample" in result.summary()
 
 
 def test_agreeing_estimators_are_not_flagged(result):

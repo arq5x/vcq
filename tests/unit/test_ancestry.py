@@ -106,14 +106,14 @@ def test_run_reports_ancestry_groups_in_samples_and_chromosomes(tiny, monkeypatc
     assert {row["outlier_reference"] for row in r.samples} == {"AFR", "EUR"}
     assert r.samples[1]["ancestry"] == "AFR" and r.samples[1]["ancestry_probability"] == 0.99
     assert set(r.chromosomes["expected_by_group"]) == {"cohort", "AFR", "EUR"}
-    assert "ancestry     AFR" in r.summary()
+    assert "ancestry              AFR" in r.summary()
 
 
 def test_run_on_a_non_human_build_skips_ancestry_with_a_reason(tiny):
     r = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", window=200_000)
     assert r.ancestry["status"] == "skipped" and "GRCh37/GRCh38" in r.ancestry["reason"]
     assert {row["outlier_reference"] for row in r.samples} == {"cohort"}
-    assert "ancestry     not estimated" in r.summary()
+    assert "ancestry              not estimated" in r.summary()
 
 
 def test_no_peddy_turns_ancestry_off(tiny):

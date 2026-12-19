@@ -7,6 +7,7 @@ the API first and expose it here second.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from vcq import __version__
@@ -338,7 +339,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                      reference=args.reference, difficult=args.difficult, split=_split(args))
         result.write(args.out)
         print(result.summary())
-        print(f"\nreport: {args.out}/vcq.html")
+        print(f"\nreport: {os.path.join(args.out, 'vcq.html')}")
 
     elif args.command == "bundle" and args.action == "build":
         from vcq.api import panel_bundle
