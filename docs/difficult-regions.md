@@ -8,6 +8,8 @@ in `difficult_regions.tsv`. Regions overlap each other (a segmental
 duplication can lie inside a named locus), and the main slice is whatever is
 left after all of them are taken out.
 
+<a id="why-regions-are-set-aside"></a>
+
 ## Why regions are set aside
 
 Short reads from these regions map ambiguously, pile up from several copies of
@@ -34,6 +36,9 @@ the capture kit, so that is reported per run, not here.
   Columns are tab-separated `chrom`, `start` (0-based), `end`, then an optional
   `category` (one of `segdup`, `false_dup`, `centromere`, `telomere`, `par`,
   `locus`, `user`; default `user`), an optional `name` and an optional `label`.
+  Whitespace-separated lines are accepted too, `.` in a column means empty,
+  the label defaults to the name, and gzip files are read. `--difficult` with
+  `--no-difficult` is an error.
   A line with a `name` always becomes the named locus `locus:<name>`, whatever
   its category, and `label` is the text shown for it. `locus` without a name
   is an error. Contigs outside 1-22 and X are ignored.
@@ -50,11 +55,16 @@ Data sources, versions and checksums are in `src/vcq/data/difficult/README.md`. 
 
 The X chromosome's pseudoautosomal regions, where X and Y recombine. Males are diploid there, so the hemizygous checks that work on the rest of X do not apply, and reads from X and Y can pool. vcq takes these intervals from its build configuration; they are not in the shipped BED.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** Defined by the build configuration (`vcq.config`), not by a data file.
 
 **Total.** 3.101 Mb in 2 intervals.
+
+**Intervals** (1-based, inclusive):
+
+- `chrX:10001-2781479`
+- `chrX:155701383-156030895`
 
 | contig | Mb |
 | --- | --- |
@@ -66,7 +76,7 @@ Set aside for the reason above.
 
 Segmental duplications: stretches of at least 1 kb that occur in two or more places with high identity. Reads from the copies are hard to tell apart, so alignments and calls drift between them.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** GIAB genome stratifications v3.6 segmental duplications (UCSC genomicSuperDups merged within 100 bp).
 
@@ -106,7 +116,7 @@ The intervals are not listed here: `vcq regions --build GRCh38` gives each regio
 
 Sequence the reference gets wrong: falsely duplicated regions, where one real locus appears twice, and collapsed duplications, where several real copies appear once. Reads from either place are split between the copies or piled onto one.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** GIAB v3.6 incorrect and correct copies of each false duplication (both, because reads from either copy are split between them), GIAB v3.6 collapsed duplications, and the CMRG v1.00 falsely duplicated genes.
 
@@ -145,7 +155,7 @@ The intervals are not listed here: `vcq regions --build GRCh38` gives each regio
 
 Centromeres and the pericentromeric sequence beside them: alpha-satellite arrays and other repeats that short reads cannot place. Each is extended by 100,000 bp on each side.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** The GRC region report's `CEN` regions (the modelled alpha-satellite arrays), GRCh38.
 
@@ -185,7 +195,7 @@ The intervals are not listed here: `vcq regions --build GRCh38` gives each regio
 
 Chromosome ends. They are repeat-rich, and the reference has gaps there. Each telomere gap is extended by 100,000 bp on each side, clipped to the chromosome.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** The UCSC gap table's `telomere` rows (hg38 and hg19).
 
@@ -223,9 +233,9 @@ The intervals are not listed here: `vcq regions --build GRCh38` gives each regio
 
 ### 17q21.31 (MAPT, KANSL1, LRRC37A)
 
-MAPT, KANSL1 and LRRC37A lie in a region with a common 900 kb inversion, so people carry one of two haplotypes (H1 and H2) that do not recombine with each other, and low-copy repeats flank it. Reads from the repeats map to more than one place.
+MAPT, KANSL1 and LRRC37A lie in a region with a common 900 kb inversion, so people carry one of two haplotypes (H1 and H2) that rarely recombine with each other. Low-copy repeats flank it, and KANSL1 carries a partial-duplication polymorphism. Reads from the repeats map to more than one place.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region MAPT (alt-scaffold), https://www.ncbi.nlm.nih.gov/grc/human/regions/MAPT; 17:45309498-46903773 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.15_GRCh38/GCA_000001405.15_GRCh38_assembly_regions.txt.
 
@@ -243,9 +253,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 5q13 (SMN1, SMN2, NAIP, SERF1)
 
-SMN1 and SMN2 are nearly identical copies, and NAIP and SERF1 are duplicated too. Copy number varies between people, and gene conversion moves variants between the copies, so a read cannot be assigned to one.
+SMN1 and SMN2 are nearly identical copies, and NAIP and SERF1 are duplicated too. Copy number varies between people, and gene conversion moves variants between the copies, so most reads cannot be assigned to one copy; only the few paralogous sites, including c.840C>T in exon 7, tell them apart.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region SMA (alt-scaffold), https://www.ncbi.nlm.nih.gov/grc/human/regions/SMA; 5:69216819-71614443 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.15_GRCh38/GCA_000001405.15_GRCh38_assembly_regions.txt.
 
@@ -265,7 +275,7 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 PMS2 has a pseudogene, PMS2CL, whose sequence matches parts of PMS2 closely, and gene conversion exchanges sequence between them. Reads from the pseudogene map onto PMS2.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: No GRC region; span of PMS2, PMS2CL in https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/gencode.v50.basic.annotation.gtf.gz (7:5970925-6751392, 1-based), extended to the GIAB segmental duplications overlapping that span in https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/genome-stratifications/v3.6/GRCh38@all/SegmentalDuplications/GRCh38_segdups.bed.gz.
 
@@ -285,9 +295,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 22q13 (CYP2D6, CYP2D7)
 
-CYP2D6 and its pseudogene CYP2D7 (and CYP2D8P) are close in sequence. The region has deletions, duplications and CYP2D6/CYP2D7 hybrid genes, so short reads rarely map uniquely.
+CYP2D6 and its pseudogene CYP2D7 (and CYP2D8P) are close in sequence. The region has deletions, duplications and CYP2D6/CYP2D7 hybrid genes. Reads often map ambiguously, and the hybrids (CYP2D6/CYP2D7) and copy-number changes are the main trouble.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region CYP2D6 (alt-scaffold), https://www.ncbi.nlm.nih.gov/grc/human/regions/CYP2D6; 22:42077656-42253758 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.15_GRCh38/GCA_000001405.15_GRCh38_assembly_regions.txt.
 
@@ -305,9 +315,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 1p36 (RHD, RHCE)
 
-RHD and RHCE are paralogs that are about 96% identical, with gene conversion and a common whole-gene deletion of RHD. Reads from one map onto the other.
+RHD and RHCE are paralogs that are more than 90% identical, with gene conversion and a common whole-gene deletion of RHD. Reads from one map onto the other.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: No GRC region; span of RHD, RHCE in https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/gencode.v50.basic.annotation.gtf.gz (1:25272393-25430192, 1-based), extended to the GIAB segmental duplications overlapping that span in https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/genome-stratifications/v3.6/GRCh38@all/SegmentalDuplications/GRCh38_segdups.bed.gz.
 
@@ -329,7 +339,7 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 The major histocompatibility complex (HLA) is the most diverse part of the genome. Haplotypes differ from the reference by many variants and by whole genes, and reads that differ from the reference map poorly or to paralogous HLA genes.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region MHC (alt-scaffold), https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC; 6:28510120-33480577 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.15_GRCh38/GCA_000001405.15_GRCh38_assembly_regions.txt.
 
@@ -351,11 +361,16 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 The X chromosome's pseudoautosomal regions, where X and Y recombine. Males are diploid there, so the hemizygous checks that work on the rest of X do not apply, and reads from X and Y can pool. vcq takes these intervals from its build configuration; they are not in the shipped BED.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** Defined by the build configuration (`vcq.config`), not by a data file.
 
 **Total.** 2.969 Mb in 2 intervals.
+
+**Intervals** (1-based, inclusive):
+
+- `X:60001-2699520`
+- `X:154931044-155260560`
 
 | contig | Mb |
 | --- | --- |
@@ -367,7 +382,7 @@ Set aside for the reason above.
 
 Segmental duplications: stretches of at least 1 kb that occur in two or more places with high identity. Reads from the copies are hard to tell apart, so alignments and calls drift between them.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** GIAB genome stratifications v3.6 segmental duplications (UCSC genomicSuperDups merged within 100 bp).
 
@@ -407,7 +422,7 @@ The intervals are not listed here: `vcq regions --build GRCh37` gives each regio
 
 Sequence the reference gets wrong: falsely duplicated regions, where one real locus appears twice, and collapsed duplications, where several real copies appear once. Reads from either place are split between the copies or piled onto one.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** The CMRG v1.00 falsely duplicated genes (MRC1, part of CNR2) from GIAB v3.6, the only false-duplication set GIAB has for GRCh37.
 
@@ -428,7 +443,7 @@ The intervals are not listed here: `vcq regions --build GRCh37` gives each regio
 
 Centromeres and the pericentromeric sequence beside them: alpha-satellite arrays and other repeats that short reads cannot place. Each is extended by 100,000 bp on each side.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** The UCSC hg19 gap table's `centromere` rows.
 
@@ -470,7 +485,7 @@ The intervals are not listed here: `vcq regions --build GRCh37` gives each regio
 
 Chromosome ends. They are repeat-rich, and the reference has gaps there. Each telomere gap is extended by 100,000 bp on each side, clipped to the chromosome.
 
-Set aside for the reason above.
+See [Why regions are set aside](#why-regions-are-set-aside).
 
 **Source.** The UCSC gap table's `telomere` rows (hg38 and hg19).
 
@@ -507,9 +522,9 @@ The intervals are not listed here: `vcq regions --build GRCh37` gives each regio
 
 ### 17q21.31 (MAPT, KANSL1, LRRC37A)
 
-MAPT, KANSL1 and LRRC37A lie in a region with a common 900 kb inversion, so people carry one of two haplotypes (H1 and H2) that do not recombine with each other, and low-copy repeats flank it. Reads from the repeats map to more than one place.
+MAPT, KANSL1 and LRRC37A lie in a region with a common 900 kb inversion, so people carry one of two haplotypes (H1 and H2) that rarely recombine with each other. Low-copy repeats flank it, and KANSL1 carries a partial-duplication polymorphism. Reads from the repeats map to more than one place.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region MAPT (alt-scaffold/fix-patch), https://www.ncbi.nlm.nih.gov/grc/human/regions/MAPT; 17:43384864-44913631 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.14_GRCh37.p13/GCA_000001405.14_GRCh37.p13_assembly_regions.txt.
 
@@ -527,9 +542,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 5q13 (SMN1, SMN2, NAIP, SERF1)
 
-SMN1 and SMN2 are nearly identical copies, and NAIP and SERF1 are duplicated too. Copy number varies between people, and gene conversion moves variants between the copies, so a read cannot be assigned to one.
+SMN1 and SMN2 are nearly identical copies, and NAIP and SERF1 are duplicated too. Copy number varies between people, and gene conversion moves variants between the copies, so most reads cannot be assigned to one copy; only the few paralogous sites, including c.840C>T in exon 7, tell them apart.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region SMA (novel-patch), https://www.ncbi.nlm.nih.gov/grc/human/regions/SMA; 5:68512646-70910270 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.14_GRCh37.p13/GCA_000001405.14_GRCh37.p13_assembly_regions.txt.
 
@@ -549,7 +564,7 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 PMS2 has a pseudogene, PMS2CL, whose sequence matches parts of PMS2 closely, and gene conversion exchanges sequence between them. Reads from the pseudogene map onto PMS2.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: No GRC region; span of PMS2, PMS2CL in https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/GRCh37_mapping/gencode.v50lift37.basic.annotation.gtf.gz (7:6010556-6791023, 1-based), extended to the GIAB segmental duplications overlapping that span in https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/genome-stratifications/v3.6/GRCh37@all/SegmentalDuplications/GRCh37_segdups.bed.gz.
 
@@ -569,9 +584,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 22q13 (CYP2D6, CYP2D7)
 
-CYP2D6 and its pseudogene CYP2D7 (and CYP2D8P) are close in sequence. The region has deletions, duplications and CYP2D6/CYP2D7 hybrid genes, so short reads rarely map uniquely.
+CYP2D6 and its pseudogene CYP2D7 (and CYP2D8P) are close in sequence. The region has deletions, duplications and CYP2D6/CYP2D7 hybrid genes. Reads often map ambiguously, and the hybrids (CYP2D6/CYP2D7) and copy-number changes are the main trouble.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region CYP2D6 (novel-patch), https://www.ncbi.nlm.nih.gov/grc/human/regions/CYP2D6; 22:42473660-42648568 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.14_GRCh37.p13/GCA_000001405.14_GRCh37.p13_assembly_regions.txt.
 
@@ -589,9 +604,9 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 ### 1p36 (RHD, RHCE)
 
-RHD and RHCE are paralogs that are about 96% identical, with gene conversion and a common whole-gene deletion of RHD. Reads from one map onto the other.
+RHD and RHCE are paralogs that are more than 90% identical, with gene conversion and a common whole-gene deletion of RHD. Reads from one map onto the other.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: No GRC region; span of RHD, RHCE in https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/GRCh37_mapping/gencode.v50lift37.basic.annotation.gtf.gz (1:25598884-25756683, 1-based), extended to the GIAB segmental duplications overlapping that span in https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/genome-stratifications/v3.6/GRCh37@all/SegmentalDuplications/GRCh37_segdups.bed.gz.
 
@@ -613,7 +628,7 @@ Set aside for the reason above. The whole extent is set aside, not just the para
 
 The major histocompatibility complex (HLA) is the most diverse part of the genome. Haplotypes differ from the reference by many variants and by whole genes, and reads that differ from the reference map poorly or to paralogous HLA genes.
 
-Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.
+See [Why regions are set aside](#why-regions-are-set-aside). The whole extent is set aside, not just the paralogous genes.
 
 **Source.** Extent: GRC region MHC (alt-scaffold/fix-patch), https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC; 6:28477797-33448354 (1-based, as in the report) from https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.14_GRCh37.p13/GCA_000001405.14_GRCh37.p13_assembly_regions.txt.
 

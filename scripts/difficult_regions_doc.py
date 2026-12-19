@@ -32,6 +32,8 @@ in `difficult_regions.tsv`. Regions overlap each other (a segmental
 duplication can lie inside a named locus), and the main slice is whatever is
 left after all of them are taken out.
 
+<a id="why-regions-are-set-aside"></a>
+
 ## Why regions are set aside
 
 Short reads from these regions map ambiguously, pile up from several copies of
@@ -58,6 +60,9 @@ the capture kit, so that is reported per run, not here.
   Columns are tab-separated `chrom`, `start` (0-based), `end`, then an optional
   `category` (one of `segdup`, `false_dup`, `centromere`, `telomere`, `par`,
   `locus`, `user`; default `user`), an optional `name` and an optional `label`.
+  Whitespace-separated lines are accepted too, `.` in a column means empty,
+  the label defaults to the name, and gzip files are read. `--difficult` with
+  `--no-difficult` is an error.
   A line with a `name` always becomes the named locus `locus:<name>`, whatever
   its category, and `label` is the text shown for it. `locus` without a name
   is an error. Contigs outside 1-22 and X are ignored.
@@ -131,14 +136,16 @@ LOCUS_TEXT = {
     "17q21.31": (
         "MAPT, KANSL1 and LRRC37A lie in a region with a common 900 kb "
         "inversion, so people carry one of two haplotypes (H1 and H2) that "
-        "do not recombine with each other, and low-copy repeats flank it. "
+        "rarely recombine with each other. Low-copy repeats flank it, and KANSL1 "
+        "carries a partial-duplication polymorphism. "
         "Reads from the repeats map to more than one place."
     ),
     "5q13": (
         "SMN1 and SMN2 are nearly identical copies, and NAIP and SERF1 are "
         "duplicated too. Copy number varies between people, and gene "
-        "conversion moves variants between the copies, so a read cannot be "
-        "assigned to one."
+        "conversion moves variants between the copies, so most reads "
+        "cannot be assigned to one copy; only the few paralogous sites, "
+        "including c.840C>T in exon 7, tell them apart."
     ),
     "7p22": (
         "PMS2 has a pseudogene, PMS2CL, whose sequence matches parts of PMS2 "
@@ -148,10 +155,11 @@ LOCUS_TEXT = {
     "22q13": (
         "CYP2D6 and its pseudogene CYP2D7 (and CYP2D8P) are close in sequence. "
         "The region has deletions, duplications and CYP2D6/CYP2D7 hybrid "
-        "genes, so short reads rarely map uniquely."
+        "genes. Reads often map ambiguously, and the hybrids (CYP2D6/CYP2D7) "
+        "and copy-number changes are the main trouble."
     ),
     "1p36": (
-        "RHD and RHCE are paralogs that are about 96% identical, with gene "
+        "RHD and RHCE are paralogs that are more than 90% identical, with gene "
         "conversion and a common whole-gene deletion of RHD. Reads from one "
         "map onto the other."
     ),
@@ -219,7 +227,8 @@ def _section(build: str, region: Region, loci: dict) -> list[str]:
         out += [LOCUS_TEXT[name], ""]
         caveat = LOCUS_CAVEAT.get(name, "")
         out += [
-            "Set aside for the reason above. The whole extent is set aside, not just the paralogous genes.",
+            "See [Why regions are set aside](#why-regions-are-set-aside). "
+            "The whole extent is set aside, not just the paralogous genes.",
             "",
             f"**Source.** Extent: {row['citation']}.",
             "",
@@ -236,10 +245,13 @@ def _section(build: str, region: Region, loci: dict) -> list[str]:
         out += [f"### {key}", ""]
         text, source = CATEGORY_TEXT[key]
         text_b, caveat = BUILD_TEXT.get((build, key), (None, ""))
-        out += [text, "", "Set aside for the reason above.", ""]
+        out += [text, "", "See [Why regions are set aside](#why-regions-are-set-aside).", ""]
         out.append(f"**Source.** {text_b or source}")
         out += ["", f"**Total.** {_mb(total)} Mb in {n} interval{'s' if n != 1 else ''}."]
         if key == "par":
+            prefix = "chr" if build == "GRCh38" else ""
+            out += ["", "**Intervals** (1-based, inclusive):", ""]
+            out += [f"- `{prefix}X:{int(a)}-{int(b)}`" for a, b in region.intervals.intervals["X"]]
             out.append("")
         else:
             out += [
@@ -251,7 +263,7 @@ def _section(build: str, region: Region, loci: dict) -> list[str]:
         out += _table(region, build)
     if caveat:
         out += ["", f"**Caveat.** {caveat}"]
-    return [x for x in out] + [""]
+    return out + [""]
 
 
 def render() -> str:
