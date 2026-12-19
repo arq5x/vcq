@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 
 from vcq.estimators.base import Estimate, Quantity, Skipped
+from vcq.headline import relatedness_counts
 from vcq.novel import COLUMNS as NOVEL_COLUMNS
 from vcq.scan.difficult import CATEGORIES
 
@@ -78,12 +79,20 @@ from vcq.scan.difficult import CATEGORIES
 #: ``n_novel_sites_difficult`` (its other counts are the main slice's) and
 #: ``novel_sites.tsv`` a ``slice`` column (``main``, ``difficult``);
 #: ``meta.bundle_unseen_contigs`` lists contigs a run scanned that its panel bundle did not.
-#: Since then (additive, still 16 until the next bump): ``novel``, gnomAD-absent
-#: sites and calls per sample by likely cause (:func:`vcq.novel.summarize`), and
-#: ``novel_sites.tsv`` gains the evidence columns ``het``, ``hom_alt``,
-#: ``hom_ref``, ``het_ab``, ``inbreeding_f``, ``gnomad_within_10bp``,
-#: ``gnomad_within_200bp``, ``target_edge_distance`` and the ``class``.
-SCHEMA_VERSION = 16
+#: 17 (additive; docs/superpowers/specs/2026-12-19-answer-first-design.md):
+#: ``headline``, the run's answer in plain words (:func:`vcq.headline.build`:
+#: ``precision``, ``recall``, ``spectrum``, ``not_measured``, ``cohort``,
+#: ``red_flags``); ``novel``, gnomAD-absent sites and calls per sample by
+#: likely cause (:func:`vcq.novel.summarize`, or ``{"status": "off",
+#: "reason": ...}``), and ``novel_sites.tsv`` gains the evidence columns
+#: ``het``, ``hom_alt``, ``hom_ref``, ``het_ab``, ``inbreeding_f``,
+#: ``gnomad_within_10bp``, ``gnomad_within_200bp``, ``target_edge_distance``
+#: and the ``class``; each estimate's ``label``; ``meta.singletons_per_mb``
+#: (founder singletons per founder per Mb); ``fit.autosomal`` (the fit
+#: without hemizygous); the controls estimate's details gain
+#: ``n_missed_nearby`` and ``recall_setting_aside_nearby``; the titv
+#: estimate's details gain ``reference`` and ``ti_fraction_expected``.
+SCHEMA_VERSION = 17
 
 
 @dataclass
@@ -130,6 +139,9 @@ class RunResult:
         gnomAD-absent sites by likely cause (:func:`vcq.novel.summarize`),
         or ``{"status": "off", "reason": ...}`` without a gnomAD bundle that
         holds variant positions.
+    headline
+        The run's answer in plain words (:func:`vcq.headline.build`), built
+        from the rest of this result. Added in schema 17.
     """
 
     label: str
@@ -147,6 +159,7 @@ class RunResult:
     spectrum: dict = field(default_factory=dict)
     difficult: dict | None = None
     novel: dict | None = None
+    headline: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -174,6 +187,7 @@ class RunResult:
             "spectrum": self.spectrum,
             "difficult": self.difficult,
             "novel": self.novel,
+            "headline": self.headline,
         }
 
     # --------------------------------------------------------------- output
@@ -280,8 +294,7 @@ class RunResult:
                 lines.append(f"  pedigree     not checked: {check['reason']}")
         elif check:
             if check["status"] == "ok":
-                dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
-                kin = check["n_contradicted_pairs"] - dups
+                kin, dups = relatedness_counts(check)
                 lines.append(f"  relatedness  {kin} unexpected related pair{'' if kin == 1 else 's'}"
                              + (f", {dups} duplicate sample pair{'' if dups == 1 else 's'}" if dups else "")
                              + " (KING)")

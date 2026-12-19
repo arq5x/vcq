@@ -10,6 +10,8 @@ the estimates, not a pooled value.
 
 from __future__ import annotations
 
+import math
+
 from vcq.agreement import I2_FLAG
 from vcq.estimators.base import Quantity, labels
 
@@ -215,4 +217,279 @@ def precision(estimates: list[dict], meta: dict, fit: dict) -> dict:
             "text": f"recurrent errors, from X in males: {hemi['value']:.2f} false calls per male per Mb of X",
         },
         "agreement": {"text": agreement_sentence(fit, meta, names)},
+    }
+
+
+# ------------------------------------------------------------------ recall
+
+NO_RECALL = (
+    "Recall not measurable for this cohort: add positive controls (--controls), "
+    "a pedigree with trios (--ped), or a gnomAD bundle (--bundle)."
+)
+#: Recall estimators in order of preference: the most direct measure first.
+_RECALL_ORDER = ("controls", "transmission", "sharing", "spectrum")
+#: Fewest scored controls for controls to lead the recall line.
+MIN_CONTROLS = 10
+
+
+def _recall_row(e: dict, meta: dict, fit: dict) -> dict:
+    row = {
+        "estimator": e["estimator"],
+        "label": e.get("label") or labels().get(e["estimator"], e["estimator"]),
+        "value": e["value"],
+        "low": e["low"],
+        "high": e["high"],
+        "tags": tags(e, meta, fit),
+    }
+    if e["estimator"] == "controls":
+        details = e.get("details") or {}
+        row["n_missed_nearby"] = details.get("n_missed_nearby", 0)
+        row["recall_setting_aside_nearby"] = details.get("recall_setting_aside_nearby")
+    return row
+
+
+def _recall_text(row: dict) -> str:
+    if LOWER_BOUND_ONLY in row["tags"]:
+        return f"Recall at least {row['low']:.1%}, from {row['label']} (lower bound only)."
+    return f"Recall {row['value']:.1%} ({row['low']:.1%} to {row['high']:.1%}), from {row['label']}."
+
+
+def recall(estimates: list[dict], meta: dict | None = None, fit: dict | None = None) -> dict:
+    """The recall part of the headline: one estimate leads, the rest follow.
+
+    Parameters
+    ----------
+    estimates
+        :meth:`~vcq.estimators.base.Estimate.to_dict` of every estimate.
+    meta, fit
+        The run's ``meta`` and ``fit``, for the tags; ``{}`` when absent.
+
+    Returns
+    -------
+    dict
+        ``chosen``: the first informative (ran, not ``lower bound only``)
+        estimate in the order controls (with at least :data:`MIN_CONTROLS`
+        scored), transmission, sharing, spectrum; failing that the first
+        lower-bound one in that order; ``None`` when none of them ran.
+        ``others``: every other sensitivity estimate. On merged input the
+        lower of an estimator's two readings stands for it. Rows hold
+        ``estimator, label, value, low, high, tags``, and for controls
+        ``n_missed_nearby`` and ``recall_setting_aside_nearby``. ``text``:
+        one sentence, or :data:`NO_RECALL`.
+    """
+    meta, fit = meta or {}, fit or {}
+    lowest: dict[str, dict] = {}
+    for e in estimates:
+        if e["quantity"] == _SENS and (e["estimator"] not in lowest or e["value"] < lowest[e["estimator"]]["value"]):
+            lowest[e["estimator"]] = e
+    rows = {name: _recall_row(e, meta, fit) for name, e in lowest.items()}
+    eligible = [
+        rows[name]
+        for name in _RECALL_ORDER
+        if name in rows and (name != "controls" or lowest[name]["n"] >= MIN_CONTROLS)
+    ]
+    informative = [r for r in eligible if LOWER_BOUND_ONLY not in r["tags"]]
+    chosen = (informative or eligible or [None])[0]
+    others = [r for r in rows.values() if r is not chosen]
+    order = {name: i for i, name in enumerate(_RECALL_ORDER)}
+    others.sort(key=lambda r: order.get(r["estimator"], len(order)))
+    return {"chosen": chosen, "others": others, "text": NO_RECALL if chosen is None else _recall_text(chosen)}
+
+
+# ---------------------------------------------------------------- spectrum
+
+
+def spectrum(estimates: list[dict], skipped: list[dict] = ()) -> dict:
+    """How the cohort's frequency spectrum compares with gnomAD's.
+
+    Parameters
+    ----------
+    estimates
+        :meth:`~vcq.estimators.base.Estimate.to_dict` of every estimate;
+        the spectrum estimate's ``details`` are read.
+    skipped
+        The run's ``skipped``, for the reason spectrum did not run.
+
+    Returns
+    -------
+    dict
+        ``scale_ratio`` (observed over expected sites), ``bin_ratio_range``
+        (``[min, max]`` of the finite per-bin ratios, ``None`` without any),
+        ``not_covered`` (ancestry labels gnomAD does not cover) and
+        ``text``; or ``{"status": "not run", "reason": ...}``.
+    """
+    e = next((e for e in estimates if e["estimator"] == "spectrum"), None)
+    if e is None:
+        reason = next((s["reason"] for s in skipped if s["estimator"] == "spectrum"), "not run")
+        return {"status": "not run", "reason": reason}
+    details = e.get("details") or {}
+    scale = details.get("scale_ratio")
+    ratios = [r for r in details.get("ratio") or [] if r is not None and math.isfinite(r)]
+    parts = []
+    if scale is not None:
+        parts.append(f"{abs(scale - 1):.0%} {'more' if scale >= 1 else 'fewer'} sites than expected")
+    if ratios:
+        parts.append(f"each frequency bin within {max(abs(r - 1) for r in ratios):.0%} of expected")
+    return {
+        "scale_ratio": scale,
+        "bin_ratio_range": [min(ratios), max(ratios)] if ratios else None,
+        "not_covered": [r["label"] for r in details.get("by_label") or [] if r.get("status") == "not covered"],
+        "text": "; ".join(parts),
+    }
+
+
+# ------------------------------------------------------------------ cohort
+
+_SEXES = ("female", "male", "unknown")
+
+
+def _fractions(counts: dict[str, int]) -> dict[str, float]:
+    total = sum(counts.values())
+    return {k: (v / total if total else 0.0) for k, v in counts.items()}
+
+
+def cohort(result: dict) -> dict:
+    """Who is in the cohort: samples, sexes and predicted ancestry.
+
+    Parameters
+    ----------
+    result
+        :meth:`vcq.results.RunResult.to_dict` (reads ``samples`` and ``ancestry``).
+
+    Returns
+    -------
+    dict
+        ``n_samples``; ``sex`` and ``sex_fraction`` over female, male and
+        unknown; ``ancestry`` and ``ancestry_fraction`` per predicted
+        label (empty when ancestry was not inferred).
+    """
+    samples = result.get("samples") or []
+    sex = {s: 0 for s in _SEXES}
+    for row in samples:
+        key = row.get("sex") if row.get("sex") in sex else "unknown"
+        sex[key] += 1
+    anc = result.get("ancestry") or {}
+    ancestry = dict(anc.get("counts") or {}) if anc.get("status") == "ok" else {}
+    return {
+        "n_samples": len(samples),
+        "sex": sex,
+        "sex_fraction": _fractions(sex),
+        "ancestry": ancestry,
+        "ancestry_fraction": _fractions(ancestry),
+    }
+
+
+# ------------------------------------------------------------- not measured
+
+#: Novel classes counted as possible recurrent errors, and the one that is not comparable.
+_SUSPECT = ("unexplained", "artifact-shaped")
+_BLIND = "gnomAD blind spot"
+
+
+def not_measured(result: dict) -> list[dict]:
+    """What the estimates leave out, each as ``{"key", "text"}``.
+
+    ``recurrent_errors`` when the hemizygous check was skipped;
+    ``recurrent_absent`` from ``novel["recurrent"]``: calls per sample at
+    gnomAD-absent sites in at least ``recurrent_min_carriers`` samples,
+    which no rare-variant estimator counts.
+    """
+    out = []
+    hemi = next((s for s in result.get("skipped") or [] if s["estimator"] == _HEMIZYGOUS), None)
+    if hemi is not None:
+        out.append(
+            {
+                "key": "recurrent_errors",
+                "text": f"recurrent errors: the X-based check did not run ({hemi['reason']})",
+            }
+        )
+    novel = result.get("novel") or {}
+    if novel.get("status") == "on":
+        rec = novel["recurrent"]
+        suspect = sum(rec[c]["calls_per_sample"] for c in _SUSPECT)
+        blind = rec[_BLIND]["calls_per_sample"]
+        out.append(
+            {
+                "key": "recurrent_absent",
+                "text": f"~{suspect:.0f} gnomAD-absent calls per sample at sites in at least "
+                f"{novel['recurrent_min_carriers']} samples are unexplained or artifact-shaped; "
+                f"~{blind:.0f} more lie where gnomAD has no data (not comparable)",
+            }
+        )
+    return out
+
+
+# ---------------------------------------------------------------- red flags
+
+
+def relatedness_counts(check: dict) -> tuple[int, int]:
+    """``(related, duplicate)`` pairs among those contradicting the pedigree (or, without one, independence)."""
+    dups = sum("duplicate" in p["reason"] for p in check["pairs"] if p["contradicts"])
+    return check["n_contradicted_pairs"] - dups, dups
+
+
+def _plural(n: int, one: str) -> str:
+    return f"{n} {one}{'' if n == 1 else 's'}"
+
+
+#: Outlier samples named in a red flag before the rest are counted.
+_NAMED = 5
+
+
+def red_flags(result: dict) -> list[str]:
+    """Things to look at before trusting the estimates, one sentence each.
+
+    Duplicate and unexpected related pairs (``pedigree_check``), samples
+    not judged for relatedness because of excess heterozygosity, outlier
+    samples, missing singletons (``meta.singletons``), and control misses
+    with a call nearby. A cohort of one sex is not a flag.
+    """
+    flags = []
+    check = result.get("pedigree_check") or {}
+    if check.get("status") == "ok":
+        kin, dups = relatedness_counts(check)
+        if dups:
+            flags.append(_plural(dups, "duplicate sample pair"))
+        if kin and (result.get("meta") or {}).get("pedigree"):
+            flags.append(f"{_plural(kin, 'related pair')} contradict{'s' if kin == 1 else ''} the pedigree")
+        elif kin:
+            flags.append(_plural(kin, "unexpected related pair"))
+    if check.get("excess_het"):
+        k = len(check["excess_het"])
+        flags.append(f"{_plural(k, 'sample')} with excess heterozygosity (possible contamination)")
+    outliers = [s["sample"] for s in result.get("samples") or [] if s.get("outlier")]
+    if outliers:
+        names = ", ".join(outliers[:_NAMED]) + (f" and {len(outliers) - _NAMED} more" if len(outliers) > _NAMED else "")
+        verb = "is an outlier" if len(outliers) == 1 else "are outliers"
+        flags.append(f"{_plural(len(outliers), 'sample')} {verb} for their group: {names}")
+    singletons = (result.get("meta") or {}).get("singletons") or {}
+    if singletons.get("flagged"):
+        flags.append(singletons["reason"])
+    ctrl = next((e for e in result.get("estimates") or [] if e["estimator"] == "controls"), None)
+    missed = ((ctrl or {}).get("details") or {}).get("n_missed_nearby", 0)
+    if missed:
+        flags.append(f"{missed} control misses have a call nearby: check the controls file or pass --reference")
+    return flags
+
+
+# -------------------------------------------------------------------- build
+
+
+def build(result: dict) -> dict:
+    """The whole headline from a run's JSON (:meth:`vcq.results.RunResult.to_dict`).
+
+    Returns
+    -------
+    dict
+        ``precision``, ``recall``, ``spectrum``, ``not_measured``,
+        ``cohort`` and ``red_flags``.
+    """
+    estimates, meta, fit = result.get("estimates") or [], result.get("meta") or {}, result.get("fit") or {}
+    return {
+        "precision": precision(estimates, meta, fit),
+        "recall": recall(estimates, meta, fit),
+        "spectrum": spectrum(estimates, result.get("skipped") or []),
+        "not_measured": not_measured(result),
+        "cohort": cohort(result),
+        "red_flags": red_flags(result),
     }

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **The answer first** (JSON schema 17, additive). A run's JSON gains
+  `headline` (`vcq.headline.build`): false calls per sample per estimator
+  with status tags and the spread of the estimates (`precision`), one
+  recall estimate chosen in the order positive controls (at least 10
+  scored), transmission, sharing, spectrum (`recall`, or a message saying
+  what to add when none ran), the frequency-spectrum fit (`spectrum`),
+  what the estimates leave out (`not_measured`), the cohort's sexes and
+  ancestry (`cohort`) and `red_flags`. Also new in schema 17: `novel`,
+  gnomAD-absent sites and calls per sample by likely cause, with
+  `novel_sites.tsv`'s evidence columns (`het`, `hom_alt`, `hom_ref`,
+  `het_ab`, `inbreeding_f`, `gnomad_within_10bp`, `gnomad_within_200bp`,
+  `target_edge_distance`) and `class`; each estimate's `label`;
+  `meta.singletons_per_mb`; `fit.autosomal` (the fit without
+  hemizygous); the controls estimate's `n_missed_nearby` and
+  `recall_setting_aside_nearby`; titv's `reference` and
+  `ti_fraction_expected`.
+- **gnomAD bundle version 9**: occupancy bins (where gnomAD has data) and
+  transition densities, which calibrate titv against gnomAD's expected
+  singleton Ti/Tv and let absent sites be compared with gnomAD's
+  neighbourhood. A version 8 bundle still runs, with a warning: titv is
+  uncalibrated and no absent site is called a gnomAD blind spot. Rebuild
+  with `vcq bundle gnomad` for both.
 - **Difficult regions set aside** (decision 0026, JSON schema 16). On
   GRCh37 and GRCh38 every run now sets segmental duplications, false and
   collapsed duplications, centromeres, telomeres, the PAR and six named

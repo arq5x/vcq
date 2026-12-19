@@ -24,7 +24,7 @@ from itertools import islice
 
 import numpy as np
 
-from vcq import __version__
+from vcq import __version__, headline
 from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.difficult_table import difficult_table
@@ -403,7 +403,7 @@ def run(
         )
     else:
         difficult_summary = {"status": difficult_status}
-    return RunResult(
+    run_result = RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         estimates=estimates,
         skipped=skipped,
@@ -453,6 +453,8 @@ def run(
         novel=novel,
         _extra=extra,
     )
+    run_result.headline = headline.build(run_result.to_dict())
+    return run_result
 
 
 # --------------------------------------------------------------------------
