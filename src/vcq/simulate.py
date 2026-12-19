@@ -38,6 +38,16 @@ EXOME_CHROM_LENGTH = 20_000_000
 OFF_TARGET_SHARE = 0.03
 #: Offset of the exome-only random generator from the cohort seed.
 _EXOME_SEED_OFFSET = 104_729
+#: Where ``simulate(difficult_errors=...)`` puts each autosome's difficult
+#: window: it starts at this fraction of the chromosome and covers
+#: :data:`DIFFICULT_WINDOW_SHARE` of it. 4% keeps the main territory at 96% of
+#: the autosomes, so main estimates lose little precision, while a window of
+#: tens of kb still holds many planted errors. The start clears the chr3
+#: dropout anomaly (35-50% of the chromosome).
+DIFFICULT_WINDOW_START = 0.70
+DIFFICULT_WINDOW_SHARE = 0.04
+#: Offset of the difficult-window random generator from the cohort seed.
+_DIFFICULT_SEED_OFFSET = 7_919
 
 #: Calling modes: false-positive genotype calls per sample per Mb, and the
 #: probability that a true heterozygous genotype is missed.
@@ -249,12 +259,30 @@ def _on_territory(iv: np.ndarray, rng, size: int) -> np.ndarray:
     return iv[idx, 0] + offset - (ends[idx] - widths[idx])
 
 
-def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool,
-               territory: Territory | None = None, xrng=None):
+def _call_mode(
+    chrom: _Chrom,
+    mode,
+    male,
+    rng,
+    anomalies: bool,
+    territory: Territory | None = None,
+    xrng=None,
+    difficult_window: tuple[int, int] | None = None,
+    difficult_errors: float = 0.0,
+    drng=None,
+):
     """Apply one calling mode's errors to a chromosome.
 
     Returns VCF rows and truth tallies (true, retained, and false-positive
     non-reference genotypes per sample).
+
+    With a ``difficult_window`` (1-based inclusive ``(start, end)``),
+    ``difficult_errors`` extra false calls per sample per Mb are planted in it, drawn as the
+    mode's own errors are (a tenth at recurrent sites, the same genotype and
+    allele-depth model) but from ``drng``, so ``rng`` is consumed as without
+    them and every other record is unchanged. Then ``fp`` counts errors
+    outside the window and ``fp_difficult`` the mode's and the planted
+    errors inside it.
 
     With a ``territory`` (exome), every new draw comes from ``xrng`` so the
     cohort generator ``rng`` is consumed as for a genome: true variants
@@ -301,19 +329,68 @@ def _call_mode(chrom: _Chrom, mode, male, rng, anomalies: bool,
         ad_ref, ad_alt = _depths(g_called[i], False, half, rng)
         rows.append((chrom.name, int(chrom.pos[i]), chrom.ref[i], chrom.alt[i], g_called[i], ad_ref, ad_alt))
     fp_count = np.zeros(n, dtype=np.int64)
+    in_window = np.zeros(n, dtype=np.int64)
     for p, r, a in zip(fp_pos, fp_ref, fp_alt):
         g = np.zeros(n, dtype=np.int8)
         g[fp_sites[int(p)]] = 1
-        fp_count += g
+        if difficult_window is not None and difficult_window[0] <= p <= difficult_window[1]:
+            in_window += g
+        else:
+            fp_count += g
         ad_ref, ad_alt = _depths(g, True, half, rng)
         rows.append((chrom.name, int(p), r, a, g, ad_ref, ad_alt))
+    if difficult_window is not None:
+        planted = _plant_window(difficult_window, difficult_errors, n, taken | set(fp_sites), drng)
+        pos = np.array(sorted(planted), dtype=np.int64)
+        ref, alt = _alleles(len(pos), drng, ti_fraction=1 / 3)
+        for p, r, a in zip(pos, ref, alt):
+            g = np.zeros(n, dtype=np.int8)
+            g[planted[int(p)]] = 1
+            in_window += g
+            ad_ref, ad_alt = _depths(g, True, half, drng)
+            rows.append((chrom.name, int(p), r, a, g, ad_ref, ad_alt))
     rows.sort(key=lambda row: row[1])
     tallies = {
         "true": (g_true > 0).sum(axis=0),
         "retained": ((g_true > 0) & ~dropped).sum(axis=0),
         "fp": fp_count,
     }
+    if difficult_window is not None:
+        tallies["fp_difficult"] = in_window
     return rows, tallies
+
+
+def _plant_window(window: tuple[int, int], rate: float, n: int, taken: set[int], drng) -> dict[int, list[int]]:
+    """False calls planted in one window, as the calling modes plant theirs.
+
+    Parameters
+    ----------
+    window
+        1-based inclusive ``(start, end)``.
+    rate
+        False calls per sample per Mb of the window.
+    n
+        Number of samples.
+    taken
+        Positions already used (true sites and the mode's errors); planted
+        calls skip them, so a window record is either the mode's or planted.
+
+    Returns
+    -------
+    dict
+        Position to the samples called non-reference there.
+    """
+    lo, hi = window
+    mb = (hi - lo + 1) / 1e6
+    pool = drng.integers(lo, hi + 1, size=max(1, int(50 * mb)))
+    sites: dict[int, list[int]] = {}
+    for s in range(n):
+        k = drng.poisson(rate * mb)
+        systematic = drng.random(k) < 0.1
+        positions = np.where(systematic, drng.choice(pool, size=k), drng.integers(lo, hi + 1, size=k))
+        for p in set(positions.tolist()) - taken:
+            sites.setdefault(p, []).append(s)
+    return sites
 
 
 def _call_exome(chrom, mode, male, rng, xrng, territory, g_true, g_called, dropped):
@@ -388,6 +465,7 @@ def simulate(
     assay: str = "genome",
     target_fraction: float = 0.02,
     padding: int = 50,
+    difficult_errors: float = 0.0,
 ) -> dict:
     """Simulate a cohort, call it in several modes, and write everything.
 
@@ -409,8 +487,27 @@ def simulate(
     ``seed + 104729``. The manifest gains ``assay``, ``targets``,
     ``padding`` and ``target_autosome_mb``.
 
+    ``difficult_errors`` (genome only) plants that many extra false calls
+    per sample per Mb in one window per autosome, starting at
+    ``DIFFICULT_WINDOW_START`` of the chromosome and covering
+    ``DIFFICULT_WINDOW_SHARE`` of it (4%, so the main territory stays 96% of
+    the autosomes), and writes the windows to ``difficult.bed`` (0-based,
+    category ``user``, so ``vcq run --difficult difficult.bed`` sets them
+    aside as region ``user``). The truth's ``fp_per_mb`` then counts errors
+    outside the windows per Mb outside them (``main_autosome_mb``), as a run
+    with the windows set aside measures; ``difficult_fp_per_mb`` is the rate
+    inside them and ``whole_fp_per_mb`` the rate over all autosomes, as a
+    run with ``--no-difficult`` sees. Sensitivity is unaffected (planted
+    calls are false) and stays over all autosomes. The planted calls use a
+    generator seeded ``seed + 7919``, so the cohort generator is consumed as
+    without them; the default 0 writes exactly what it wrote before.
+
     Returns a manifest dict with the file paths and the true rates.
     """
+    if difficult_errors < 0:
+        raise UsageError(f"difficult_errors must be at least 0, got {difficult_errors}")
+    if difficult_errors > 0 and assay != "genome":
+        raise UsageError("difficult_errors is for genome simulations only")
     if assay == "exome" and not 0 < target_fraction < 1:
         raise UsageError(f"target_fraction must be between 0 and 1, got {target_fraction}")
     if assay not in ("genome", "exome"):
@@ -508,12 +605,30 @@ def simulate(
     if territory is not None:
         manifest.update(assay="exome", targets=targets_path, padding=padding,
                         target_autosome_mb=autosome_mb)
+    windows: dict[str, tuple[int, int]] = {}
+    main_mb = autosome_mb
+    if difficult_errors > 0:
+        start = int(DIFFICULT_WINDOW_START * chrom_length)
+        end = start + int(round(DIFFICULT_WINDOW_SHARE * chrom_length))
+        difficult_path = os.path.join(out_dir, "difficult.bed")
+        with open(difficult_path, "w") as out:
+            for c in autosomes:
+                windows[c.name] = (start + 1, end)
+                out.write(f"{c.name}\t{start}\t{end}\tuser\n")
+        window_mb = (end - start) / 1e6
+        main_mb = autosome_mb - n_autosomes * window_mb
+        manifest.update(difficult=difficult_path, difficult_errors=difficult_errors)
+    drng = np.random.default_rng(seed + _DIFFICULT_SEED_OFFSET) if windows else None
     for label, mode in modes.items():
         rows, total = [], {"true": 0, "retained": 0, "fp": 0}
+        fp_difficult = 0
         counts = dict.fromkeys(("n_off_errors", "n_fp_sites", "n_on_true_rows", "n_off_true_rows"), 0)
         for c in chroms:
-            chrom_rows, tallies = _call_mode(c, mode, male, rng, anomalies, territory, xrng)
+            chrom_rows, tallies = _call_mode(
+                c, mode, male, rng, anomalies, territory, xrng, windows.get(c.name), difficult_errors, drng
+            )
             rows += chrom_rows
+            fp_difficult = fp_difficult + tallies.get("fp_difficult", 0)
             for key in counts:
                 counts[key] += tallies.get(key, 0)
             if not c.is_x:
@@ -525,7 +640,7 @@ def simulate(
         if merged:
             merged_path = os.path.join(out_dir, f"{label}.merged.vcf.gz")
             _write_vcf(merged_path, names, contigs, rows, with_ad=True, merged=merged)
-        fp_per_mb = float(total["fp"].mean() / autosome_mb)
+        fp_per_mb = float(total["fp"].mean() / main_mb)
         sensitivity = float(total["retained"].sum() / total["true"].sum())
         truth = {
             "label": label,
@@ -533,6 +648,14 @@ def simulate(
             "sensitivity": sensitivity,
             "settings": mode,
         }
+        if windows:
+            truth.update(
+                difficult=manifest["difficult"],
+                difficult_errors=difficult_errors,
+                main_autosome_mb=main_mb,
+                difficult_fp_per_mb=float(np.mean(fp_difficult) / (autosome_mb - main_mb)),
+                whole_fp_per_mb=float(np.mean(total["fp"] + fp_difficult) / autosome_mb),
+            )
         if territory is not None:
             truth.update(assay="exome", targets=targets_path, padding=padding,
                          target_autosome_mb=autosome_mb, n_off_target_errors=counts["n_off_errors"],
