@@ -28,7 +28,7 @@
   main slice and gains `n_novel_sites_difficult`; `novel_sites.tsv` lists
   the difficult regions' novel variants too, after the main slice's, with
   a new `slice` column (`main` or `difficult`).
-- **Python API.** `vcq.run(difficult=[BED, ...], split=True)` mirror
+- **Python API.** `vcq.run`'s `difficult=[BED, ...]` and `split=True` mirror
   `--difficult` and `--no-difficult`; `RunResult.difficult` holds the
   table; `Context.difficult` gives estimators the regions set aside
   (`None` with the split off).
