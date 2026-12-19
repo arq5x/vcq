@@ -92,8 +92,8 @@ runs with its split off, with a warning, on a bundle older than version 8.
 
 ## Occupancy and transition densities (version 9)
 
-A version 9 bundle records where gnomAD has any record, PASS or filtered,
-in 10 bp bins (`OCCUPANCY_BIN`), over the territory widened by 200 bp on
+A version 9 bundle records where gnomAD has a biallelic record with
+carriers, PASS or filtered, in 10 bp bins (`OCCUPANCY_BIN`), over the territory widened by 200 bp on
 each side (`OCCUPANCY_MARGIN`; `vcq bundle gnomad` reads the sites files
 that far past each span). The widening is for occupancy only: a site in the
 margin enters no sum, spectrum cell or variant key. The occupied bins are
@@ -101,7 +101,10 @@ saved next to the JSON as `<bundle>.occupancy.npz` (one sorted `uint32`
 array of bin indexes per contig, bin `(pos - 1) // 10`); keep it with the
 other files. `GnomadProvider.gnomad_within(chrom, pos, d)` says whether an
 occupied bin overlaps `[pos - d, pos + d]`, so a site near a target's edge
-can still be compared with gnomAD's neighbourhood. An exome build's
+can still be compared with gnomAD's neighbourhood. Records with no
+carriers (AC=0) and multiallelic records are not seen (the sites reader
+skips them, and the README's extraction drops AC=0), so a "blind spot" may
+be a region gnomAD called with no carriers. An exome build's
 regions file must reach that far (README, step 1).
 
 Each spectrum cell also counts its transition (A<->G, C<->T) and

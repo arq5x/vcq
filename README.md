@@ -173,8 +173,11 @@ capture kit, then use the same `--targets` and `--padding` in every run.
 vcq pads each target by `--padding` bp (default 50) itself. The regions
 file below only limits what bcftools pulls out of gnomAD. Pad it by 250 bp:
 the 50 bp padding plus 200 bp more, because the bundle also records where
-gnomAD has any record up to 200 bp past the padded targets (it uses those
-records for nothing else):
+gnomAD has a biallelic record with carriers (PASS or filtered) up to 200 bp
+past the padded targets (it uses those records for nothing else). Records
+with no carriers (AC=0) and multiallelic records are not seen, so a region
+the bundle calls a gnomAD blind spot may be one gnomAD called with no
+carriers:
 
 ```bash
 BED=capture.bed

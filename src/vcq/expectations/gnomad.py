@@ -717,13 +717,17 @@ def build_provider(
     indexes = [flat_index(r) for r in difficult.regions] if difficult is not None else []
     widths = [bin_width(r) for r in difficult.regions] if difficult is not None else []
     n_difficult = n_margin = 0
-    # Core contig -> occupied bin of each site read, duplicates included.
+    # Core contig -> occupied bins. Sites arrive sorted within a contig, so a
+    # bin is appended only when it differs from the contig's last one; a
+    # genome build would otherwise hold one entry per site read.
     occupied: dict[str, array] = {}
 
     for site in sites:
         if VARIANT in site:
             chrom, pos = site[VARIANT][0], int(site[VARIANT][1])
-            occupied.setdefault(core_name(chrom), array("I")).append((pos - 1) // OCCUPANCY_BIN)
+            bins, b = occupied.setdefault(core_name(chrom), array("I")), (pos - 1) // OCCUPANCY_BIN
+            if not bins or bins[-1] != b:
+                bins.append(b)
             if margin > 0 and not territory.contains(chrom, pos):
                 n_margin += 1
                 continue
@@ -845,6 +849,7 @@ def build_provider(
         # Recorded even when empty, so a run knows the split is available.
         filtered = filtered_collector.finish()
         meta["n_filtered_variants"] = len(filtered)
+    # np.unique stays as a safety net for input that is not sorted.
     occupancy = {core: np.unique(np.array(b, dtype=np.uint32)) for core, b in occupied.items()} if occupied else None
     ti = np.array([c[2] for c in cells.values()], dtype=float) / callable_mb
     tv = np.array([c[3] for c in cells.values()], dtype=float) / callable_mb

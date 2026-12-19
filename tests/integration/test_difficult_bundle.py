@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import warnings
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -72,6 +75,10 @@ def gnomad(tiny, beds):
     old.meta.pop("difficult")
     paths["old"] = str(tmp / "gnomad_old.json")
     old.save(paths["old"])
+    v9 = build_provider(panel, {"nfe": 1.0}, territory=TERRITORY)
+    v8 = replace(v9, occupancy=None, cells_ti_per_mb=None, cells_tv_per_mb=None, meta={**v9.meta, "bundle_version": 8})
+    paths["v8"] = str(tmp / "gnomad_v8.json")
+    v8.save(paths["v8"])
     return paths
 
 
@@ -120,6 +127,16 @@ def test_old_bundle_turns_the_shipped_split_off(tiny, beds, gnomad, monkeypatch)
     assert r.meta["difficult"] == {"status": "off: bundle predates the split"}
     assert "main_autosome_mb" not in r.meta["territory"]
     assert r.meta["autosome_mb"] == pytest.approx(1.6)
+
+
+def test_a_version_8_bundle_runs_with_one_warning(tiny, gnomad):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        r = _run(tiny, bundle=gnomad["v8"])
+    messages = [str(w.message) for w in caught]
+    assert sum("bundle version 8" in m for m in messages) == 1
+    assert any("rebuild with 'vcq bundle gnomad' for both" in m for m in messages)
+    assert r.meta["bundle"] == gnomad["v8"]
 
 
 @pytest.fixture
