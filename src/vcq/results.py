@@ -304,7 +304,7 @@ def _set_aside_lines(meta: dict) -> list[str]:
     difficult_mb = sizes.get("difficult_autosome_mb", 0.0) + sizes.get("difficult_x_mb", 0.0)
     whole_mb = sizes.get("main_autosome_mb", 0.0) + sizes.get("main_x_mb", 0.0) + difficult_mb
     if whole_mb <= 0:
-        return [f"  set aside: {difficult_mb:.1f} Mb in difficult regions"]
+        return [f"  set aside: {difficult_mb:.3f} Mb in difficult regions"]
 
     def share(mb: float) -> str:
         return f"{100 * mb / whole_mb:.1f}%"
@@ -312,8 +312,9 @@ def _set_aside_lines(meta: dict) -> list[str]:
     # Categories in their documented order, named loci in the order the regions list them.
     order = {c: i for i, c in enumerate(CATEGORIES)}
     regions.sort(key=lambda r: order.get(r["category"], len(order)))
-    lines = [f"  set aside: {difficult_mb:.1f} Mb in difficult regions ({share(difficult_mb)} of the territory)"]
-    lines += [f"    {r['key']:18s} {r['territory_mb']:7.1f} Mb  {share(r['territory_mb']):>6s}" for r in regions]
+    # Three decimals, as `vcq regions` prints: an exome holds tens of kb of a named locus.
+    lines = [f"  set aside: {difficult_mb:.3f} Mb in difficult regions ({share(difficult_mb)} of the territory)"]
+    lines += [f"    {r['key']:18s} {r['territory_mb']:8.3f} Mb  {share(r['territory_mb']):>6s}" for r in regions]
     return lines
 
 

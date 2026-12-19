@@ -97,6 +97,13 @@ ruff check src tests && ruff format --check src tests
   variants, and the heatmap shows each sample's ratio at PASS variants by
   default (decision 0025). Accessible-base denominators and a GC residual diagnostic are
   deferred.
+- Difficult regions (segdups, false dups, centromeres, telomeres, PAR, six
+  named loci; `src/vcq/data/difficult/`) are set aside from every main
+  estimate by default on GRCh37/GRCh38 and shown as their own slice
+  (`difficult` table); no estimator runs on them yet. Bundles split the
+  same way (gnomAD version 8, empirical 3); an older bundle turns the
+  split off with a warning, a mismatched one is an error (decision 0026).
+  `--no-difficult` turns it off; `--difficult BED` adds regions.
 
 ## What the prototype has not seen
 

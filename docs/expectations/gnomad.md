@@ -71,6 +71,25 @@ report shows by default and `regions.bed` uses. Without per-window sums, in
 sampled modes, or with another window size, windows fall back to the median
 window.
 
+## Difficult regions
+
+A version 8 bundle sets the difficult regions aside as a run does
+(docs/decisions/0026): the shipped regions for the build, plus any
+`--difficult` BEDs, unless `--no-difficult`. Its main sums (spectrum,
+het, hom-alt, allele frequency, novelty, `by_contig`, `by_window`) leave
+out every site in a region and divide by the territory less the regions,
+so they describe the run's main slice. Sites in the regions still go into
+the known and filtered variant keys. The carrier frequencies of their
+PASS sites go to region sums instead: `by_region` (per category and named locus),
+`by_region_interval` and `by_region_bin` (per interval and per 10-kb or
+100-kb bin, keyed by `meta`), which
+`GnomadProvider.nonref_by_region()` turns into expected non-reference
+genotypes per person for the difficult table. Region sums cover the
+autosomes and the PAR, as the run's region tallies do. `meta.difficult`
+records the regions and their fingerprint; a run accepts the bundle only
+with the same fingerprint (the unrestricted one under `--chroms`), and
+runs with its split off, with a warning, on a bundle older than version 8.
+
 ## Marking a cohort's variants as in gnomAD or novel
 
 A version 4 bundle also records which variants gnomAD holds in its territory:

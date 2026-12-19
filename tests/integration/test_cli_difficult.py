@@ -116,15 +116,15 @@ def test_run_summary_lists_set_aside_mb_per_region(tiny, bed, panel_bundle, tmp_
     assert _run(tiny, tmp_path / "on", "--difficult", bed, "--bundle", panel_bundle) == 0
     lines = capsys.readouterr().out.splitlines()
     top = next(i for i, line in enumerate(lines) if line.startswith("  set aside:"))
-    assert lines[top].startswith("  set aside: 0.3 Mb in difficult regions (")
+    assert lines[top].startswith("  set aside: 0.300 Mb in difficult regions (")
     assert lines[top].endswith("% of the territory)")
     indented = []
     for line in lines[top + 1 :]:
         if not line.startswith("    "):
             break
         indented.append(line.strip())
-    assert indented[0].startswith("segdup") and "0.2 Mb" in indented[0]
-    assert indented[1].startswith("locus:TESTLOC") and "0.1 Mb" in indented[1]
+    assert indented[0].startswith("segdup") and "0.200 Mb" in indented[0]
+    assert indented[1].startswith("locus:TESTLOC") and "0.100 Mb" in indented[1]
     assert all("%" in line for line in indented)
     # Category order: segdup comes before locus, as CATEGORIES lists them.
     assert CATEGORIES.index("segdup") < CATEGORIES.index("locus")
@@ -145,7 +145,7 @@ def test_summary_counts_difficult_bases_on_x(tiny, tmp_path, capsys):
     out = capsys.readouterr().out
     report = json.load(open(tmp_path / "x" / "report.json"))
     assert report["meta"]["territory"]["difficult_x_mb"] == pytest.approx(0.1, abs=0.001)
-    assert "set aside: 0.1 Mb in difficult regions" in out
+    assert "set aside: 0.100 Mb in difficult regions" in out
 
 
 @pytest.mark.parametrize(
@@ -275,6 +275,6 @@ def test_exome_summary_set_aside_is_the_overlap_with_the_padded_targets(tiny, tm
     assert overlap == 50_050
     mb, share = overlap / 1e6, 100 * overlap / padded.total_bp()
     out = capsys.readouterr().out
-    assert f"set aside: {mb:.1f} Mb in difficult regions ({share:.1f}% of the territory)" in out
+    assert f"set aside: {mb:.3f} Mb in difficult regions ({share:.1f}% of the territory)" in out
     line = next(x for x in out.splitlines() if x.startswith("    segdup"))
-    assert f"{mb:.1f} Mb" in line and f"{share:.1f}%" in line
+    assert f"{mb:.3f} Mb" in line and f"{share:.1f}%" in line

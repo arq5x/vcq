@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **Difficult regions set aside** (decision 0026, JSON schema 16). On
+  GRCh37 and GRCh38 every run now sets segmental duplications, false and
+  collapsed duplications, centromeres, telomeres, the PAR and six named
+  loci (17q21.31, 5q13, 7p22, 22q13, 1p36, 6p21.3) aside from every main
+  estimate, the chromosome table, the windows, novelty and the per-sample
+  residuals, and divides by the territory less those regions. **Main
+  estimates therefore shift when a callset is rerun.** The regions are
+  shipped with their sources (`src/vcq/data/difficult/`) and documented in
+  docs/difficult-regions.md. They are reported as their own slice: a
+  "Difficult regions" panel in the Genome summary tab (one row per
+  category and locus, intervals ranked by excess, bins along each region,
+  per-sample ratios), JSON `difficult`, and the exports
+  `difficult_regions.tsv`, `difficult_intervals.tsv` and
+  `difficult_samples.tsv`. Positive controls inside a region have status
+  `difficult region` and leave the main recall. The run summary lists the
+  Mb set aside per region.
+- **New options.** `--difficult BED` (repeatable; a fourth column names the
+  category) and `--no-difficult` on `vcq run`, `vcq bundle gnomad` and
+  `vcq bundle build`. `vcq regions [--build] [--difficult BED] [--targets
+  BED --padding N]` lists the regions and their Mb (in the targets, with
+  `--targets`). `vcq bundle build --chroms` builds a panel bundle from
+  some contigs.
+- **Bundle versions: gnomAD 8, empirical 3.** Bundles set the same regions
+  aside, store the main slice's sums, and (gnomAD) expected calls per
+  region, interval and bin. A run accepts a bundle with the same regions'
+  fingerprint (with `--chroms`, the unrestricted one); an older bundle
+  turns the split off with a warning; a mismatched one is an error.
+  Rebuild bundles to use the split.
+- **New metadata.** `meta.difficult` (status, fingerprint,
+  `bundle_fingerprint`, sources, each region's Mb and `territory_mb`);
+  `meta.territory` gains `main_autosome_mb`, `difficult_autosome_mb`,
+  `main_x_mb` and `difficult_x_mb` (its `fingerprint` is now the main
+  territory's); `meta.bundle_unseen_contigs` (contigs the run covers that
+  an empirical bundle's panel lacks, with a warning); empirical bundles
+  record `meta.contigs`.
 - **Chromosomes and windows at gnomAD PASS variants** (decision 0025, JSON
   schema 15). gnomAD's expectations count its PASS variants only, so with
   a version 6 or later gnomAD bundle the chromosome table gains

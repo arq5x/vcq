@@ -14,6 +14,7 @@ tested, and documented in this repository.
 | 4. Bundle (partial) | Bundle format, builder, and empirical provider, exercised on a simulated panel; gnomAD projection provider (`expectations/gnomad.py`, `reader.gnomad_sites`) and carrier-spectrum fit statistics (`stats/sfs_fit.py`), validated on msprime simulations only |
 | 6. Agreement (partial) | Estimator-agreement statistics, merged-input bounds; the summary score was removed (decision 0021) |
 | Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
+| Difficult regions | Segdups, false dups, centromeres, telomeres, PAR and six named loci set aside from every main estimate on GRCh37/GRCh38 and reported as their own slice (table, intervals, bins, per-sample ratios); bundles split the same way (gnomAD 8, empirical 3); measured on a 2,921-sample exome callset (decision 0026) |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
 ## Next, in order
@@ -41,6 +42,17 @@ tested, and documented in this repository.
    and region context from BED files. Counters gain a stratum axis; estimators
    return one estimate per stratum. This is the largest structural change
    left, so do it before adding more estimators.
+   The difficult-region split (decision 0026) already scans a second full
+   `Counters` for the difficult slice; running the estimators on it is the
+   first two-stratum case. Open from 0026: whether the `spectrum` fit, the
+   singleton check, `rarefaction` and the per-sample het and hom-alt
+   residuals need carrier counts split by gnomAD status (PASS, filtered,
+   absent); on the exome callset the main slice still reads `scale_ratio`
+   1.068 and singletons 1.091 of gnomAD with 2.9% of its calls at
+   filtered or absent variants. Also from 0026: look at the real GRCh38
+   report's difficult-region bin tracks in a browser (only smoke-tested
+   with a stubbed DOM), and find why the full exome run took 939 s against
+   181 s before (a chr22 comparison showed no cost from the split).
 4. **Human bundle.** A gnomAD bundle can now be weighted by the cohort's
    inferred ancestry labels and the carrier spectrum is stratified by label
    (docs/expectations/gnomad.md). `vcq bundle gnomad` builds a bundle from
@@ -91,7 +103,7 @@ tested, and documented in this repository.
 
 ## Known gaps and biases in the prototype
 
-- Validated on simulated data only.
+- Accuracy validated on simulated data only; two real callsets run without a truth set.
 - Singleton-based false-positive estimators (`allele_fraction`, `titv`,
   `rarefaction`, `transmission`) do not see errors that recur at the same
   site in several samples. In simulation they read about 10% low when a
@@ -119,3 +131,7 @@ tested, and documented in this repository.
 - Throughput is a few million genotypes per second per core; a
   1,000-sample whole genome would take CPU-hours until the hot loop is
   optimized.
+- Difficult regions (decision 0026) leave the main estimates; no estimator
+  runs on them, so a callset's behaviour there is described, not
+  estimated. On an exome this leaves clinically important targets (PMS2,
+  CYP2D6, RHD/RHCE, SMN1/2, HLA) out of the main recall and rates.

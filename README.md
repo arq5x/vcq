@@ -65,6 +65,7 @@ On your own data:
 | `samples.tsv`   | Per-sample metrics and outlier flags              |
 | `regions.bed`   | Windows with likely dropout or excess calls       |
 | `controls.tsv`  | Each positive control and how it was called       |
+| `difficult_*.tsv` | Calls in each difficult region, interval and sample |
 | `report.json`   | Everything above, plus configuration and versions |
 
 Each estimator reports false positives per sample per Mb and sensitivity
@@ -74,6 +75,7 @@ real output from the simulated "balanced" callset, whose true rates are
 
     vcq  balanced
       assay: genome
+      set aside: none (off: no difficult regions for this build)
       calls        686.1 non-reference genotype calls per sample per Mb
       agreement     33.0  (Q 30.3 on 10 df, p 0.000764; disagree on fp_per_mb)
       false positives per sample per Mb
@@ -102,6 +104,18 @@ a little low because they cannot see errors that recur across samples;
 targets (a plain, uncompressed BED; decision 0016):
 
     vcq run cohort.vcf.gz --assay exome --targets capture.bed --out report/
+
+**Difficult regions are set aside.** On GRCh37 and GRCh38, segmental
+duplications, false duplications, centromeres, telomeres, the PAR and six
+named loci (MAPT, SMN1/2, PMS2, CYP2D6, RHD/RHCE, the MHC) are left out of
+every estimate and shown as their own slice in the report, so you can see
+how the caller behaves there (decision 0026,
+[docs/difficult-regions.md](docs/difficult-regions.md)). The run summary
+says how many Mb were set aside. `--difficult extra.bed` adds regions and
+`--no-difficult` turns the split off. To see what an exome would lose
+before you run:
+
+    vcq regions --targets capture.bed
 
 **Add a pedigree** to unlock transmission-based estimates:
 
@@ -223,9 +237,13 @@ vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
 ```
 
 This writes `gnomad.exome.bundle.json` and `gnomad.exome.bundle.json.variants.npy`.
-Keep the two files together. Pass the original BED, not `regions.bed`:
-the bundle records the BED's fingerprint and a run accepts the bundle only
-with the same targets and padding. The defaults keep gnomAD's `afr`, `eas`,
+Keep the two files together. The bundle sets the same difficult regions
+aside as a run does; pass the same `--difficult` or `--no-difficult`
+options to both. A run refuses a bundle that split differently, and runs
+with the split off (with a warning) on a bundle built before the split.
+Pass the original BED, not `regions.bed`: the bundle records the BED's
+fingerprint and a run accepts the bundle only with the same targets and
+padding. The defaults keep gnomAD's `afr`, `eas`,
 `nfe` and `sas` groups, the ones vcq's ancestry labels map to; each run
 weights them by its own samples' inferred ancestry. For the v4.1 joint
 (exomes + genomes) files, add `--field-format '{stat}_joint_{group}'`, and

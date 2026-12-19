@@ -66,6 +66,31 @@ targets) before the scan. The planner, the reader (off-target records are
 counted, not scanned), every per-Mb denominator and bundle matching all take
 their lengths from it (decision 0016).
 
+## Difficult regions
+
+`scan.difficult` loads the run's `DifficultRegions` (the shipped BED for
+GRCh37/GRCh38 under `data/difficult/`, plus `--difficult` BEDs and the
+PAR): one `Region` per category or named locus, each a `Territory`, so
+subtracting and intersecting reuse the territory's interval code. Before
+the scan, `api.run` checks the bundle's split with
+`expectations.base.check_difficult` (same fingerprint, or an old bundle
+that turns the split off) and puts the regions in `RunConfig.difficult`.
+The accumulator then sends each site to one of two `Counters`: the main
+slice, or `difficult` when the site is in any region. Sites in the
+difficult slice are also added to `scan.tallies.RegionTallies`: per
+region, per-sample calls and cohort totals per interval and per 10-kb or
+100-kb bin, autosomes and PAR only. All are sums, so `ScanResult` merges
+them like the counters. Estimators, the chromosome table, windows and
+per-sample metrics read the main `Counters` and divide by the territory
+less the regions (`meta.territory`'s `main_` sizes).
+`difficult_table.difficult_table` turns the difficult counters, the
+tallies and the bundle's per-region expectations
+(`GnomadProvider.nonref_by_region`) into `RunResult.difficult`: rows,
+intervals ranked by excess, bins, and per-sample ratios. It runs no
+estimator. Bundles apply the same regions when built
+(`build_provider(..., difficult=)`, `build_bundle`), so observed and
+expected cover the same bases (decision 0026).
+
 ## The ideas that hold it together
 
 **Founders define frequency.** Relatives share rare variants, so frequency
@@ -104,3 +129,4 @@ error fits of a carrier spectrum against an expectation, as pure functions.
 | Read another reference sites VCF | `scan/reader.py:gnomad_sites` (INFO key spelling is a parameter) |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |
 | Add a command | `api.py` first, then `cli.py` |
+| Change the shipped difficult regions | `scripts/build_difficult_regions.py`, then `scripts/difficult_regions_doc.py` for docs/difficult-regions.md; rebuild bundles (new fingerprint) |
