@@ -2,6 +2,8 @@
 // stubbed, so a JavaScript error in any view fails a test. Usage:
 //   node tests/report_smoke.js template.html report.json [report.json ...]
 // With SMOKE_SHOW=<element id>, also prints that element's final HTML.
+// Each report is also rendered without its headline first, as a report made
+// before schema 17 would be, so the final HTML is the report's own.
 const fs = require('fs');
 const [template, ...reports] = process.argv.slice(2);
 const html = fs.readFileSync(template, 'utf8');
@@ -9,7 +11,13 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1
 // The report reads no score fields (removed in schema 8); drop them from older JSON to prove it.
 const withoutScore = r => { delete r.score; delete r.pooled; if (r.meta) delete r.meta.score_version;
   if (r.truth) { delete r.truth.score; delete r.truth.precision; } (r.estimates || []).forEach(e => delete e.pooled); return r; };
-const data = reports.map(p => withoutScore(JSON.parse(fs.readFileSync(p, "utf8"))));
+const assert = require("assert");
+const PREDATES = 'This report predates the summary; rerun vcq to get it.';
+const data = reports.flatMap(p => {
+  const r = withoutScore(JSON.parse(fs.readFileSync(p, "utf8"))), old = JSON.parse(JSON.stringify(r));
+  delete old.headline;
+  return [old, r];
+});
 const js = scripts[scripts.length - 1].replace('/*__DATA__*/null', JSON.stringify(data));
 
 const elements = {};
@@ -29,22 +37,25 @@ for (const [i, report] of data.entries()) {
     for (const name of Object.keys(api.TABS)) {
       api.setTab(name);
       api.render();
+      if (name === 'summary') {
+        const note = elements.summary_note.innerHTML;
+        assert.strictEqual(note.includes(PREDATES), !report.headline, `summary note: ${note.slice(0, 200)}`);
+      }
     }
   }
   // The window plot zoomed in on each chromosome, then back to the whole genome.
   for (const chrom of new Set((report.windows || []).map(w => w.chrom))) api.focusWindows(chrom);
   api.focusWindows(null);
 }
-// Five tabs, in this order, and no summary score anywhere in what the views write.
-const assert = require("assert");
-assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles"]);
+// Six tabs, Summary first, and no summary score anywhere in what the views write.
+assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Summary", "Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles"]);
 assert.deepStrictEqual(Object.keys(api.TABS), Object.keys(api.TAB_LABELS));
 // Chromosomes sort in karyotype order, with or without "chr".
 assert.deepStrictEqual(["chrX", "chr10", "chr2", "chr1", "chr22", "chrY"].sort(api.byKaryotype), ["chr1", "chr2", "chr10", "chr22", "chrX", "chrY"]);
 assert.deepStrictEqual(["X", "11", "3"].sort(api.byKaryotype), ["3", "11", "X"]);
-for (const id of ["cards", "verdicts", "est_table", "redflags", "meta"]) {
+for (const id of ["cards", "verdicts", "est_table", "redflags", "meta", "summary_precision", "summary_recall", "summary_table"]) {
   const text = elements[id] ? elements[id].innerHTML + elements[id].textContent : "";
   assert(!/\bscore\b|grade|pooled/i.test(text), `${id} mentions the score: ${text.slice(0, 200)}`);
 }
-console.log(`ok: ${data.length} report(s), ${draws} plots drawn`);
+console.log(`ok: ${reports.length} report(s), each with and without its headline, ${draws} plots drawn`);
 if (process.env.SMOKE_SHOW) console.log(document.getElementById(process.env.SMOKE_SHOW).innerHTML);

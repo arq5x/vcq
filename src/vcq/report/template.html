@@ -93,6 +93,17 @@
   .tag i { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:1px; }
   .tag.flag { border-color:#E8C3C6; color:var(--flag-ink); background:var(--flag-bg); }
 
+  /* The Summary tab: one answer per row, label left, words right. */
+  .answers { margin:var(--s3) 0 var(--s5); border-top:1px solid var(--line); }
+  .answer { display:grid; grid-template-columns:minmax(150px, 200px) 1fr; gap:var(--s1) var(--s5); padding:var(--s3) 0; border-bottom:1px solid var(--line); }
+  .answer dt { font:600 12px/1.9 var(--display); letter-spacing:.1em; text-transform:uppercase; color:var(--petrol); }
+  .answer dd { margin:0; max-width:90ch; }
+  .answer dd .big { font:500 20px/1.3 var(--display); font-variant-numeric:tabular-nums; }
+  .answer dd .also { color:var(--muted); font-size:14px; margin-top:2px; }
+  .answer dd ul { margin:0; padding-left:1.1em; }
+  .is-hidden { display:none; }
+  @media (max-width:640px) { .answer { grid-template-columns:1fr; } }
+
   /* Findings and notices. */
   .notes { margin:var(--s4) 0 0; padding:0; list-style:none; border-top:1px solid var(--line); }
   .notes li { padding:var(--s2) 0 var(--s2) var(--s4); border-bottom:1px solid var(--line); position:relative; max-width:110ch; }
@@ -187,6 +198,30 @@
 <nav aria-label="Report sections"><div class="in" id="nav" role="tablist"></div></nav>
 <main>
 
+  <section id="tab-summary">
+    <h2>How accurate is this callset?</h2>
+    <p class="lead" id="summary_cohort"></p>
+    <div id="summary_note"></div>
+    <dl class="answers" id="summary_answers">
+      <div class="answer" id="summary_precision_row"><dt>False calls per sample</dt><dd id="summary_precision"></dd></div>
+      <div class="answer" id="summary_recall_row"><dt>Missed calls</dt><dd id="summary_recall"></dd></div>
+      <div class="answer" id="summary_spectrum_row"><dt>Frequency spectrum</dt><dd id="summary_spectrum"></dd></div>
+      <div class="answer" id="summary_not_measured_row"><dt>Not measured</dt><dd id="summary_not_measured"></dd></div>
+      <div class="answer" id="summary_flags_row"><dt>Red flags</dt><dd id="summary_flags"></dd></div>
+    </dl>
+    <div id="summary_views">
+      <div id="summary_spectrum_block">
+        <h2>Does the frequency spectrum have the expected shape and size?</h2>
+        <div class="plot" id="summary_spectrum_plot" style="min-height:420px"></div>
+      </div>
+      <h2>What does each method say?</h2>
+      <p class="lead">Each row is one method with its 95% interval. Methods rest on different evidence, so agreement between them is the best support an estimate can have; hover a point for its status tags.</p>
+      <div class="grid2"><div class="plot" id="summary_fp"></div><div class="plot" id="summary_sens"></div></div>
+      <h2>False calls per sample, by method</h2>
+      <div class="scroll"><table id="summary_table"></table></div>
+    </div>
+  </section>
+
   <section id="tab-genome-summary">
     <h2>Are variants distributed across chromosomes as expected?</h2>
     <p class="lead">Observed over expected non-reference genotypes for every sample and chromosome, each chromosome against its own expectation. A cold column (with a gnomAD reference) is a chromosome lost in calling; a single cold or hot cell is a sample-level event.</p>
@@ -198,7 +233,7 @@
     <div class="controls" id="win_controls"></div>
     <div class="plot" id="windows" style="min-height:420px"></div>
     <h2>Which regions were set aside, and how does the caller do there?</h2>
-    <p class="lead">Segmental duplications, false duplications, centromeres, telomeres, the PAR and named loci are left out of every estimate and view above and on the other tabs. Here each is read on its own beside the main slice (everything else): its calls per person per Mb against expectation, the share of its calls gnomAD filtered or lacks, Ti/Tv, het/hom and the allele fraction of its hets. Click a row for its detail; under each region's name is the page in the vcq repository that describes it.</p>
+    <p class="lead">Segmental duplications, false duplications, centromeres, telomeres, the PAR and named loci are left out of every estimate and view above and on the other tabs. Here each is read on its own beside the rest of the analysed region (everything else): its calls per person per Mb against expectation, the share of its calls gnomAD filtered or lacks, Ti/Tv, het/hom and the allele fraction of its hets. Click a row for its detail; under each region's name is the page in the vcq repository that describes it.</p>
     <div id="difficult_note"></div>
     <div class="controls" id="difficult_controls"></div>
     <div class="scroll"><table id="difficult_rows"></table></div>
@@ -226,7 +261,7 @@
     <h2>Samples by ancestry</h2>
     <div class="scroll"><table id="anc_table"></table></div>
     <h2>Does each sample carry the genotypes its ancestry predicts?</h2>
-    <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in jackknife standard errors (over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error.</p>
+    <p class="lead">Each sample's heterozygous and homozygous-alternate genotypes per Mb against the gnomAD expectation for its ancestry group, as a residual in standard errors (estimated over chromosomes). Low het with high hom-alt and a normal singleton count suggests inbreeding, not error.</p>
     <div class="grid2"><div class="plot" id="spec_het"></div><div class="plot" id="spec_hom"></div></div>
   </section>
 
@@ -284,14 +319,20 @@
     <p class="lead">Each estimator says in its note what it assumed and when not to trust it.</p>
     <div class="scroll"><table id="est_table"></table></div>
     <div id="skipped"></div>
+    <div id="direct_block">
     <p class="eyebrow">Direct checks</p>
+    <div id="ctrl_block">
     <h2>Were the positive controls detected?</h2>
     <p class="lead">Each control is a variant known to be present in a specific sample. Misses are labelled by how they were missed.</p>
     <div class="plot" id="ctrl_bar" style="min-height:260px"></div>
     <div class="scroll" style="margin-top:var(--s3)"><table id="ctrl_table"></table></div>
+    </div>
+    <div id="trio_block">
     <h2>Do parental variants reach the children?</h2>
     <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
     <div class="plot" id="trio" style="min-height:420px"></div>
+    </div>
+    </div>
   </section>
 </main>
 
@@ -316,7 +357,7 @@ const DISPLAY = 'Jost, Futura, "Century Gothic", "Avenir Next", ' + FONT;
 const CFG = {displaylogo: false, responsive: true, displayModeBar: 'hover', showSendToCloud: false, showEditInChartStudio: false,
   modeBarButtonsToRemove: ['lasso2d', 'select2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d', 'sendDataToCloud']};
 // The report shows one callset; build_html still takes a list, and the first entry is drawn.
-let cur = 0, selected = null, tab = 'genome-summary';
+let cur = 0, selected = null, tab = 'summary';
 const $ = id => document.getElementById(id);
 const fmt = (x, d = 2) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
 const fmtRate = x => x == null || Number.isNaN(x) ? '–' : Math.abs(x) < 0.1 && x !== 0 ? Number(x).toFixed(3) : Number(x).toFixed(2);
@@ -432,10 +473,28 @@ const plotConfig = id => Object.assign({}, CFG, {
 // id that is drawn or tabulated has no entry. Keep this in step with
 // docs/estimators/*.md; it restates them, it is not a second source of truth.
 const DOCS = {
+  summary_spectrum_plot: {title: 'Frequency spectrum: sites per Mb',
+    how: 'The plot from the Popgen Summary tab: observed sites per Mb by the number of unrelated individuals carrying the variant (points), against the expectation from the bundle (dashed), the fit after false positives and missed genotypes (grey) and a neutral constant-size population (green, dotted). The title is the run\'s own sentence on the spectrum: how many more or fewer sites than expected, and how far the furthest frequency bin is from its expectation.',
+    read: 'Points on the dashed line mean the callset has the variants, at the frequencies, that the reference panel predicts. Points above it in the first bin are extra singletons (false positives); points below it at low counts are missed genotypes. A fitted line that cannot pass through the points means the model does not describe this callset; see the Popgen Summary tab for the shape and the fit by ancestry.',
+    limits: 'Depends on the reference panel describing the cohort (ancestry, demography). Recurrent errors look like real shared variants.',
+    src: 'docs/estimators/spectrum.md'},
+  summary_fp: {title: 'False calls per sample, by method',
+    how: 'One row per method that estimates false positives, named in plain words, with its estimate and 95% interval converted to false non-reference genotype calls per sample over the analysed region (the estimate per Mb times the Mb analysed, from the run\'s headline). Hollow markers carry status tags, named in the hover: uninformative (the interval reaches zero), outlier (it alone disagrees with the rest), biased high on exomes, panel-dependent, unreliable without singletons. The title is the run\'s sentence on whether the methods agree. The X-based hemizygous check measures a different thing (recurrent errors on X in males) and is left out.',
+    read: 'Methods that rest on different evidence and land on overlapping intervals are the strongest support an estimate can have. A lone method away from the rest points to an assumption that fails on this callset: read its tags and its note on the Error Profiles tab. No single number is formed from the methods (decision 0021).',
+    limits: 'Most methods count errors private to one sample, so recurrent artifacts are missed by them (see "Not measured" above). Intervals cover sampling noise, not a wrong model.',
+    src: 'docs/estimators/'},
+  summary_sens: {title: 'Recall, by method',
+    how: 'One row per method that estimates recall (sensitivity: the share of real non-reference genotypes the callset calls), with its 95% interval. The method in rust leads the recall line above; it is the first informative one in the order positive controls (at least 10 scored), transmission in trios, concordance in duplicates and relatives, the gnomAD frequency-spectrum fit. Hollow markers carry status tags (hover): "lower bound only" marks an interval that reaches 100% from below 90%.',
+    read: 'Positive controls measure recall directly; the others infer it. Recall from relatives cannot see dropout both relatives share, so it reads a little high; recall from the spectrum or discovery curve depends on the reference panel matching the cohort. A lower bound says recall is at least its low end and nothing more.',
+    src: 'docs/estimators/'},
+  summary_table: {title: 'False calls per sample, by method',
+    how: 'One row per method that estimates false positives: false calls per sample with its 95% interval, the same estimate per 1,000 non-reference calls, the share of the calls private to one sample (singletons) it says are false, and its status tags. Every number comes from the run\'s headline; the CSV export also holds the estimate per Mb.',
+    read: 'Per 1,000 calls is the false share of all calls a sample makes; the share of private calls is the false share of its rarest calls, where most errors sit. A method tagged uninformative cannot tell this callset from error-free; one tagged outlier disagrees with the rest.',
+    src: 'docs/estimators/'},
   cards: {title: 'The estimates at a glance',
-    how: 'The first row gives context for every rate below: samples (and how many are unrelated founders), variant sites, non-reference genotype calls per sample per Mb, and the territory the rates are measured over (the autosomes of the genome, or of the capture targets on an exome). Then one card per estimator that ran: its false-positive non-reference genotype calls per sample per Mb and its sensitivity (the fraction of real non-reference genotypes detected), each with its 95% interval as computed by that estimator. The tag says whether the estimator relies on a population model (model-free, or low or high model dependence).',
+    how: 'The first row gives context for every rate below: samples (and how many are unrelated founders), variant sites, non-reference genotype calls per sample per Mb, and the analysed region the rates are measured over (the autosomes of the genome, or of the capture targets on an exome). Then one card per estimator that ran: its false-positive non-reference genotype calls per sample per Mb and its sensitivity (the fraction of real non-reference genotypes detected), each with its 95% interval as computed by that estimator. The tag says whether the estimator relies on a population model (model-free, or low or high model dependence).',
     read: 'Read the estimators side by side, not as one number: each rests on different evidence and assumptions, so agreement between them is the strongest support an estimate can have, and a disagreement points to the assumption that fails. Dividing false positives per Mb by calls per sample per Mb gives the share of calls that are false; one minus sensitivity is the share of real genotypes missed. A card outlined in red carries a caveat (for example, a callset that has lost its singletons): its numbers describe a spectrum whose first class is missing and should not be trusted.',
-    theory: 'False positives are expressed per sample per Mb of analysed territory so estimators that count different things (singletons, transmissions, shared variants) are directly comparable. Sensitivity is 1 − miss, where miss is the per-genotype probability that a real non-reference genotype is not called.',
+    theory: 'False positives are expressed per sample per Mb of analysed region so estimators that count different things (singletons, transmissions, shared variants) are directly comparable. Sensitivity is 1 − miss, where miss is the per-genotype probability that a real non-reference genotype is not called.',
     limits: 'Every estimator counts some errors and not others: most count only errors private to one sample, so recurrent artifacts look real to them. The intervals cover sampling noise, not a wrong model.',
     src: 'docs/estimators/'},
   agree_fp: {title: 'Do the false-positive estimators agree?',
@@ -455,7 +514,7 @@ const DOCS = {
     read: 'Read the note column: each estimator says what it assumed and when it is not trustworthy. A note that starts "Caveat" marks an estimate from a callset that has lost its singletons (spectrum, rarefaction and titv then describe a spectrum whose first class is missing).',
     src: 'docs/estimators/'},
   sample_scatter: {title: 'Per-sample metrics, plotted against each other',
-    how: 'Each point is one sample; choose any two metrics for the axes and a colouring. Metrics are counted over the autosomes of the analysed territory: non-reference calls per Mb, het/hom-alt ratio, Ti/Tv, singletons (calls seen in no other sample), X hets (used for sex), mean allele fraction of hets at common sites, missing genotypes, residuals against gnomAD for the sample\'s ancestry, and novel calls per Mb (absent from gnomAD) when a gnomAD bundle was used.',
+    how: 'Each point is one sample; choose any two metrics for the axes and a colouring. Metrics are counted over the autosomes of the analysed region: non-reference calls per Mb, het/hom-alt ratio, Ti/Tv, singletons (calls seen in no other sample), X hets (used for sex), mean allele fraction of hets at common sites, missing genotypes, residuals against gnomAD for the sample\'s ancestry, and novel calls per Mb (absent from gnomAD) when a gnomAD bundle was used.',
     read: 'Samples far from the cloud are worth a look. A sample with many singletons and a low allele fraction suggests contamination or many false calls; low non-reference calls with many missing genotypes suggests low coverage; high het/hom ratio with high heterozygosity can mean contamination; low het/hom suggests inbreeding or a sample of different ancestry. Colour by ancestry first: many metrics differ between ancestries for real biological reasons.',
     theory: 'Outlier flags use robust z-scores (median and 1.4826 × MAD) of non-reference calls per Mb, het/hom ratio, Ti/Tv and novel calls per Mb; |z| > 4 flags a sample. Each sample is compared with its predicted ancestry group when that group has at least 10 samples, else with the whole cohort. Flags need at least 10 samples.',
     src: 'docs/architecture.md'},
@@ -470,18 +529,18 @@ const DOCS = {
     limits: 'The most model-dependent estimator: a panel from a different ancestry or demography shifts the expected curve. Unresolved relatives (third degree or beyond) lower the observed curve. Recurrent artifacts look like shared variants. A callset without singletons cannot be fitted meaningfully, so the estimate then carries a caveat.',
     src: 'docs/estimators/rarefaction.md'},
   rare_private: {title: 'Private variants per sample',
-    how: 'For each subsample size n, the expected number of sites seen in exactly one of n unrelated individuals, divided by n and by the Mb of territory: private sites per sample per Mb. Observed is computed from the cohort\'s histogram of individuals per site by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people. The green dotted line is the neutral constant-size singleton class per person, with the same θ as the discovery curve. Vertical lines mark the VCF\'s sample count and the unrelated set, as on the discovery curve.',
+    how: 'For each subsample size n, the expected number of sites seen in exactly one of n unrelated individuals, divided by n and by the Mb of the analysed region: private sites per sample per Mb. Observed is computed from the cohort\'s histogram of individuals per site by hypergeometric subsampling; expected is the reference panel\'s singleton class for n people. The green dotted line is the neutral constant-size singleton class per person, with the same θ as the discovery curve. Vertical lines mark the VCF\'s sample count and the unrelated set, as on the discovery curve.',
     read: 'Real private variants fall as n grows (a sample\'s rare variants are increasingly found in someone else). Independent errors stay private at any n, so they form a floor: an observed line that flattens above the expected one at large n is the signature of false positives. An observed line below the expected one at every n means singletons are missing (missed calls, or a filter on singletons). Under neutrality the line falls as 1/n; a panel or cohort that falls more slowly carries the excess of rare variants that recent growth leaves.',
     theory: 'With the variant in c of N individuals, a site is private in a subsample of n with hypergeometric probability P(1 individual | N, c, n). Under a constant population size the expected number of singleton sites in a sample is about θ whatever its size, so per person it falls as 1/n; recent growth slows the fall. Errors add a constant per person at every n.',
     src: 'docs/estimators/rarefaction.md'},
   sfs: {title: 'Site frequency spectrum, observed over expected',
     how: 'Sites per Mb in each class (1, 2, 3–5, 6–10, 11 or more individuals with the variant, among the unrelated samples), observed divided by the reference panel\'s expectation for the same number of people. The expectation is not adjusted for errors or misses. Bars that differ from 1 by more than about 20% (|log ratio| > 0.2) are orange; the others are blue. Green diamonds: the neutral spectrum of a population of constant size, over the same expectation. Its θ is Watterson\'s estimate from the observed sites in two or more individuals, so false-positive singletons do not inflate it.',
-    read: 'A bar above 1 in the singleton class suggests false positives; bars below 1 in the low classes with a ratio near 1 at common sites suggest missed genotypes (rare variants lose more to misses). All bars shifted together point to a reference panel that does not match the cohort or a different territory size. The diamonds show how far the reference panel is from neutrality: a panel from a growing population carries more singletons than a constant-size one, which puts the singleton diamond below 1. Bars that follow the diamonds rather than 1 describe a cohort whose spectrum looks like the textbook model, not like the panel.',
+    read: 'A bar above 1 in the singleton class suggests false positives; bars below 1 in the low classes with a ratio near 1 at common sites suggest missed genotypes (rare variants lose more to misses). All bars shifted together point to a reference panel that does not match the cohort or a different size of analysed region. The diamonds show how far the reference panel is from neutrality: a panel from a growing population carries more singletons than a constant-size one, which puts the singleton diamond below 1. Bars that follow the diamonds rather than 1 describe a cohort whose spectrum looks like the textbook model, not like the panel.',
     theory: 'False positives are almost all singletons. Missing each genotype with probability m moves sites from k individuals to fewer, and a singleton is lost entirely with probability m, so misses deplete the left of the spectrum.',
     limits: 'Only drawn when the cohort is no larger than the bundle supports. Ancestry or demography mismatch with the panel bends the whole spectrum.',
     src: 'docs/estimators/rarefaction.md'},
   titv: {title: 'Transition/transversion ratio by class',
-    how: 'Ti/Tv of SNVs carried by one founder (singletons) and of common SNVs, counted over the territory, beside 0.5, the ratio for random errors (one transition for every two transversions).',
+    how: 'Ti/Tv of SNVs carried by one founder (singletons), counted over the analysed region, beside the reference and 0.5, the ratio for random errors (one transition for every two transversions). With a gnomAD bundle that records transition densities, the reference is gnomAD\'s expected Ti/Tv for singletons in a cohort of this size and ancestry mix; otherwise it is this cohort\'s common SNVs.',
     read: 'Real singletons have about the same Ti/Tv as common variants (around 2.0–2.1 genome-wide, about 3 in coding exons). A singleton bar lower than the common bar means some singletons are errors; the share is f = (p_c − p_s) / (p_c − 1/3), with p the transition fractions.',
     theory: 'Of the three possible substitutions at a base, one is a transition. Random errors therefore have a transition fraction of 1/3 (Ti/Tv 0.5), while mutation favours transitions (CpG deamination, polymerase biases). The false-positive rate is f times singletons per founder per Mb; interval from the binomial variance of both fractions.',
     limits: 'Some artifacts are themselves transitions (C>T deamination), which hides them. Context (CpG, coding) changes the real ratio. Says nothing about indels. Needs enough SNVs in both classes: a callset that has lost its singletons usually skips.',
@@ -493,9 +552,9 @@ const DOCS = {
     limits: 'Needs AD. Callers or filters that remove low-fraction hets truncate the error shape and hide errors. Errors with balanced fractions (paralogous mapping, duplications) are invisible. Counts singleton errors only.',
     src: 'docs/estimators/allele_fraction.md'},
   chrom_heat: {title: 'Observed over expected genotypes per chromosome',
-    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by that chromosome\'s own expectation, because chromosomes differ in GC content, gene density and selection. With a gnomAD bundle (version 5 or later) the expectation is gnomAD\'s density on the same chromosome and territory, for the sample\'s gnomAD group (the run\'s ancestry mix for admixed or unknown samples). Otherwise it is the median density on that chromosome of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The title names the reference used. With a gnomAD bundle of version 6 or later, the buttons above choose the count: calls at gnomAD PASS variants only (the default, because gnomAD\'s expectation sums its PASS variants only), or all calls. The diverging colour runs from 0.4 (cold) through 1 to 1.6 (hot).',
+    how: 'Each cell is one sample\'s non-reference genotype calls per Mb on one chromosome, divided by that chromosome\'s own expectation, because chromosomes differ in GC content, gene density and selection. With a gnomAD bundle (version 5 or later) the expectation is gnomAD\'s density on the same chromosome and analysed region, for the sample\'s gnomAD group (the run\'s ancestry mix for admixed or unknown samples). Otherwise it is the median density on that chromosome of the sample\'s ancestry group (the whole cohort for groups under 10). X: divided by the median of samples of the same sex, since males carry one X. The title names the reference used. With a gnomAD bundle of version 6 or later, the buttons above choose the count: calls at gnomAD PASS variants only (the default, because gnomAD\'s expectation sums its PASS variants only), or all calls. The diverging colour runs from 0.4 (cold: fewer calls than expected) through 1 to 1.6 (hot: more calls than expected).',
     read: 'A cold or hot row is a sample with low or high overall density (coverage, contamination, ancestry). A single cold or hot cell is a sample-level event on one chromosome: a large deletion or loss of heterozygosity, aneuploidy, or mosaicism. With a gnomAD reference, a cold column is a chromosome lost or thinned in calling for every sample. With the cohort median as reference every column centres on 1 by construction, so only sample-level events show. A column hot under all calls but near 1 at PASS variants is excess at variants gnomAD filtered or lacks (see the bars below), not more real variation. Click a cell to select the sample.',
-    theory: 'Observed and expected densities are measured over the same territory, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
+    theory: 'Observed and expected densities are measured over the same analysed region, so a chromosome\'s length (and its unsequenceable bases) cancels in the ratio. gnomAD\'s density per chromosome captures mutation rate, GC and CpG content, selection and, on an exome, the chromosome\'s mix of coding and flanking bases, without a model.',
     limits: 'An older gnomAD bundle or an empirical panel has no per-chromosome sums; the table then uses the cohort median (rebuild the bundle for per-chromosome gnomAD expectations). gnomAD exomes mix capture kits, so targets your kit captures poorly read as low on both sides.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   chrom_gnomad: {title: 'Calls per chromosome at variants gnomAD filtered or lacks',
@@ -505,7 +564,7 @@ const DOCS = {
     limits: 'The filter status is gnomAD\'s, not your callset\'s; a variant gnomAD filtered can be real in your cohort. Variants written differently (not split or not left-aligned) read as absent. X is not drawn: the heatmap compares X with samples of the same sex, not with gnomAD, and gnomAD\'s InbreedingCoeff filter fails many non-PAR X variants (in one real exome callset, 45% of non-PAR X calls), presumably because males are hemizygous there. The JSON keeps X.',
     src: 'docs/decisions/0022-per-chromosome-expectations.md'},
   windows: {title: 'Genotype density per genomic window',
-    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). With a version 6 or later bundle as well, the buttons above choose the count, as for the chromosome heatmap: calls at gnomAD PASS variants only (the default, like with like) or all calls; flags and regions.bed follow the PASS count. Otherwise each window is divided by the median window (per targeted base on an exome). The title names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
+    how: 'The whole genome first, chromosomes in karyotype order (1 to 22, then X); click a chromosome\'s label or any of its windows to see that chromosome alone, its windows by position from the p arm to the q arm, and use the buttons above the plot to step between chromosomes or go back. With a version 7 gnomAD bundle, each bar is a window\'s non-reference genotype calls per person divided by gnomAD\'s expected non-reference genotypes per person at its PASS variants in the same window and targeted bases, for the cohort\'s ancestry mix (default 1 Mb windows). With a version 6 or later bundle as well, the buttons above choose the count, as for the chromosome heatmap: calls at gnomAD PASS variants only (the default, like with like) or all calls; flags and regions.bed follow the PASS count. Otherwise each window is divided by the median window (per targeted base on an exome). The title counts the dropout and excess windows in view and names the reference. Exome windows with fewer than 5,000 targeted bases are left out. The y axis stops at 3.5 so a few extreme windows do not flatten the rest; taller windows are clipped (the plot says how many; hover gives the value). Hover a window for its targeted bases, calls per person against gnomAD\'s, and (version 6+ bundles) the share of its calls at variants gnomAD filtered or lacks; the zoomed-in view draws that share as a line on the right axis.',
     read: 'Against gnomAD, a window near 1 has the variation gnomAD sees there, however gene-dense or diverse it is. Dropout windows (below 0.6) are regions where calling or capture failed in many samples: low mappability, a reference or liftover problem, targets this kit captures poorly. Excess windows (above 1.6) with a high share of calls at gnomAD-filtered variants are usually segmental duplications or paralogs, where mismapped reads make false variants; a high share at variants gnomAD lacks can be a reference artefact. A whole-genome offset (most windows at 1.1, say) is the cohort\'s overall level against gnomAD, as in the chromosome heatmap. Against the median window, windows also differ by gene content and diversity, so expect many more flags.',
     theory: 'Genotype density, not site density, is used because a region where most genotypes are dropped still keeps its common sites; only the genotype count exposes the loss. gnomAD\'s per-window expectation is the summed carrier frequency of its PASS variants in the window, the expected number of non-reference genotypes one person carries there.',
     limits: 'gnomAD exomes mix capture kits, so a target few gnomAD kits capture well looks low on both sides and may not flag. gnomAD\'s expectation counts PASS variants only. Counting all calls, windows full of variants gnomAD filtered read as excess even when those variants are real; at PASS variants such windows are judged on their PASS calls alone, so a real excess there of variants gnomAD filtered is seen only under all calls. Sampled runs, and window sizes that are not a multiple of 100 kb, use the median window. X outside the pseudoautosomal regions is not windowed (the scan keeps it apart, since males carry one copy), so X shows only its PAR windows at either end.',
@@ -543,14 +602,14 @@ const DOCS = {
     src: 'docs/decisions/0012'},
   spec_ratio: {title: 'Frequency spectrum shape: observed over expected',
     how: 'Sites in each class (1, 2, 3–5, 6–10, 11–20, … individuals with the variant) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%; the others are blue. Green diamonds: the neutral spectrum of a population of constant size (expected θ/j sites with j of 2n alleles, mapped to individuals by pairing chromosomes at random), normalised the same way, over the expectation.',
-    read: 'The title gives the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit) and the scale (observed over expected number of variable sites). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
+    read: 'The title says how many more or fewer sites than expected the cohort has (the scale: observed over expected number of variable sites) and how far the furthest bin is from its expectation. Hover a bar for the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
     theory: 'Under population-genetic models the frequency spectrum has a predictable shape, dominated by rare variants (about 1/k under a constant size, more singletons under recent growth). Errors add singletons; independent misses move sites to fewer individuals. The neutral diamonds are a reference shape only; no estimate uses them. They take the non-reference allele as derived, which holds at most sites.',
     limits: 'Depends on the expectation describing the cohort (ancestry, fine-scale structure, demography). Concentrated dropout is read as a smaller uniform miss rate, so the spectrum is best read as a check beside the other estimators.',
     src: 'docs/estimators/spectrum.md'},
   spec_counts: {title: 'Frequency spectrum: sites per Mb',
     how: 'Observed sites per Mb per number of individuals (points), on log axes: the numbers of individuals are grouped into log-spaced bins (single counts first, then about eight bins per factor of ten, so larger cohorts get more bins) and each bin\'s sites are divided by its width, so bins of any width lie on one curve, as in a standard site frequency spectrum. The fit itself uses the coarser classes of the ratio plot below. Lines: the expectation (dashed), the neutral constant-size spectrum (green, dotted; Watterson\'s θ from observed sites in two or more individuals, so singleton errors do not inflate it) and the fit (grey): the expectation after each true genotype is missed with probability miss, plus e false singleton sites per person. miss and e maximise a Poisson composite likelihood over the bins; for each miss on a grid from 0 to 0.5, e has a closed form from the singleton bin. Sensitivity is 1 − miss.',
     read: 'The fitted line should pass through the points. If it cannot (a large gap in one bin), the model\'s assumptions do not hold for this callset and the spectrum estimates are unreliable. Interval: a block bootstrap over genomic windows (up to 50 blocks, 200 replicates).',
-    theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the territory in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
+    theory: 'E_k(miss, e) = L·Φ_k(miss) + e·n·L·[k = 1], with L the analysed region in Mb and Φ_k the expected spectrum per Mb after thinning by misses. A cohort larger than the bundle supports is projected down by hypergeometric subsampling.',
     limits: 'Recurrent errors look like real shared variants (about 10% low in simulation). Fitted miss rates below about 2% should be read as zero. Intervals cover sampling of the genome only, not model error, so they can be too narrow.',
     src: 'docs/estimators/spectrum.md'},
   spec_fraction: {title: 'Frequency spectrum: share of variants',
@@ -566,10 +625,10 @@ const DOCS = {
     how: 'Each sample\'s heterozygous calls per Mb over the autosomes, minus the expected het calls per Mb for one person of its ancestry group in gnomAD, divided by a delete-one-chromosome jackknife standard error of the sample\'s own rate. One box per ancestry label, in the ancestry colours; each point is a sample.',
     read: 'A residual near 0 means the sample carries the hets its ancestry predicts. Strongly negative: missed hets (low coverage, allele-balance filtering) or inbreeding; strongly positive: false hets or contamination. Compare with the hom-alt plot: low het with high hom-alt and a normal singleton count suggests runs of homozygosity, not error.',
     theory: 'The expectation for one person of a gnomAD group is the sum over sites of the share of that group\'s people who are heterozygous there, (AC − 2 × nhomalt) / people, and likewise nhomalt / people for hom-alt: observed genotype frequencies, not a Hardy-Weinberg calculation. Nothing models the individual\'s own inbreeding, so consanguinity shows up here.',
-    limits: 'Needs a gnomAD bundle, inferred ancestry and at least three chromosomes. Residuals in units of a jackknife SE are large for small biases when the territory is large; look at the spread between samples, not only at the distance from 0.',
+    limits: 'Needs a gnomAD bundle, inferred ancestry and at least three chromosomes. Residuals in standard errors are large for small biases when the analysed region is large; look at the spread between samples, not only at the distance from 0.',
     src: 'docs/design/popgen-expectations.md'},
   spec_hom: {title: 'Hom-alt genotypes per sample against gnomAD',
-    how: 'As for hets: each sample\'s homozygous-alternate calls per Mb minus the gnomAD expectation for its ancestry group, in jackknife standard errors over chromosomes.',
+    how: 'As for hets: each sample\'s homozygous-alternate calls per Mb minus the gnomAD expectation for its ancestry group, in standard errors (a jackknife over chromosomes).',
     read: 'Positive with negative het residuals: hets called as hom-alt (low coverage, reference bias) or inbreeding. Positive in every group: the callset over-calls hom-alt, or gnomAD\'s group does not describe the cohort.',
     src: 'docs/design/popgen-expectations.md'},
   share_rel: {title: 'Rare-variant sharing between relatives',
@@ -596,28 +655,28 @@ const DOCS = {
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
-  difficult_rows: {title: 'Difficult regions beside the main slice',
-    how: 'One row for the main slice (the territory less every difficult region), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s territory (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the main slice\'s ("ratio vs main slice"), and the main row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; under each region\'s name is the page in the vcq repository that describes it.',
-    read: 'None of these regions counts toward any estimate, window or chromosome view in this report: this table shows what was set aside. A region with a ratio well above 1 and a high share of calls gnomAD filtered is where mismapped reads from paralogous copies make false variants (segmental duplications, false duplications); a ratio well below 1 is where the caller loses calls (centromeres, low mappability). Ti/Tv well below the main slice\'s and a median het allele fraction far from 0.5 also point to artefacts. Against the main slice, a ratio away from 1 can be real biology (a locus that is more or less diverse than the genome), so read it beside the filtered share and Ti/Tv.',
-    theory: 'Difficult regions are where short reads map ambiguously or the reference is wrong, so calls there follow different error processes from the rest of the genome. Setting them aside keeps the main estimates about the main slice, and reading each region on its own shows how the caller does there without letting it bias the rest.',
-    limits: 'The expectation is a mean over the cohort\'s ancestry mix; small loci rest on few calls. Against the main slice, a region\'s real diversity and its errors are not separated.',
+  difficult_rows: {title: 'Difficult regions beside the rest of the analysed region',
+    how: 'One row for the rest of the analysed region (everything outside the difficult regions), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s analysed region (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the rest of the analysed region\'s ("ratio vs rest of the analysed region", or "rest of the exome"), and the rest\'s own row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; under each region\'s name is the page in the vcq repository that describes it.',
+    read: 'None of these regions counts toward any estimate, window or chromosome view in this report: this table shows what was set aside. A region with a ratio well above 1 and a high share of calls gnomAD filtered is where mismapped reads from paralogous copies make false variants (segmental duplications, false duplications); a ratio well below 1 is where the caller loses calls (centromeres, low mappability). Ti/Tv well below the rest of the analysed region\'s and a median het allele fraction far from 0.5 also point to artefacts. Against the rest of the analysed region, a ratio away from 1 can be real biology (a locus that is more or less diverse than the genome), so read it beside the filtered share and Ti/Tv.',
+    theory: 'Difficult regions are where short reads map ambiguously or the reference is wrong, so calls there follow different error processes from the rest of the genome. Setting them aside keeps the main estimates about the rest of the analysed region, and reading each region on its own shows how the caller does there without letting it bias the rest.',
+    limits: 'The expectation is a mean over the cohort\'s ancestry mix; small loci rest on few calls. Against the rest of the analysed region, a region\'s real diversity and its errors are not separated.',
     src: 'docs/difficult-regions.md'},
-  difficult_compare: {title: 'One region\'s numbers beside the main slice\'s',
-    how: 'The clicked region\'s row of the table above, set beside the main slice\'s, one measure per line: Mb in the territory, calls per person per Mb, gnomAD\'s expectation (version 8 bundles), the ratio (all calls, and at gnomAD PASS variants where the bundle records filtered variants), the shares of calls at variants gnomAD filtered or lacks, Ti/Tv, het/hom and the median allele fraction of hets.',
-    read: 'The main slice is the reference point for every measure: a region that differs from it on the ratio, the filtered share, Ti/Tv and the het allele fraction together is a region where calls are less reliable; one that differs on the ratio alone may simply be more or less diverse.',
+  difficult_compare: {title: 'One region\'s numbers beside the rest of the analysed region\'s',
+    how: 'The clicked region\'s row of the table above, set beside the rest of the analysed region\'s, one measure per line: Mb in the analysed region, calls per person per Mb, gnomAD\'s expectation (version 8 bundles), the ratio (all calls, and at gnomAD PASS variants where the bundle records filtered variants), the shares of calls at variants gnomAD filtered or lacks, Ti/Tv, het/hom and the median allele fraction of hets.',
+    read: 'The rest of the analysed region is the reference point for every measure: a region that differs from it on the ratio, the filtered share, Ti/Tv and the het allele fraction together is a region where calls are less reliable; one that differs on the ratio alone may simply be more or less diverse.',
     src: 'docs/difficult-regions.md'},
   difficult_bins: {title: 'Calls per person along a region',
-    how: 'The clicked region\'s span cut into bins (10 kb for a named locus, 100 kb for a whole category), one track per chromosome in genome order on a shared position axis. Blue is the cohort\'s non-reference genotype calls per person in the bin\'s bases in the territory; with a gnomAD bundle of version 8, the dashed orange line is gnomAD\'s expected non-reference genotypes per person over the same bases. Against the main slice there is no expected line (hover gives each bin\'s calls per Mb over the main slice\'s as its ratio). With a bundle that records gnomAD\'s filtered variants, the black line on the right axis is the share of the bin\'s calls at variants gnomAD filtered or lacks, as in the zoomed window plot. Gaps between bins outside the region break the lines.',
+    how: 'The clicked region\'s span cut into bins (10 kb for a named locus, 100 kb for a whole category), one track per chromosome in genome order on a shared position axis. Blue is the cohort\'s non-reference genotype calls per person in the bin\'s bases in the analysed region; with a gnomAD bundle of version 8, the dashed orange line is gnomAD\'s expected non-reference genotypes per person over the same bases. Against the rest of the analysed region there is no expected line (hover gives each bin\'s calls per Mb over the rest of the analysed region\'s as its ratio). With a bundle that records gnomAD\'s filtered variants, the black line on the right axis is the share of the bin\'s calls at variants gnomAD filtered or lacks, as in the zoomed window plot. Gaps between bins outside the region break the lines.',
     read: 'Where blue runs above the dashed line the callset has more calls than gnomAD expects; if the black line rises there too, the excess is at variants gnomAD failed in its own QC or never saw, which usually means mismapped reads. A stretch where blue drops to zero while gnomAD expects calls is lost to calling. Bins at the edge of a region hold fewer bases, so their counts are lower on both lines.',
     limits: 'Per-bin tallies are cohort totals, so a bin cannot be traced to one sample here (see the ranked samples below). Bins with few bases are noisy.',
     src: 'docs/difficult-regions.md'},
   difficult_intervals: {title: 'A region\'s intervals ranked by excess',
-    how: 'Each interval of the clicked region in the run\'s territory (BED-style: 0-based start, exclusive end), with the cohort\'s calls per person there, gnomAD\'s expected calls per person (version 8 bundles), the ratio (against gnomAD, or the interval\'s calls per person per Mb over the main slice\'s) and the shares of its calls at variants gnomAD filtered or lacks. Ranked by ratio, highest first; the 50 highest are listed, and the CSV export (like difficult_intervals.tsv in the run\'s output) holds every interval.',
+    how: 'Each interval of the clicked region in the run\'s analysed region (BED-style: 0-based start, exclusive end), with the cohort\'s calls per person there, gnomAD\'s expected calls per person (version 8 bundles), the ratio (against gnomAD, or the interval\'s calls per person per Mb over the rest of the analysed region\'s) and the shares of its calls at variants gnomAD filtered or lacks. Ranked by ratio, highest first; the 50 highest are listed, and the CSV export (like difficult_intervals.tsv in the run\'s output) holds every interval.',
     read: 'The top of the list is where the excess concentrates: for segmental duplications, the copies whose reads collapse onto one another worst. An interval with a high ratio and a high filtered share is almost surely artefact; a high ratio with calls at gnomAD PASS variants may be real variation gnomAD also sees.',
     limits: 'Short intervals rest on few calls, so their ratios are noisy; read the calls per person beside the ratio.',
     src: 'docs/difficult-regions.md'},
   difficult_samples: {title: 'Each sample\'s calls in a region, ranked',
-    how: 'One point per sample: its non-reference genotype calls in the clicked region against its own expectation, ranked from the highest ratio to the lowest. With a gnomAD bundle of version 8 the expectation is gnomAD\'s for the sample\'s predicted ancestry group (the run\'s mix for admixed or unknown samples); otherwise it is the sample\'s own calls per Mb in the main slice, so a sample that is high everywhere does not stand out. Click a point to select the sample in every view.',
+    how: 'One point per sample: its non-reference genotype calls in the clicked region against its own expectation, ranked from the highest ratio to the lowest. With a gnomAD bundle of version 8 the expectation is gnomAD\'s for the sample\'s predicted ancestry group (the run\'s mix for admixed or unknown samples); otherwise it is the sample\'s own calls per Mb in the rest of the analysed region, so a sample that is high everywhere does not stand out. Click a point to select the sample in every view.',
     read: 'Samples at either end stand apart from the cohort in this region: an inversion haplotype carrier at 17q21.31 (MAPT), a copy-number difference at SMN1/SMN2, an unusual HLA haplotype, or a sample-level calling problem. Select one and follow it in the other tabs to tell a region-specific event from a sample that is off everywhere.',
     limits: 'Small loci rest on few calls per sample, so the ranks at the extremes are noisy.',
     src: 'docs/difficult-regions.md'},
@@ -625,7 +684,7 @@ const DOCS = {
     how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. With --reference, a control not found at its own site is also matched as a haplotype against its sample\'s calls within 100 bases (detected, different representation), and a control whose reference allele is not the reference sequence is labelled reference differs. Recall is detected over controls whose sample is present (outside-target and reference-differs controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
     read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
     theory: 'The only direct, model-free measure of sensitivity here; everything else infers it.',
-    limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole territory. Says nothing about precision.',
+    limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole analysed region. Says nothing about precision.',
     src: 'docs/estimators/controls.md'},
   ctrl_table: {title: 'Every positive control',
     how: 'One row per control with its sample, position, alleles, expected genotype and outcome; misses first. matched_as names the calls that matched a control written differently; nearby lists a missed control\'s sample\'s calls within 100 bases, with genotype and allele depths (often the same variant at a slightly different position or with another allele, which points to a mistake in the control).',
@@ -742,7 +801,7 @@ function overview() {
     stat('Samples', m.n_samples.toLocaleString(), `${m.n_founders.toLocaleString()} unrelated founders${m.n_trios ? `, ${m.n_trios} trios` : ''}`),
     stat('Variant sites', m.n_sites.toLocaleString(), snv != null ? `${snv.toLocaleString()} SNVs, ${indel.toLocaleString()} indels` : ''),
     stat('Calls per sample per Mb', fmt(m.calls_per_mb, 0), 'non-reference genotypes'),
-    stat(exome ? 'Target territory' : 'Territory', `${fmt(m.autosome_mb, 1)} Mb`, exome && tt ? `autosomes of ${tt.targets}` : 'autosomes analysed'),
+    stat(exome ? 'Targets analysed' : 'Analysed region', `${fmt(m.autosome_mb, 1)} Mb`, exome && tt ? `autosomes of ${tt.targets}` : 'autosomes analysed'),
   ].join('');
   // One card per estimator, in the order the estimates are reported.
   const names = [...new Set(r.estimates.map(e => e.estimator))];
@@ -780,7 +839,7 @@ function overview() {
   if (sp && sp.pruned && sp.pruned.length) v.push(`${sp.pruned.length} sample${sp.pruned.length > 1 ? 's were' : ' was'} left out of the frequency spectrum as close relatives (see Popgen Summary).`);
   if (sp && sp.not_covered && Object.keys(sp.not_covered).length) v.push(`The gnomAD expectation does not cover ${Object.entries(sp.not_covered).map(([k, n]) => `${n} ${k}`).join(', ')} sample(s); they are left out of the spectrum fit.`);
   const nv = m.novelty;
-  if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants${r.difficult && r.difficult.status === 'on' ? ' in the main slice' : ''} are listed in novel_sites.tsv${nv.n_novel_sites_difficult ? `, which also lists ${nv.n_novel_sites_difficult.toLocaleString()} in difficult regions` : ''}.`);
+  if (nv && nv.observed_median_per_mb != null) v.push(`Novelty: a typical sample has ${fmt(nv.observed_median_per_mb, 2)} non-reference calls per Mb at variants absent from gnomAD${nv.expected_per_mb != null ? `, against ${fmt(nv.expected_per_mb, 2)} expected (${fmt(nv.excess_per_mb, 2)} per Mb ${nv.excess_per_mb >= 0 ? 'above' : 'below'}); an excess points at false positives or at ancestry gnomAD lacks` : ''}. ${nv.n_novel_sites.toLocaleString()} novel variants${r.difficult && r.difficult.status === 'on' ? ` in the ${restOf(r)}` : ''} are listed in novel_sites.tsv${nv.n_novel_sites_difficult ? `, which also lists ${nv.n_novel_sites_difficult.toLocaleString()} in difficult regions` : ''}.`);
   const unseen = m.bundle_unseen_contigs || [];
   if (unseen.length) v.push(`The expectations bundle was built without ${unseen.join(', ')}, so on ${unseen.length === 1 ? 'that contig' : 'those contigs'} the panel's density over all the contigs it holds stands in for its own.`);
   if (m.n_skipped_multiallelic) v.push(`${m.n_skipped_multiallelic} multi-allelic records were skipped; split them before running for a complete assessment.`);
@@ -843,12 +902,18 @@ function frequency() {
       base('Site frequency spectrum: observed over expected', {showlegend: d.sfs[0].neutral != null, bargap: 0.35, shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
         xaxis: {title: axisTitle(individualsTitle(d.people || r.meta.n_spectrum || r.meta.n_founders, null, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected')}}));
     else empty('sfs', 'The cohort has more unrelated samples than the reference panel, so the spectrum cannot be projected.');
-  } else { ['rare_curve', 'rare_private', 'sfs'].forEach(id => empty(id, 'Needs an expectations bundle (run with --bundle).')); }
+  } else { ['rare_curve', 'rare_private', 'sfs'].forEach(id => empty(id, '')); }  // no bundle: nothing to draw, nothing to say
   const tv = est(r, 'titv');
-  if (tv) draw('titv', [{type: 'bar', x: ['singletons', 'common variants', 'random errors'], y: [tv.details.titv_singleton, tv.details.titv_common, 0.5], marker: {color: [C.rust, C.petrol, GREY]},
-      text: [tv.details.titv_singleton, tv.details.titv_common, 0.5].map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false}],
+  if (tv) { const d = tv.details, ti = d.ti_fraction_expected;
+    // Calibrated from gnomAD, the comparison is gnomAD's expected singletons: its
+    // transition fraction shown as a ratio, ti / (1 - ti). A bar without a value is left out.
+    const bars = [['singletons', d.titv_singleton, C.rust],
+      d.reference === 'gnomad' ? ['gnomAD expected singletons', ti == null || ti >= 1 ? null : ti / (1 - ti), C.petrol] : ['common variants', d.titv_common, C.petrol],
+      ['random errors', 0.5, GREY]].filter(b => b[1] != null);
+    draw('titv', [{type: 'bar', x: bars.map(b => b[0]), y: bars.map(b => b[1]), marker: {color: bars.map(b => b[2])},
+      text: bars.map(b => fmt(b[1], 2)), textposition: 'outside', cliponaxis: false}],
     base('Transition / transversion ratio by class', {showlegend: false, bargap: 0.45, yaxis: {title: axisTitle('Ti/Tv')}}));
-  else empty('titv', `The Ti/Tv estimator did not run: ${(r.skipped.find(k => k.estimator === 'titv') || {}).reason || 'too few SNVs'}.`);
+  } else empty('titv', `The Ti/Tv estimator did not run: ${(r.skipped.find(k => k.estimator === 'titv') || {}).reason || 'too few SNVs'}.`);
   const ab = est(r, 'allele_fraction');
   if (ab) { const d = ab.details, n = d.real.length, x = d.real.map((_, i) => (i + 0.5) / n);
     draw('ab', [{type: 'bar', x, y: d.test, name: 'singleton hets', marker: {color: C.greyLight}},
@@ -883,7 +948,7 @@ function genome() {
         hovertemplate: '%{x}: %{y:.1f}% of calls at variants gnomAD lacks<extra></extra>'}],
       base('Share of calls at variants gnomAD filtered or lacks', {barmode: 'stack', bargap: 0.25,
         yaxis: {title: axisTitle('% of non-reference calls'), rangemode: 'tozero'}}));
-  } else empty('chrom_gnomad', 'Needs a gnomAD bundle of version 6 or later, which records the variants gnomAD filtered (rebuild it with vcq bundle gnomad).');
+  } else empty('chrom_gnomad', '');
   drawWindows(r);
   difficult(r);
 }
@@ -898,7 +963,8 @@ function chromHeat(r) {
       + `<span>${atPass ? 'Calls at variants gnomAD filtered or lacks are left out, as gnomAD\'s expectation leaves them out.' : 'Every call, against gnomAD\'s PASS-only expectation: the excess includes calls where gnomAD\'s own QC failed.'}</span>`
     : '';
   draw('chrom_heat', [{type: 'heatmap', z: order.map(i => z.map(row => row[i])), x: c.names, y: order.map(i => c.samples[i]), zmin: 0.4, zmax: 1.6, zmid: 1,
-    colorscale: DIVERGING, colorbar: {title: {text: 'obs / exp', font: {size: 12}}, thickness: 10, outlinewidth: 0, tickvals: [0.4, 0.7, 1, 1.3, 1.6]},
+    colorscale: DIVERGING, colorbar: {title: {text: 'obs / exp', font: {size: 12}}, thickness: 10, outlinewidth: 0, tickvals: [0.4, 0.7, 1, 1.3, 1.6],
+      ticktext: ['0.4: fewer calls than expected', '0.7', '1', '1.3', '1.6: more calls than expected']},
     hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
     base(`Observed over expected${c.ratio_pass ? (atPass ? ', calls at gnomAD PASS variants' : ', all calls') : ''} (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 44, b: 40},
       xaxis: {showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
@@ -926,16 +992,20 @@ function drawWindows(r) {
   const hasPass = (r.windows || []).some(x => 'ratio_pass' in x), atPass = hasPass && countView === 'pass';
   const w = (r.windows || []).map(x => atPass ? {...x, ratio: x.ratio_pass, flag: x.flag_pass, ratio_all: x.ratio} : x);
   const switchHTML = hasPass ? countSwitch() : '';
-  if (!w.length) { $('win_controls').innerHTML = ''; return empty('windows', 'No windows: the scan found no sites in the territory.'); }
+  if (!w.length) { $('win_controls').innerHTML = ''; return empty('windows', 'No windows: the scan found no sites in the analysed region.'); }
   const chroms = [...new Set(w.map(x => x.chrom))].sort(byKaryotype);
   if (winChrom && !chroms.includes(winChrom)) winChrom = null;
-  const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6)', C.rust, x => x.flag === 'dropout'], ['excess (> 1.6)', C.crimson, x => x.flag === 'excess']];
+  const kinds = [['typical', C.petrol, x => !x.flag], ['dropout (< 0.6): fewer calls than expected', C.rust, x => x.flag === 'dropout'],
+    ['excess (> 1.6): more calls than expected', C.crimson, x => x.flag === 'excess']];
+  // The title leads with what the window flags say.
+  const flagCount = v => { const nd = v.filter(x => x.flag === 'dropout').length, ne = v.filter(x => x.flag === 'excess').length;
+    return `${nd} dropout window${nd === 1 ? '' : 's'}, ${ne} excess`; };
   const span = x => `${x.chrom}:${fmt(x.start / 1e6, 2)}–${fmt(x.end / 1e6, 2)} Mb`;
   // gnomAD's expectation per window (decision 0023), or the median window.
   const gnomad = (r.meta.window_reference || 'median window') !== 'median window';
   const ofWhat = gnomad ? 'of gnomAD\'s expectation' : 'of the median window';
   const yTitle = gnomad ? 'observed / gnomAD expected' : 'window / median window';
-  const titleOf = where => `${where}genotype density per window${hasPass ? (atPass ? ' at gnomAD PASS variants' : ', all calls') : ''}, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
+  const titleOf = (where, v) => `${flagCount(v)} · ${where}genotype density per window${hasPass ? (atPass ? ' at gnomAD PASS variants' : ', all calls') : ''}, against ${gnomad ? 'gnomAD\'s expectation' : 'the median window'}`;
   const detail = x => [`<b>${span(x)}</b>`, `${fmt(x.ratio, 2)} ${ofWhat}${atPass ? ' at PASS variants' : ''}`,
     x.ratio_all != null ? `${fmt(x.ratio_all, 2)} counting all calls` : '',
     x.target_bp != null ? `${count(x.target_bp)} targeted bases` : '',
@@ -972,7 +1042,7 @@ function drawWindows(r) {
     draw('windows', kinds.map(([name, color, keep]) => { const v = w.filter(keep);
       return {type: 'bar', name, x: v.map(x => offset[x.chrom] + (x.start + x.end) / 2), y: v.map(x => x.ratio), width: v.map(x => x.end - x.start),
         marker: {color}, customdata: v.map(x => [x.chrom, detail(x)]), hovertemplate: '%{customdata[1]}<extra></extra>'}; }),
-      base(titleOf('Whole genome: '), {...lay,
+      base(titleOf('whole genome, ', w), {...lay,
         xaxis: {range: [0, total], showticklabels: false, ticks: '', showgrid: false, zeroline: false,
           title: {...axisTitle('chromosome (click a label or a window to zoom in)'), standoff: narrow ? 30 : 22}},
         margin: {l: 62, r: 18, t: 72, b: narrow ? 84 : 64}, shapes: [...bands, ...guides],
@@ -997,7 +1067,7 @@ function drawWindows(r) {
     ...(withShare ? [{x: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, (x.start + x.end) / 2e6] : [(x.start + x.end) / 2e6]),
       y: v.flatMap((x, i) => i && x.start > v[i - 1].end ? [null, shareOf(x)] : [shareOf(x)]), yaxis: 'y2', name: '% of calls gnomAD filtered or lacks',
       mode: 'lines+markers', line: {color: INK, width: 1.2}, marker: {size: 4, color: INK}, hoverinfo: 'skip'}] : [])],
-    (({clipNote, ...lay}) => base(titleOf(`${winChrom}: `), {...lay, annotations: clipNote,
+    (({clipNote, ...lay}) => base(titleOf(`${winChrom}, `, v), {...lay, annotations: clipNote,
       xaxis: {title: axisTitle(`${winChrom} position (Mb), p arm to q arm`), range: [0, Math.max(...v.map(x => x.end)) / 1e6], zeroline: false},
       ...(withShare ? {yaxis2: {overlaying: 'y', side: 'right', range: [0, 100], tickmode: 'linear', dtick: 25, showgrid: false, zeroline: false, ticksuffix: '%',
         title: axisTitle('calls at variants gnomAD filtered or lacks'), tickfont: {size: 11, color: C.muted}}} : {}),
@@ -1010,13 +1080,16 @@ function drawWindows(r) {
 }
 
 // Difficult regions (docs/superpowers/specs/2026-12-18-difficult-regions-design.md):
-// each region's calls beside the main slice's, then the clicked region in
+// each region's calls beside the rest of the analysed region's (the JSON's
+// "main slice"), then the clicked region in
 // detail. Everything drawn is read from the JSON's difficult section; rows,
 // bins and samples are only ordered here.
 let diffKey = null;
 function showDifficult(key) { if (key && key !== 'main') { diffKey = key; difficult(R()); } }
 const escHTML = t => String(t).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
-const DIFF_TOP = 50;  // intervals listed; the table's CSV and difficult_intervals.tsv hold all of them
+const DIFF_TOP = 50;
+// What the JSON calls the rest of the analysed region: everything analysed outside the difficult regions.
+const restOf = r => r.meta.assay === 'exome' ? 'rest of the exome' : 'rest of the analysed region';  // intervals listed; the table's CSV and difficult_intervals.tsv hold all of them
 function difficultOff(msg) {
   $('difficult_note').innerHTML = `<p class="notice">${msg}</p>`;
   ['difficult_controls', 'difficult_title', 'difficult_intervals_note'].forEach(id => { $(id).innerHTML = ''; });
@@ -1025,17 +1098,17 @@ function difficultOff(msg) {
 }
 function difficult(r) {
   const d = r.difficult;
-  if (!d) return difficultOff('This report predates the difficult-region split (report schema 16): nothing was set aside, and every estimate covers the whole territory. Rerun with a current vcq to see this section.');
-  if (d.status !== 'on') return difficultOff(`The difficult-region split was off for this run (${escHTML(String(d.status).replace(/^off:\s*/, ''))}): nothing was set aside, and every estimate covers the whole territory.`);
+  if (!d) return difficultOff('This report predates the difficult-region split (report schema 16): nothing was set aside, and every estimate covers the whole analysed region. Rerun with a current vcq to see this section.');
+  if (d.status !== 'on') return difficultOff(`The difficult-region split was off for this run (${escHTML(String(d.status).replace(/^off:\s*/, ''))}): nothing was set aside, and every estimate covers the whole analysed region.`);
   // Against gnomAD's per-region expectation, or (no per-region sums in the
-  // bundle) against the main slice's own rate, with no expected line.
-  const gnomad = d.reference === 'gnomAD', vs = gnomad ? 'vs gnomAD' : 'vs main slice';
+  // bundle) against the rest's own rate, with no expected line.
+  const rest = restOf(r), gnomad = d.reference === 'gnomAD', vs = gnomad ? 'vs gnomAD' : `vs ${rest}`;
   const hasPass = d.rows.some(x => x.ratio_pass != null), atPass = hasPass && countView === 'pass';
   const hasShare = d.rows.some(x => x.filtered != null);
   const ratioKey = `ratio_${vs.replace(/ /g, '_')}${atPass ? '_at_PASS_variants' : ''}`;
   // Intervals, bins and samples have no PASS-only counts: under the PASS view they say so.
   const allCalls = atPass ? ' (all calls)' : '';
-  // The main slice first, then categories, then named loci, each in the JSON's order.
+  // The rest first, then categories, then named loci, each in the JSON's order.
   const rank = x => x.key === 'main' ? 0 : x.category === 'locus' ? 2 : 1;
   const rows = [...d.rows].sort((a, b) => rank(a) - rank(b));
   const main = rows.find(x => x.key === 'main') || rows[0];
@@ -1043,11 +1116,11 @@ function difficult(r) {
   // The report never links to docs files (they are not beside it); like the help text's sources, it names them.
   const source = doc => doc ? `<span class="docsrc">see ${escHTML(doc)}</span>` : '';
   const ter = r.meta.territory || {};
-  $('difficult_note').innerHTML = `<p class="notice">${ter.difficult_autosome_mb != null ? `${fmt(ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb set aside from a territory of ${fmt(ter.main_autosome_mb + (ter.main_x_mb || 0) + ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb. ` : ''}`
+  $('difficult_note').innerHTML = `<p class="notice">${ter.difficult_autosome_mb != null ? `${fmt(ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb set aside from an analysed region of ${fmt(ter.main_autosome_mb + (ter.main_x_mb || 0) + ter.difficult_autosome_mb + (ter.difficult_x_mb || 0), 1)} Mb. ` : ''}`
     + (gnomad ? 'Each region is read against gnomAD\'s expected non-reference genotypes per person over the same bases.'
-      : 'The bundle holds no per-region gnomAD expectation, so each region is read against the main slice\'s own calls per person per Mb (each ratio is vs main slice).') + '</p>';
+      : `The bundle holds no per-region gnomAD expectation, so each region is read against the ${rest}'s own calls per person per Mb (each ratio is ${vs}).`) + '</p>';
   $('difficult_controls').innerHTML = hasPass ? countSwitch() + `<span>${atPass ? 'Ratios count calls at gnomAD PASS variants only.' : 'Ratios count every call.'}</span>` : '';
-  table('difficult_rows', rows.map(x => ({key: x.key, region: x.label, category: x.category, Mb: x.mb, calls_per_person_per_Mb: x.calls_per_person_per_mb,
+  table('difficult_rows', rows.map(x => ({key: x.key, region: x.key === 'main' ? capital(rest) : x.label, category: x.category, Mb: x.mb, calls_per_person_per_Mb: x.calls_per_person_per_mb,
     ...(gnomad ? {gnomAD_expected_per_person_per_Mb: x.expected_per_person_per_mb} : {}), [ratioKey]: atPass ? x.ratio_pass : x.ratio,
     ...(hasShare ? {share_gnomAD_filtered: x.filtered, share_not_in_gnomAD: x.absent} : {}),
     'Ti/Tv': x.titv, 'het/hom': x.het_hom, median_het_allele_fraction: x.median_het_ab, doc: x.doc})),
@@ -1061,10 +1134,10 @@ function difficult(r) {
     ['difficult_bins', 'difficult_samples'].forEach(id => empty(id, ''));
     return;
   }
-  $('difficult_title').innerHTML = `${escHTML(row.label)} (${escHTML(row.category)}) beside the main slice ${source(row.doc)}`;
-  const measure = (name, f) => ({measure: name, this_region: f(row), main_slice: f(main)});
+  $('difficult_title').innerHTML = `${escHTML(row.label)} (${escHTML(row.category)}) beside the ${rest} ${source(row.doc)}`;
+  const measure = (name, f) => ({measure: name, this_region: f(row), [rest.replace(/ /g, '_')]: f(main)});
   table('difficult_compare', [
-    measure('Mb in the territory', x => x.mb),
+    measure('Mb in the analysed region', x => x.mb),
     measure('calls per person per Mb', x => x.calls_per_person_per_mb),
     gnomad && measure('gnomAD expected per person per Mb', x => x.expected_per_person_per_mb),
     measure(`ratio ${vs}, all calls`, x => x.ratio),
@@ -1084,7 +1157,7 @@ function difficult(r) {
     EXPORTS.difficult_intervals = {rows: all.map(ivRow), cols: Object.keys(ivRow(all[0]))};
     exportBar('difficult_intervals', $('difficult_intervals'), all.length);
   }
-  $('difficult_intervals_note').innerHTML = all.length ? `${escHTML(row.label)}: ${all.length > DIFF_TOP ? `the top ${DIFF_TOP} of ${count(all.length)} intervals` : `${count(all.length)} interval${all.length === 1 ? '' : 's'}`}, ranked by ratio ${vs}${allCalls} (${gnomad ? 'calls per person over gnomAD\'s expectation' : 'calls per person per Mb over the main slice\'s'}, cohort totals).`
+  $('difficult_intervals_note').innerHTML = all.length ? `${escHTML(row.label)}: ${all.length > DIFF_TOP ? `the top ${DIFF_TOP} of ${count(all.length)} intervals` : `${count(all.length)} interval${all.length === 1 ? '' : 's'}`}, ranked by ratio ${vs}${allCalls} (${gnomad ? 'calls per person over gnomAD\'s expectation' : `calls per person per Mb over the ${rest}'s`}, cohort totals).`
     + (all.length > DIFF_TOP ? ' Download the CSV (or difficult_intervals.tsv in the run\'s output) for all of them.' : '') : '';
   difficultSamples(r, d, row, gnomad, vs, allCalls);
 }
@@ -1095,7 +1168,7 @@ function difficult(r) {
 // bins), so a category's thousands of bins stay responsive.
 function difficultBins(d, row, gnomad, vs, allCalls = '') {
   const bins = (d.bins || {})[row.key] || [];
-  if (!bins.length) return empty('difficult_bins', `${escHTML(row.label)} has no bases in this run's territory.`);
+  if (!bins.length) return empty('difficult_bins', `${escHTML(row.label)} has no bases in this run's analysed region.`);
   const chroms = [...new Set(bins.map(b => b.chrom))].sort(byKaryotype), n = chroms.length;
   const kind = bins.length > 2000 ? 'scattergl' : 'scatter', withShare = bins.some(b => b.filtered != null);
   const kb = Math.round((bins[0].end - bins[0].start) / 1e3);
@@ -1123,7 +1196,7 @@ function difficultBins(d, row, gnomad, vs, allCalls = '') {
       showgrid: false, zeroline: false, tickfont: {size: 10, color: C.muted}};
   });
   const lo = Math.min(...bins.map(b => b.start)) / 1e6, hi = Math.max(...bins.map(b => b.end)) / 1e6;
-  const layout = base(`${row.label}: calls per person${allCalls} in ${kb} kb bins${gnomad ? ', against gnomAD\'s expectation' : ' (no gnomAD expectation: read against the main slice)'}`, {
+  const layout = base(`${row.label}: calls per person${allCalls} in ${kb} kb bins${gnomad ? ', against gnomAD\'s expectation' : ` (no gnomAD expectation: read against the ${restOf(R())})`}`, {
     height: Math.max(320, 130 + 60 * n), legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
     xaxis: {title: axisTitle(`position (Mb)${n > 1 ? ', one track per chromosome' : ''}`), range: [lo, hi], anchor: ref(2 * (n - 1) + 1)},
     margin: {l: 62, r: withShare ? 52 : 18, t: 72, b: 52}});
@@ -1144,7 +1217,7 @@ function difficultSamples(r, d, row, gnomad, vs, allCalls = '') {
   draw('difficult_samples', traces, base(`${row.label}: each sample's calls ${vs}${allCalls}, ranked`, {showlegend: at >= 0,
     shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
     xaxis: {title: axisTitle('samples, highest ratio first (click one to select it)')},
-    yaxis: {title: axisTitle(gnomad ? 'observed / gnomAD expected for its ancestry' : 'region rate / its main-slice rate'), rangemode: 'tozero'}}));
+    yaxis: {title: axisTitle(gnomad ? 'observed / gnomAD expected for its ancestry' : `region rate / its rate in the ${restOf(r)}`), rangemode: 'tozero'}}));
   const el = $('difficult_samples');
   el.removeAllListeners && el.removeAllListeners('plotly_click');
   el.on('plotly_click', ev => ev.points && ev.points[0] && select(ev.points[0].customdata));
@@ -1206,7 +1279,9 @@ function relatedness() {
 
 function transmission() {
   const r = R(), t = est(r, 'transmission', 'fp_per_mb');
-  if (!t) return empty('trio', 'No trios: supply a pedigree with --ped to enable transmission estimates.');
+  // No trios, no panel: the estimator's absence is listed with the others that could not run.
+  $('trio_block').classList.toggle('is-hidden', !t);
+  if (!t) return empty('trio', '');
   const d = t.details, n = d.per_trio_common.length;
   draw('trio', [{type: 'scatter', mode: 'markers', x: d.per_trio_common, y: d.per_trio_singleton, name: 'trio',
       text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: C.petrol, opacity: 0.75, line: {width: 0.5, color: '#FFFFFF'}}},
@@ -1218,7 +1293,8 @@ function transmission() {
 
 function controls() {
   const r = R(), c = est(r, 'controls');
-  if (!c) { empty('ctrl_bar', 'No positive controls: supply them with --controls to measure recall directly.'); table('ctrl_table', []); return; }
+  $('ctrl_block').classList.toggle('is-hidden', !c);
+  if (!c) { empty('ctrl_bar', ''); table('ctrl_table', []); return; }
   const counts = c.details.status_counts, keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
   draw('ctrl_bar', [{type: 'bar', orientation: 'h', y: keys, x: keys.map(k => counts[k]), marker: {color: keys.map(k => k.startsWith('detected') ? C.petrol : C.rust)}, text: keys.map(k => counts[k]), textposition: 'outside', cliponaxis: false}],
     base(`Recall ${fmt(100 * c.value, 1)}% (${fmt(100 * c.low, 1)} to ${fmt(100 * c.high, 1)}) of ${c.n} controls` + (c.details.n_outside_targets ? `; ${c.details.n_outside_targets} outside targets` : ''), {showlegend: false, bargap: 0.35, yaxis: {autorange: 'reversed', showline: false, ticks: ''}, xaxis: {title: axisTitle('controls')}, margin: {l: 170, r: 40, t: 44, b: 48}}));
@@ -1253,6 +1329,33 @@ function specFraction(v, d, r) {
        yaxis: {title: axisTitle('share of variants in the bin'), type: 'log', tickformat: '.1~%'}}));
 }
 
+// Sites per Mb by number of individuals: observed points against the
+// expectation, the fit and the neutral spectrum. Drawn on the Popgen tab and,
+// titled with the headline's conclusion, on the Summary tab.
+function specCounts(id, d, r, title = 'Sites per Mb by number of individuals with the variant') {
+  if (d.curve) { const v = d.curve, span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
+    const line = (y, name, style) => ({x: v.carriers, y, name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
+      hovertemplate: `${name}, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>`});
+    return draw(id, [
+      line(v.expected, 'expected', {color: C.petrol, dash: 'dash'}),
+      line(v.fitted, 'fitted (errors and misses)', {color: GREY}),
+      line(v.neutral, 'neutral, constant size', {color: C.teal, dash: 'dot'}),
+      {x: v.carriers, y: v.observed, name: 'observed', mode: 'markers', customdata: span, marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}},
+        hovertemplate: 'observed, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>'}],
+      base(title, {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'log'},
+        yaxis: {title: axisTitle('sites per Mb per number of individuals'), type: 'log', exponentformat: 'power'}}));
+  }
+  return draw(id, [
+    {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
+    {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
+    ...(d.neutral_per_mb ? [{x: d.bins, y: d.neutral_per_mb, name: 'neutral, constant size', mode: 'lines', line: {color: C.teal, dash: 'dot', width: 2}}] : []),
+    {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 9, line: {width: 1, color: '#FFFFFF'}}}],
+    base(title, {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}}));
+}
+// The headline's sentence on the spectrum, as a title ("13% more sites than expected; ...").
+const spectrumConclusion = r => { const s = r.headline && r.headline.spectrum;
+  return s && s.text ? s.text.charAt(0).toUpperCase() + s.text.slice(1) : null; };
+
 function spectrum() {
   const r = R(), sp = r.spectrum || {}, f = est(r, 'spectrum', 'fp_per_mb');
   const notes = [];
@@ -1269,31 +1372,18 @@ function spectrum() {
   $('spec_note').innerHTML = `<ul class="notes">${notes.map(x => `<li>${x}</li>`).join('')}</ul>`;
   table('spec_pruned', (sp.pruned || []).map(p => ({sample: p.sample, close_pairs: p.pairs, relationships: p.relationships.join('; '), missing_genotypes: p.missing})), null, select);
   if (f) { const d = f.details;
+    // The shape divergence (KL, bits per site) is in the hover; the title says what the bars show.
+    const kl = `shape divergence ${fmt(d.shape_kl_bits, 4)} bits per site (Kullback-Leibler, whole spectrum)`;
     draw('spec_ratio', [{type: 'bar', x: d.bins, y: d.ratio, marker: {color: d.ratio.map(x => Math.abs(Math.log(x)) > 0.2 ? C.rust : C.petrol)},
-        name: 'observed', text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false, hovertemplate: 'individuals %{x}: observed / expected %{y:.2f}<extra></extra>'},
+        name: 'observed', text: d.ratio.map(x => fmt(x, 2)), textposition: 'outside', cliponaxis: false,
+        hovertemplate: `individuals %{x}: observed / expected %{y:.2f}<br>${kl}<extra></extra>`},
         ...(d.neutral_ratio ? [neutralTrace(d.bins, d.neutral_ratio)] : [])],
-      base(`Shape: KL ${fmt(d.shape_kl_bits, 4)} bits per site · scale ${fmt(d.scale_ratio, 3)}`, {showlegend: !!d.neutral_ratio, bargap: 0.35,
+      base(spectrumConclusion(r) || `Observed over expected sites · scale ${fmt(d.scale_ratio, 3)} (observed over expected number of sites)`, {showlegend: !!d.neutral_ratio, bargap: 0.35,
         shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
         xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('observed / expected (same total)')}}));
-    if (d.curve) { const v = d.curve, span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
-      const line = (y, name, style) => ({x: v.carriers, y, name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
-        hovertemplate: `${name}, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>`});
-      draw('spec_counts', [
-        line(v.expected, 'expected', {color: C.petrol, dash: 'dash'}),
-        line(v.fitted, 'fitted (errors and misses)', {color: GREY}),
-        line(v.neutral, 'neutral, constant size', {color: C.teal, dash: 'dot'}),
-        {x: v.carriers, y: v.observed, name: 'observed', mode: 'markers', customdata: span, marker: {color: C.rust, size: 8, line: {width: 1, color: '#FFFFFF'}},
-          hovertemplate: 'observed, individuals %{customdata}: %{y:.3g} sites per Mb per number of individuals<extra></extra>'}],
-        base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'log'},
-          yaxis: {title: axisTitle('sites per Mb per number of individuals'), type: 'log', exponentformat: 'power'}}));
-      specFraction(v, d, r);
-    } else { empty('spec_fraction', 'Shares of variants need a report from vcq with the plotting curve (JSON schema 11 or later).');
-    draw('spec_counts', [
-      {x: d.bins, y: d.expected_per_mb, name: 'expected', mode: 'lines', line: {color: C.petrol, dash: 'dash', width: 2}},
-      {x: d.bins, y: d.fitted_per_mb, name: 'fitted (errors and misses)', mode: 'lines', line: {color: GREY, width: 2}},
-      ...(d.neutral_per_mb ? [{x: d.bins, y: d.neutral_per_mb, name: 'neutral, constant size', mode: 'lines', line: {color: C.teal, dash: 'dot', width: 2}}] : []),
-      {x: d.bins, y: d.observed_per_mb, name: 'observed', mode: 'markers', marker: {color: C.rust, size: 9, line: {width: 1, color: '#FFFFFF'}}}],
-      base('Sites per Mb by number of individuals with the variant', {xaxis: {title: axisTitle(individualsTitle(d.n, d.people, r.meta)), type: 'category'}, yaxis: {title: axisTitle('sites per Mb'), type: 'log'}})); }
+    specCounts('spec_counts', d, r);
+    if (d.curve) specFraction(d.curve, d, r);
+    else empty('spec_fraction', 'Shares of variants need a report from vcq with the plotting curve (JSON schema 11 or later).');
     table('spec_labels', (d.by_label || []).map(x => ({label: x.label, gnomad_group: x.group || '', people: x.people, status: x.status,
       fp_per_mb: x.fp_per_mb, sensitivity: x.sensitivity, shape_kl_bits: x.shape_kl_bits, scale_ratio: x.scale_ratio})));
     $('spec_labels_note').innerHTML = (d.by_label || []).length ? '' : '<p class="notice">Fits by ancestry label need a gnomAD bundle and inferred ancestry.</p>';
@@ -1306,15 +1396,15 @@ function residuals() {
   const r = R();
   const resid = (id, key, title) => {
     const rows = r.samples.filter(x => x[key] != null);
-    if (!rows.length) return empty(id, 'Needs a gnomAD bundle, inferred ancestry, and at least three chromosomes.');
+    if (!rows.length) return empty(id, '');  // needs a gnomAD bundle, inferred ancestry and three chromosomes
     const labels = [...new Set(rows.map(x => x.ancestry))].sort();
     const traces = labels.map(l => { const g = rows.filter(x => x.ancestry === l);
       return {type: 'box', name: l, y: g.map(x => x[key]), boxpoints: 'all', jitter: 0.5, pointpos: 0, customdata: g.map(x => x.sample),
-        text: g.map(x => `${x.sample} (${x.expectation_group})`), hovertemplate: '%{text}: %{y:.1f} SE<extra></extra>',
+        text: g.map(x => `${x.sample} (${x.expectation_group})`), hovertemplate: '%{text}: %{y:.1f} standard errors<extra></extra>',
         marker: {size: 5, color: ANCESTRY_COLOURS[l] || INK, opacity: 0.7}, line: {color: ANCESTRY_COLOURS[l] || INK, width: 1.5}, fillcolor: 'rgba(0,0,0,0)'}; });
     const sel = rows.find(x => x.sample === selected);
     if (sel) traces.push({type: 'scatter', mode: 'markers', name: 'selected', x: [sel.ancestry], y: [sel[key]], hoverinfo: 'skip', marker: SELECTED_MARKER});
-    draw(id, traces, base(title, {showlegend: false, yaxis: {title: axisTitle('observed − expected, in jackknife SE'), zeroline: true, zerolinecolor: C.axis}}));
+    draw(id, traces, base(title, {showlegend: false, yaxis: {title: axisTitle('observed − expected, in standard errors'), zeroline: true, zerolinecolor: C.axis}}));
     $(id).removeAllListeners && $(id).removeAllListeners('plotly_click');
     $(id).on('plotly_click', ev => select(ev.points[0].customdata));
   };
@@ -1352,16 +1442,120 @@ function sharing() {
     rare_sharing: p.rare_sharing, private_sharing: p.private_sharing, private_calls: p.private_calls})), null, select);
 }
 
-// Five tabs. Each draws every view it holds, so a selection made in one view
-// shows in the others when the tab is redrawn.
+// The Summary tab: the run's answer from the headline block (vcq.headline.build),
+// laid out as the terminal summary lays it out (RunResult._headline_summary).
+// Every number shown is in the headline; this only formats it.
+const PREDATES_SUMMARY = 'This report predates the summary; rerun vcq to get it.';
+const pct = (x, d = 0) => x == null ? '–' : `${(100 * x).toFixed(d)}%`;
+// A count of calls: whole numbers from one up, one decimal below (as the terminal prints them).
+const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() : x.toFixed(1);
+const capital = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+// Controls lead the recall line with a count only when this many were scored (vcq.headline.MIN_CONTROLS).
+const MIN_CONTROLS = 10;
+function summary() {
+  const r = R(), h = r.headline, m = r.meta;
+  const show = (key, html) => { $(`summary_${key}`).innerHTML = html || ''; $(`summary_${key}_row`).classList.toggle('is-hidden', !html); };
+  const parts = ['precision', 'recall', 'spectrum', 'not_measured', 'flags'];
+  if (!h) {
+    $('summary_note').innerHTML = `<p class="notice">${PREDATES_SUMMARY}</p>`;
+    $('summary_cohort').innerHTML = '';
+    parts.forEach(k => show(k, ''));
+    $('summary_views').classList.toggle('is-hidden', true);
+    ['summary_spectrum_plot', 'summary_fp', 'summary_sens'].forEach(id => empty(id, ''));
+    table('summary_table', []);
+    return;
+  }
+  $('summary_note').innerHTML = '';
+  $('summary_views').classList.toggle('is-hidden', false);
+
+  // Who is in the cohort.
+  const c = h.cohort, n = c.n_samples;
+  const sex = Object.entries(c.sex).filter(([k, v]) => v || k !== 'unknown').map(([k, v]) => `${k} ${pct(c.sex_fraction[k])} (${count(v)})`).join(', ');
+  const anc = Object.entries(c.ancestry_fraction).sort((a, b) => b[1] - a[1]).map(([k, f]) => `${escHTML(k)} ${f > 0 && f < 0.005 ? '&lt;1%' : pct(f)}`).join(', ');
+  $('summary_cohort').innerHTML = `${count(n)} sample${n === 1 ? '' : 's'}, ${escHTML(m.assay || 'genome')}`
+    + (n && sex ? `. Sex: ${sex}` : '') + (anc ? `. Ancestry: ${anc}` : '') + '.';
+
+  // Precision: the spread of the methods' false calls per sample, then whether they agree.
+  const p = h.precision, rng = p.range, alsoHTML = html => `<div class="also">${html}</div>`, also = t => t ? alsoHTML(escHTML(t)) : '';
+  let answer;
+  if (rng == null) answer = 'False calls per sample not measured: no false-positive estimator ran.';
+  else if (Array.isArray(rng)) answer = `<span class="big">${calls(rng[0])} to ${calls(rng[1])}</span> false calls per sample, the range of the methods' estimates`;
+  else if (typeof rng === 'object') answer = `<span class="big">At most ${calls(rng.at_most)}</span> false calls per sample (every method's interval reaches zero; this is the smallest upper end)`;
+  else { const one = p.rows.find(x => !x.tags.includes('uninformative'));
+    answer = `<span class="big">~${calls(rng)}</span> false calls per sample (${calls(one.per_sample_low)} to ${calls(one.per_sample_high)}), from ${escHTML(one.label)}`; }
+  show('precision', answer + also(p.agreement.text) + (p.hemizygous ? also(capital(p.hemizygous.text) + '.') : ''));
+
+  // Recall: one method leads; the near-miss note; the other readings.
+  const rec = h.recall, ch = rec.chosen;
+  let lead = escHTML(rec.text);
+  if (ch && ch.estimator === 'controls' && ch.n_scored >= MIN_CONTROLS) {
+    lead = `<span class="big">${count(ch.n_found)} of ${count(ch.n_scored)}</span> ${escHTML(ch.label)} found (${pct(ch.value)}, ${pct(ch.low)} to ${pct(ch.high)})`;
+    const near = ch.n_missed_nearby || 0;
+    if (near) lead += `; ${near} miss${near === 1 ? ' has' : 'es have'} a call nearby`
+      + (ch.recall_setting_aside_nearby != null ? ` (recall ${pct(ch.recall_setting_aside_nearby)} setting those aside)` : '');
+  }
+  const others = rec.others.map(x => `${escHTML(x.label)} ${x.tags.includes('lower bound only') ? `at least ${pct(x.low)}` : pct(x.value)}`);
+  show('recall', lead + (others.length ? alsoHTML(`Also: ${others.join('; ')}`) : ''));
+
+  // The frequency spectrum against the expectation.
+  const s = h.spectrum;
+  show('spectrum', s.status === 'not run' ? `Not run${s.reason !== 'not run' ? ` (${escHTML(s.reason)})` : ''}.`
+    : `${escHTML(capital(s.text))}${s.not_covered.length ? `; gnomAD does not cover ${s.not_covered.map(escHTML).join(', ')}` : ''}.`);
+  show('not_measured', h.not_measured.length ? `<ul>${h.not_measured.map(x => `<li>${escHTML(capital(x.text))}.</li>`).join('')}</ul>` : '');
+  // Missing singletons lead every tab in the red-flag strip above; they are not repeated here.
+  const sg = m.singletons, flags = h.red_flags.filter(f => !(sg && sg.flagged && f === sg.reason));
+  show('flags', flags.length ? `<ul>${flags.map(f => `<li>${escHTML(f)}</li>`).join('')}</ul>` : 'None: no duplicate, related or outlier samples flagged.');
+
+  // The spectrum plot, titled with the headline's conclusion.
+  const f = est(r, 'spectrum', 'fp_per_mb');
+  $('summary_spectrum_block').classList.toggle('is-hidden', !(f && f.details));
+  if (f && f.details) specCounts('summary_spectrum_plot', f.details, r, spectrumConclusion(r) || undefined);
+  else empty('summary_spectrum_plot', '');
+
+  // Each method's estimate with its interval, labelled in plain words.
+  const firstSentence = t => t ? (t.match(/^.*?\.(?=\s|$)/) || [t])[0] : null;
+  methods('summary_fp', p.rows, x => x.per_sample, x => x.per_sample_low, x => x.per_sample_high, calls,
+    firstSentence(p.agreement.text) || 'False calls per sample, by method', 'false calls per sample', {rangemode: 'tozero'});
+  methods('summary_sens', [...(ch ? [ch] : []), ...rec.others], x => x.value, x => x.low, x => x.high, x => pct(x, 1),
+    ch ? rec.text : 'Recall, by method', 'recall: share of real non-reference genotypes called', {tickformat: '.0%'}, ch);
+  table('summary_table', p.rows.map(x => ({method: x.label, false_calls_per_sample: x.per_sample, low: x.per_sample_low, high: x.per_sample_high,
+    'per_1,000_calls': x.per_1000_calls, share_of_private_calls: x.private_share, tags: x.tags.join(', '), estimator: x.estimator, value_per_mb: x.value})),
+    ['method', 'false_calls_per_sample', 'per_1,000_calls', 'share_of_private_calls', 'tags'], null,
+    {rowKey: 'estimator', cell: {method: x => escHTML(x.method), false_calls_per_sample: x => `${fmt(x.false_calls_per_sample, 1)} (${fmt(x.low, 1)} to ${fmt(x.high, 1)})`,
+      'per_1,000_calls': x => fmt(x['per_1,000_calls'], 1), share_of_private_calls: x => pct(x.share_of_private_calls), tags: x => escHTML(x.tags)}});
+}
+// One row per method with its 95% interval, labelled by its plain name. A
+// hollow marker carries status tags (named in the hover); the method leading
+// the recall line (lead) is drawn in rust.
+function methods(id, rows, val, lo, hi, show, title, unit, xaxis = {}, lead = null) {
+  if (!rows.length) return empty(id, '');
+  const hover = x => `<b>${escHTML(x.label)}</b>: ${show(val(x))} (${show(lo(x))} to ${show(hi(x))})`
+    + (x === lead ? '<br>leads the recall line' : '') + (x.tags.length ? `<br>${x.tags.map(escHTML).join(', ')}` : '');
+  const trace = (v, name, color) => ({type: 'scatter', mode: 'markers', name, x: v.map(val), y: v.map(x => x.label),
+    error_x: {type: 'data', symmetric: false, array: v.map(x => hi(x) - val(x)), arrayminus: v.map(x => val(x) - lo(x)), color, thickness: 2, width: 5},
+    marker: {size: 12, color: v.map(x => x.tags.length ? '#FFFFFF' : color), line: {width: 2, color}}, text: v.map(hover), hoverinfo: 'text', cliponaxis: false});
+  const traces = (lead ? [trace([lead], 'leads the recall line', C.rust), trace(rows.filter(x => x !== lead), 'other methods', C.petrol)]
+    : [trace(rows, 'methods', C.petrol)]).filter(t => t.x.length);
+  if (rows.some(x => x.tags.length)) traces.push({type: 'scatter', mode: 'markers', name: 'hollow: status tags (hover)', x: [null], y: [null],
+    marker: {size: 12, color: '#FFFFFF', line: {width: 2, color: C.muted}}});
+  const names = rows.map(x => x.label);
+  draw(id, traces, base(title, {xaxis: {title: axisTitle(unit), ...xaxis},
+    yaxis: {autorange: 'reversed', type: 'category', categoryorder: 'array', categoryarray: names, gridcolor: C.grid, showline: false, ticks: ''},
+    margin: {l: 230, r: 18, t: 44, b: 60}, height: Math.max(300, 150 + 46 * names.length)}));
+}
+
+// Six tabs, Summary first. Each draws every view it holds, so a selection made
+// in one view shows in the others when the tab is redrawn.
 const TABS = {
+  summary,
   'genome-summary': genome,
   'sample-summary'() { samples(); ancestry(); residuals(); },
   'popgen-summary'() { spectrum(); frequency(); },
   relatedness() { relatedness(); sharing(); },
-  'error-profiles'() { overview(); controls(); transmission(); },
+  'error-profiles'() { overview(); controls(); transmission();
+    $('direct_block').classList.toggle('is-hidden', !est(R(), 'controls') && !est(R(), 'transmission', 'fp_per_mb')); },
 };
-const TAB_LABELS = {'genome-summary': 'Genome summary', 'sample-summary': 'Sample Summary', 'popgen-summary': 'Popgen Summary',
+const TAB_LABELS = {summary: 'Summary', 'genome-summary': 'Genome summary', 'sample-summary': 'Sample Summary', 'popgen-summary': 'Popgen Summary',
   relatedness: 'Relatedness', 'error-profiles': 'Error Profiles'};
 // Deep links made for older tab names still land on the tab that now holds the view.
 const TAB_ALIASES = {overview: 'error-profiles', controls: 'error-profiles', transmission: 'error-profiles', errors: 'error-profiles',
@@ -1388,9 +1582,10 @@ function init() {
   });
   ['sx', 'sy'].forEach((id, k) => { $(id).innerHTML = METRICS.map(mm => `<option>${mm}</option>`).join(''); $(id).value = METRICS[k === 0 ? 0 : 3]; $(id).onchange = render; });
   $('sc').onchange = render;
-  // Deep links: report.html#popgen-summary (an old "#tab:callset" link still opens the tab).
+  // Deep links: report.html#popgen-summary (an old "#tab:callset" link still opens the tab);
+  // with no tab named, the Summary.
   const fromHash = () => { const want = decodeURIComponent(location.hash.slice(1)).split(':')[0], t = TAB_ALIASES[want] || want;
-    return names.includes(t) ? t : 'genome-summary'; };
+    return names.includes(t) ? t : 'summary'; };
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('hashchange', () => { const t = fromHash(); if (t !== tab) show(t); });
   show(fromHash());
 }

@@ -195,7 +195,7 @@ def test_novel_sites_in_difficult_regions_are_listed_after_the_main_slice(novelt
         )
         assert done.returncode == 0, done.stderr
         assert (
-            f"{len(outside):,} novel variants in the main slice are listed in novel_sites.tsv, "
+            f"{len(outside):,} novel variants in the rest of the analysed region are listed in novel_sites.tsv, "
             f"which also lists {len(inside):,} in difficult regions"
         ) in done.stdout
 

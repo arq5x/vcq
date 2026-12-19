@@ -238,6 +238,20 @@ def test_missing_singletons_lead_the_summary(result):
 
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_summary_tab_reads_the_headline(result, tmp_path):
+    """The Summary tab leads with false calls per sample and the recall line, from ``headline``."""
+    result.write(str(tmp_path))
+    path = tmp_path / "report.json"
+    head = result.headline
+    precision = _report_js("report_smoke.js", path, "summary_precision")
+    assert "false calls per sample" in precision and head["precision"]["agreement"]["text"] in precision
+    recall = _report_js("report_smoke.js", path, "summary_recall")
+    assert head["recall"]["chosen"]["label"] in recall
+    table = _report_js("report_smoke.js", path, "summary_table")
+    assert all(row["label"] in table for row in head["precision"]["rows"])
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
 def test_report_leads_with_missing_singletons(result, tmp_path):
     """A flagged callset gets a banner above the tabs, on every tab (decision 0018)."""
     import subprocess
@@ -330,12 +344,12 @@ def _report_js(script, report, show=None):
 
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
 def test_report_lists_difficult_regions(difficult_json):
-    """The difficult-regions table lists the main slice and the user's regions, documented and exportable."""
+    """The difficult table lists the rest of the analysed region and the user's regions, documented, exportable."""
     data = json.loads(difficult_json.read_text())
     assert data["difficult"]["status"] == "on" and data["difficult"]["reference"] == "main slice"
     shown = _report_js("report_smoke.js", difficult_json, "difficult_rows")
-    assert "Main slice" in shown and "Test locus" in shown and "segdup" in shown
-    assert "vs main slice" in shown and "vs gnomAD" not in shown
+    assert "Rest of the analysed region" in shown and "Test locus" in shown and "segdup" in shown
+    assert "vs rest of the analysed region" in shown and "vs gnomAD" not in shown and "main slice" not in shown
     # Docs are named, not linked: a link would break from the output folder.
     assert "see docs/difficult-regions.md#sim-locus-testloc" in shown and "href" not in shown
     _report_js("report_docs.js", difficult_json)
@@ -356,7 +370,7 @@ def test_report_difficult_against_gnomad(difficult_json, tmp_path):
     path = tmp_path / "report.json"
     path.write_text(json.dumps(data))
     shown = _report_js("report_smoke.js", path, "difficult_rows")
-    assert "vs gnomAD" in shown and "vs main slice" not in shown and "Test locus" in shown
+    assert "vs gnomAD" in shown and "vs rest of" not in shown and "Test locus" in shown
     # The PASS view is the default, but intervals, bins and samples count every call: they say so.
     assert "ratio vs gnomAD (all calls)" in _report_js("report_smoke.js", path, "difficult_intervals_note")
     assert "all calls" not in _report_js("report_smoke.js", difficult_json, "difficult_intervals_note")
