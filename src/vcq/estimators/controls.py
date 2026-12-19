@@ -66,6 +66,7 @@ def classify(
 @register
 class PositiveControls:
     name = "controls"
+    label = "positive controls"
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

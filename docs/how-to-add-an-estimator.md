@@ -41,6 +41,7 @@ from vcq.estimators.base import (
 @register
 class MyMethod:
     name = "my_method"                 # stable identifier; appears in outputs
+    label = "my method in plain words" # shown beside the name in the summary
     demography = Dependence.NONE       # NONE, LOW, or HIGH
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

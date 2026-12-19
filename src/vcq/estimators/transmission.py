@@ -36,6 +36,7 @@ MIN_COMMON, MIN_RARE = 200, 50
 @register
 class Transmission:
     name = "transmission"
+    label = "transmission in trios"
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

@@ -61,6 +61,7 @@ def fit_curve(n: np.ndarray, observed: np.ndarray, thinned: np.ndarray) -> tuple
 @register
 class Rarefaction:
     name = "rarefaction"
+    label = "gnomAD discovery curve"
     demography = Dependence.HIGH
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

@@ -10,7 +10,7 @@ import pathlib
 
 import pytest
 
-from vcq.estimators.base import all_estimators
+from vcq.estimators.base import all_estimators, labels
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NAMES = sorted(e.name for e in all_estimators())
@@ -51,3 +51,10 @@ def test_estimator_declares_metadata(name):
     estimator = next(e for e in all_estimators() if e.name == name)
     assert estimator.demography is not None
     assert estimator.estimate.__doc__ or type(estimator).__module__
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_estimator_has_a_plain_label(name):
+    estimator = next(e for e in all_estimators() if e.name == name)
+    assert isinstance(estimator.label, str) and estimator.label.strip()
+    assert labels()[name] == estimator.label

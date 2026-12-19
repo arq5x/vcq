@@ -91,6 +91,7 @@ class Estimate:
         d = asdict(self)
         d["quantity"] = self.quantity.value
         d["demography"] = self.demography.value
+        d["label"] = labels().get(self.estimator, self.estimator)
         return d
 
 
@@ -205,6 +206,7 @@ class Estimator(Protocol):
     """Implement this to add an estimator."""
 
     name: str
+    label: str
     demography: Dependence
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
@@ -238,6 +240,19 @@ def all_estimators() -> list[Estimator]:
             except Exception:  # a broken plugin must not break the run
                 continue
     return [cls() for cls in _REGISTRY.values()]
+
+
+def labels() -> dict[str, str]:
+    """Plain-language label of every registered estimator, by name.
+
+    An estimator without a ``label`` attribute (a third-party plugin written
+    before labels existed) is labelled by its name. Plugins appear once
+    :func:`all_estimators` has loaded them, as every run does; this function
+    does not scan entry points itself because :meth:`Estimate.to_dict` calls it.
+    """
+    import vcq.estimators  # noqa: F401  (registers the built-ins)
+
+    return {name: getattr(cls, "label", name) or name for name, cls in _REGISTRY.items()}
 
 
 def caveat_if_no_singletons(ctx: Context, estimates: list[Estimate]) -> list[Estimate]:

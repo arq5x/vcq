@@ -24,6 +24,7 @@ from vcq.scan.sketch import MALE
 @register
 class HemizygousHets:
     name = "hemizygous"
+    label = "hemizygous X calls"
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

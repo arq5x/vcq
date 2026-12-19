@@ -99,6 +99,7 @@ def clusters(pairs) -> list[np.ndarray]:
 @register
 class RareSharing:
     name = "sharing"
+    label = "concordance in duplicates and relatives"
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

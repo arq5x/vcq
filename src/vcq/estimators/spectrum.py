@@ -143,6 +143,7 @@ def _finite(x: float) -> float | None:
 @register
 class SpectrumFit:
     name = "spectrum"
+    label = "gnomAD frequency-spectrum fit"
     demography = Dependence.HIGH
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

@@ -45,6 +45,7 @@ def mixture_fraction(test: np.ndarray, real: np.ndarray, error: np.ndarray, iter
 @register
 class AlleleFractionMixture:
     name = "allele_fraction"
+    label = "allele balance of rare hets"
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:

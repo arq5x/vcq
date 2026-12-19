@@ -75,6 +75,7 @@ def _ratio(p: float | None) -> float | None:
 @register
 class TiTvMixture:
     name = "titv"
+    label = "Ti/Tv of singletons"
     demography = Dependence.LOW
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
