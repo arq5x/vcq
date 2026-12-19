@@ -16,8 +16,22 @@
   per-sample ratios), JSON `difficult`, and the exports
   `difficult_regions.tsv`, `difficult_intervals.tsv` and
   `difficult_samples.tsv`. Positive controls inside a region have status
-  `difficult region` and leave the main recall. The run summary lists the
-  Mb set aside per region.
+  `difficult region` and leave the main recall; the controls estimate's
+  details gain `n_difficult` and `difficult_recall` (recall of those
+  controls, `null` without any). The run summary lists the Mb set aside
+  per region.
+- **Main-slice counts.** With the split on, `meta.n_sites` counts the
+  main slice only, and genome window rows gain `main_bp` (main bases in
+  the window); windows with fewer than 5,000 main bases are dropped, as
+  exome windows with fewer target bases are. `meta.off_target_fraction`
+  (exome) counts records in both slices. `meta.novelty` describes the
+  main slice and gains `n_novel_sites_difficult`; `novel_sites.tsv` lists
+  the difficult regions' novel variants too, after the main slice's, with
+  a new `slice` column (`main` or `difficult`).
+- **Python API.** `vcq.run(difficult=[BED, ...], split=True)` mirror
+  `--difficult` and `--no-difficult`; `RunResult.difficult` holds the
+  table; `Context.difficult` gives estimators the regions set aside
+  (`None` with the split off).
 - **New options.** `--difficult BED` (repeatable; a fourth column names the
   category) and `--no-difficult` on `vcq run`, `vcq bundle gnomad` and
   `vcq bundle build`. `vcq regions [--build] [--difficult BED] [--targets
@@ -28,7 +42,9 @@
   aside, store the main slice's sums, and (gnomAD) expected calls per
   region, interval and bin. A run accepts a bundle with the same regions'
   fingerprint (with `--chroms`, the unrestricted one); an older bundle
-  turns the split off with a warning; a mismatched one is an error.
+  turns the shipped split off with a warning, but is an error with
+  `--difficult` BEDs; a mismatched one is an error. gnomAD bundle meta
+  records `n_difficult_sites`.
   Rebuild bundles to use the split.
 - **New metadata.** `meta.difficult` (status, fingerprint,
   `bundle_fingerprint`, sources, each region's Mb and `territory_mb`);

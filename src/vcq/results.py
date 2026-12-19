@@ -68,6 +68,14 @@ from vcq.scan.difficult import CATEGORIES
 #: ``main_x_mb`` and ``difficult_x_mb`` (X in full, PAR included), and each
 #: ``meta.difficult`` region's ``territory_mb`` (all analysed contigs);
 #: with the split on, every estimate and table is over the main slice;
+#: ``meta.territory.fingerprint`` is then the main territory's and
+#: ``meta.n_sites`` counts the main slice only (``meta.off_target_fraction``
+#: still counts both slices); genome window rows gain ``main_bp`` and
+#: windows with fewer than 5,000 main bases are dropped; the controls
+#: estimate's details gain ``n_difficult`` and ``difficult_recall``, and its
+#: table the status ``difficult region``; ``meta.novelty`` gains
+#: ``n_novel_sites_difficult`` (its other counts are the main slice's) and
+#: ``novel_sites.tsv`` a ``slice`` column (``main``, ``difficult``);
 #: ``meta.bundle_unseen_contigs`` lists contigs a run scanned that its panel bundle did not.
 SCHEMA_VERSION = 16
 
