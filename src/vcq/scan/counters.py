@@ -429,6 +429,8 @@ class Accumulator:
             )
 
         self.counters = counters()
+        # The difficult slice's full Counters is kept for per-stratum estimates
+        # to come (docs/decisions/0026); no estimator reads it today.
         self.difficult: Counters | None = None
         self.tallies: RegionTallies | None = None
         if config.difficult is not None:

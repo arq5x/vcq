@@ -57,6 +57,10 @@ def lookup(index: FlatIndex, chrom: str, pos: int) -> int | None:
 def interval_of(regions: tuple[Region, ...], region_index: int, chrom: str, pos: int) -> int | None:
     """Flat index of the interval of ``regions[region_index]`` holding ``chrom:pos``.
 
+    A one-off helper (tests use it): it rebuilds the region's index on every
+    call. The scan builds each index once (:func:`flat_index`) and calls
+    :func:`lookup`.
+
     Parameters
     ----------
     regions

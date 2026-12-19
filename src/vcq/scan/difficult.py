@@ -93,9 +93,9 @@ class DifficultRegions:
 
         Columns are ``chrom start end [category [name [label]]]``. A missing
         category is ``user``. Fields split on tabs when the line has one (so a label
-        may hold spaces), else on whitespace. A line with a ``name`` always becomes
-        ``locus:<name>``, whatever its category column. A ``name`` makes a ``locus:<name>`` region whose
-        label is the sixth column, else the name. BED is 0-based half-open.
+        may hold spaces), else on whitespace. A line with a ``name`` always becomes a
+        ``locus:<name>`` region, whatever its category column, labelled by the sixth
+        column, else the name. BED is 0-based half-open.
         ``track``, ``browser``, ``#`` and blank lines are skipped. Contigs the
         build does not analyse are dropped silently.
 

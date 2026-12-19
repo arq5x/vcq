@@ -130,3 +130,15 @@ def test_no_difficult_regions_means_no_split():
     acc.add(site("chr1", 100_000))
     assert acc.difficult is None and acc.tallies is None
     assert acc.counters.n_sites == 1
+
+
+def test_merge_covers_every_field():
+    """A field missing from ``_ARRAYS`` or ``_DICTS`` would not merge, so a parallel scan would lose it."""
+    from dataclasses import fields
+
+    from vcq.scan.tallies import RegionTallies
+
+    shape = {"n_regions", "n_samples", "ab_bins"}
+    names = {f.name for f in fields(RegionTallies)} - shape
+    assert set(RegionTallies._ARRAYS) | set(RegionTallies._DICTS) == names
+    assert not set(RegionTallies._ARRAYS) & set(RegionTallies._DICTS)

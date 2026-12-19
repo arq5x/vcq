@@ -22,7 +22,7 @@ from vcq.expectations.gnomad import LABEL_TO_GROUP
 from vcq.scan.ancestry import AncestryResult
 from vcq.scan.counters import Counters
 from vcq.scan.difficult import DifficultRegions
-from vcq.scan.tallies import RegionTallies, bin_width, interval_spans
+from vcq.scan.tallies import RegionTallies, bin_width, bundle_bin_key, interval_spans
 from vcq.scan.territory import Territory
 
 #: The page documenting every region; rows link to their entry on it.
@@ -259,7 +259,8 @@ def difficult_table(
             key=lambda row: (row["ratio"] is None, -(row["ratio"] or 0.0)),
         )
         bins[region.key] = [
-            _cell(names, cell, n, main_rate, status) for cell in _bin_cells(r, region, run_regions[r], tallies, mix)
+            _cell(names, cell, n, main_rate, status)
+            for cell in _bin_cells(r, regions.regions, run_regions[r], tallies, mix)
         ]
 
     return {
@@ -318,9 +319,10 @@ def _interval_cells(r, region, run_region: Territory, tallies, mix, index: dict[
     return cells
 
 
-def _bin_cells(r, region, run_region: Territory, tallies, mix) -> list[_Cell]:
+def _bin_cells(r, scan_regions, run_region: Territory, tallies, mix) -> list[_Cell]:
+    region = scan_regions[r]
     width = bin_width(region)
-    observed = {(core_name(chrom), b): v for (i, chrom, b), v in tallies.bins.items() if i == r}
+    observed = {bundle_bin_key(scan_regions, k)[1:]: v for k, v in tallies.bins.items() if k[0] == r}
     keys = set(observed)
     for core, iv in run_region.intervals.items():
         for start, end in iv:

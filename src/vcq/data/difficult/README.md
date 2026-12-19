@@ -38,7 +38,7 @@ in the files: vcq adds them from the build's configuration.
   gene lies inside its locus.
 
 Choices: GIAB stratifications v3.6 (the latest v3.x release, April 2025);
-GENCODE release 50 (June 2026); centromere and telomere flank 100,000 bp.
+GENCODE release 50; centromere and telomere flank 100,000 bp.
 
 ## Coverage (Mb)
 
