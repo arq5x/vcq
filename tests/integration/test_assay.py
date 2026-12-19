@@ -44,6 +44,24 @@ def test_exome_rates_use_target_mb(exome_run, genome_run):
     assert genome_run.meta["autosome_mb"] == pytest.approx(1.6)
 
 
+def test_off_target_fraction_counts_both_slices(tiny, tiny_kwargs, bed, genome_run, tmp_path):
+    """Records in targets inside a difficult region are on target: the denominator holds every scanned record."""
+    difficult = tmp_path / "d.bed"
+    difficult.write_text("chr1\t100000\t200000\tsegdup\n")  # half of chr1's targets
+    r = vcq.run(
+        tiny["modes"]["balanced"]["vcf"],
+        **tiny_kwargs | {"bundle": None},
+        assay="exome",
+        targets=bed,
+        padding=0,
+        difficult=[str(difficult)],
+    )
+    assert r.meta["difficult"]["status"] == "on"
+    total = genome_run.meta["n_sites"]  # every record, none off target, no split
+    assert r.meta["n_sites"] + r.meta["n_off_target"] < total  # meta.n_sites is the main slice only
+    assert r.meta["off_target_fraction"] == pytest.approx(r.meta["n_off_target"] / total)
+
+
 def test_exome_summary_names_the_territory(exome_run):
     text = exome_run.summary()
     assert "assay: exome, 0.4 Mb of targets (autosomes), 0.1 Mb (X)" in text

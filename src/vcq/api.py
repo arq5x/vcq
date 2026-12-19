@@ -306,7 +306,8 @@ def run(
             "difficult_x_mb": _x_mb(whole_territory.intersect(union)),
         }
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
-    off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay)
+    n_difficult_sites = result.difficult.n_sites if result.difficult is not None else 0
+    off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay, n_difficult_sites)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
     # Sampled genome modes keep whole-contig lengths on purpose (spec: genome numbers unchanged),
     # less any difficult bases.
@@ -1373,9 +1374,16 @@ def _chromosome_table(
             "gnomad_status": status}
 
 
-def _assay_checks(c: Counters, territory: Territory, assay: str) -> tuple[float | None, float | None]:
-    """Off-target share (None for a genome) and 1-kb bin occupancy (None for an exome); warns on oddities."""
-    total = c.n_sites + c.n_off_target
+def _assay_checks(
+    c: Counters, territory: Territory, assay: str, n_difficult_sites: int = 0
+) -> tuple[float | None, float | None]:
+    """Off-target share (None for a genome) and 1-kb bin occupancy (None for an exome); warns on oddities.
+
+    ``c`` is the main slice; ``n_difficult_sites`` counts the on-target
+    records in difficult regions, which belong in the off-target share's
+    denominator. Occupancy is over the main slice and its territory.
+    """
+    total = c.n_sites + n_difficult_sites + c.n_off_target
     off = c.n_off_target / total if assay == "exome" and total else None
     # Territory bp includes PAR, matching the bins counted; whole contigs for a genome run.
     kb = sum(int((iv[:, 1] - iv[:, 0] + 1).sum()) for iv in territory.intervals.values()) / 1000
