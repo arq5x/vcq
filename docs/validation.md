@@ -287,11 +287,19 @@ segdup 3.714 Mb, false_dup 0.124, centromere 0.004, telomere 0.075, par
   0.693, 95th percentile 2.408); 5q13 0.959 / 0.865, which averages
   SMN1/SMN2 dropout (0.232 at 70-71 Mb) with ordinary sequence. Every row
   is in decision 0026.
-- The run took 939 s with 4 threads against 181 s before. On chr22 alone
-  (one thread) the split cost nothing measurable (45.7 s with it, 48.5 s
-  without), so the difference is not the scan's region lookup; it was not
-  investigated further on a shared machine. `report.json` grew from 3.3 to
-  4.7 MB, `vcq.html` from 8.0 to 9.4 MB.
+- Timing, same callset and code, `--threads 4`, run one after the other on
+  2026-12-18 on a machine also running Microsoft Defender and Spotlight
+  indexing: with the split and the version 8 bundle, real 415.89 s, user
+  426.65 s, sys 27.77 s (load average 4.9 at start, 14.7 at end); with
+  `--no-difficult` and the version 7 bundle, real 807.36 s, user 407.92 s,
+  sys 30.39 s (load average 16.3 at start, 29.3 at end). Wall time is not
+  comparable across these runs; CPU time is, and the split costs about 5%
+  (426.65 against 407.92 s user). The first run with the split (941 s)
+  overlapped the slow test suite, and the 181 s of the decision 0025 run is
+  not comparable either (other load, no CPU time recorded). In both runs
+  real time is close to user time with 4 threads, so the run is mostly
+  serial or I/O-bound whatever the split (ROADMAP item 9).
+  `report.json` grew from 3.3 to 4.7 MB, `vcq.html` from 8.0 to 9.4 MB.
 
 Recorded in docs/decisions/0026-difficult-regions.md, with the open
 question of PASS-split counts for the spectrum fit and the residuals.

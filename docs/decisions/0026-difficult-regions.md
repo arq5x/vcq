@@ -198,11 +198,19 @@ all calls / PASS, share at filtered variants):
   variants it matches gnomAD. Per sample: median 1.384, 5th percentile
   0.794, 95th 1.668.
 
-The run took 939 s with 4 threads (the 0025 run: 181 s). A chr22-only run
-with one thread took 48.5 s with the old bundle (split off) and 45.7 s
-with the split, so the split's scan cost is not what changed; the cause
-was not established (the machine was shared). `report.json` grew from
-3.3 to 4.7 MB and `vcq.html` from 8.0 to 9.4 MB.
+Timing, same callset and code, `--threads 4`, run one after the other on
+2026-12-18 on a machine also running Microsoft Defender and Spotlight
+indexing: with the split and the version 8 bundle, real 415.89 s, user
+426.65 s, sys 27.77 s (load average 4.9 at start, 14.7 at end); with
+`--no-difficult` and the version 7 bundle, real 807.36 s, user 407.92 s,
+sys 30.39 s (load average 16.3 at start, 29.3 at end). Wall time is not
+comparable across these runs; CPU time is, and the split costs about 5%
+(426.65 against 407.92 s user). The first run with the split (941 s)
+overlapped the slow test suite, and the 181 s of the decision 0025 run is
+not comparable either (other load, no CPU time recorded). In both runs
+real time is close to user time with 4 threads, so the run is mostly
+serial or I/O-bound whatever the split (ROADMAP item 9).
+`report.json` grew from 3.3 to 4.7 MB and `vcq.html` from 8.0 to 9.4 MB.
 
 ## Open question: PASS-split counts for the spectrum and residuals
 

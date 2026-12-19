@@ -51,8 +51,8 @@ tested, and documented in this repository.
    1.068 and singletons 1.091 of gnomAD with 2.9% of its calls at
    filtered or absent variants. Also from 0026: look at the real GRCh38
    report's difficult-region bin tracks in a browser (only smoke-tested
-   with a stubbed DOM), and find why the full exome run took 939 s against
-   181 s before (a chr22 comparison showed no cost from the split).
+   with a stubbed DOM). The split costs about 5% CPU time on the exome
+   callset (426.65 against 407.92 s user).
 4. **Human bundle.** A gnomAD bundle can now be weighted by the cohort's
    inferred ancestry labels and the carrier spectrum is stratified by label
    (docs/expectations/gnomad.md). `vcq bundle gnomad` builds a bundle from
@@ -97,7 +97,9 @@ tested, and documented in this repository.
    instead of per-contig, one reused worker pool; move hot paths to numba
    with a pure-Python twin; consider a compiled reader; make the
    per-chromosome QC table divide by scanned (not whole-contig) length in
-   sampled modes.
+   sampled modes. On the 2,921-sample exome BCF with `--threads 4`, real
+   time is close to user time (415.89 s real, 426.65 s user; decision
+   0026), so the run is mostly serial or I/O-bound: find where.
 10. **Validation and release.** GIAB and pedigree truth against hap.py;
     documentation site; PyPI and Bioconda.
 
