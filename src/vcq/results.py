@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 
 from vcq.estimators.base import Estimate, Quantity, Skipped
+from vcq.novel import COLUMNS as NOVEL_COLUMNS
 from vcq.scan.difficult import CATEGORIES
 
 #: Version of the JSON written by :meth:`RunResult.to_dict`. Bump it when a
@@ -120,6 +121,10 @@ class RunResult:
         The difficult-regions table (:func:`vcq.difficult_table.difficult_table`),
         or ``{"status": "off: <reason>"}`` when the split is off. Added in
         schema 16.
+    novel
+        gnomAD-absent sites by likely cause (:func:`vcq.novel.summarize`),
+        or ``{"status": "off", "reason": ...}`` without a gnomAD bundle that
+        holds variant positions.
     """
 
     label: str
@@ -136,6 +141,7 @@ class RunResult:
     input: dict = field(default_factory=dict)
     spectrum: dict = field(default_factory=dict)
     difficult: dict | None = None
+    novel: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -162,6 +168,7 @@ class RunResult:
             "input": self.input,
             "spectrum": self.spectrum,
             "difficult": self.difficult,
+            "novel": self.novel,
         }
 
     # --------------------------------------------------------------- output
@@ -335,17 +342,17 @@ def _write_tsv(path: str, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def write_novel_sites(path: str, sites: list[tuple]) -> None:
+def write_novel_sites(path: str, rows: list[dict]) -> None:
     """Write variants absent from the gnomAD bundle, one per line, with a header.
 
-    Columns: ``chrom``, ``pos``, ``ref``, ``alt``, ``carriers`` (samples with
-    a non-reference genotype) and ``slice`` (``main``, or ``difficult`` for a
-    variant inside a difficult region). The header is written even when the
-    list is empty, so an empty file means "none", not "not checked". Each
-    entry is a ``NovelSite`` tuple followed by its slice; only the first five
-    fields and the slice are written for now.
+    Columns are :data:`vcq.novel.COLUMNS`: the site, ``carriers`` (samples
+    with a non-reference genotype), ``slice`` (``main``, or ``difficult``
+    for a variant inside a difficult region), the evidence
+    :func:`vcq.novel.classify` judged it on and its ``class``. ``None`` is
+    written as an empty cell. The header is written even when the list is
+    empty, so an empty file means "none", not "not checked".
     """
-    with open(path, "w") as out:
-        out.write("chrom\tpos\tref\talt\tcarriers\tslice\n")
-        for chrom, pos, ref, alt, carriers, *_, part in sites:
-            out.write(f"{chrom}\t{pos}\t{ref}\t{alt}\t{carriers}\t{part}\n")
+    with open(path, "w", newline="") as out:
+        writer = csv.DictWriter(out, fieldnames=list(NOVEL_COLUMNS), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)

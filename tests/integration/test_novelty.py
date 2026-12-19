@@ -129,6 +129,7 @@ def test_windows_are_compared_with_gnomad_and_split_by_status(novelty, tiny):
 def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):
     result = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", bundle=tiny["bundle"], window=200_000)
     assert result.meta["novelty"] is None
+    assert result.to_dict()["novel"] == {"status": "off", "reason": "no gnomAD bundle with variant positions"}
     assert result.chromosomes["gnomad_status"] is None
     assert result.meta["window_reference"] == "median window"  # tiny's bundle keeps no per-window sums
     assert "novel_per_mb" not in result.samples[0]
@@ -197,3 +198,58 @@ def test_novel_sites_in_difficult_regions_are_listed_after_the_main_slice(novelt
             f"{len(outside):,} novel variants in the main slice are listed in novel_sites.tsv, "
             f"which also lists {len(inside):,} in difficult regions"
         ) in done.stdout
+
+
+def _novel_rows(out_dir):
+    with open(out_dir / "novel_sites.tsv") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        return reader.fieldnames, list(reader)
+
+
+def test_absent_sites_are_classified_and_summarized(novelty, tiny, tmp_path):
+    from vcq.novel import CLASSES, COLUMNS
+
+    vcf, _, bundle, _ = novelty
+    result = vcq.run(vcf, build="sim", bundle=bundle, window=200_000)
+    result.write(str(tmp_path / "run"))
+    header, rows = _novel_rows(tmp_path / "run")
+    assert header == list(COLUMNS) and len(header) == 15
+    assert rows and {r["class"] for r in rows} <= set(CLASSES)
+    # A version 9 bundle has occupancy; a genome has no target edges.
+    assert all(r["gnomad_within_10bp"] in ("True", "False") for r in rows)
+    assert all(r["target_edge_distance"] == "" for r in rows)
+    assert all(int(r["hom_ref"]) + int(r["het"]) + int(r["hom_alt"]) <= len(tiny["samples"]) for r in rows)
+
+    novel = result.to_dict()["novel"]
+    assert novel["status"] == "on"
+    assert novel["recurrent_min_carriers"] == max(5, -(-len(tiny["samples"]) // 100))
+    assert sum(c["sites"] for c in novel["all"].values()) == result.meta["novelty"]["n_novel_sites"]
+    calls = sum(c["calls_per_sample"] for c in novel["all"].values())
+    n_calls = sum(int(r["carriers"]) for r in rows if r["slice"] == "main")
+    assert calls == pytest.approx(n_calls / len(tiny["samples"]), abs=1e-3)
+    recurrent = [r for r in rows if int(r["carriers"]) >= novel["recurrent_min_carriers"]]
+    assert sum(c["sites"] for c in novel["recurrent"].values()) == len(recurrent)
+
+
+def test_exome_rows_give_the_distance_to_the_nearest_target_edge(tiny_exome, tmp_path):
+    from vcq.novel import target_edge_distance
+
+    vcf = tiny_exome["modes"]["balanced"]["vcf"]
+    padded = Territory.from_bed(tiny_exome["targets"], tiny_exome["padding"], SIMULATED)
+    panel = [
+        {"nfe": (10, 20_000, 0), "total": (10, 20_000, 0), "variant": (s.chrom, s.pos, s.ref, s.alt)}
+        for s in _cohort_sites(vcf)
+        if s.pos % 2 == 0
+    ]
+    bundle = str(tmp_path / "exome_gnomad.json")
+    build_provider(panel, {"nfe": 1.0}, territory=padded).save(bundle)
+    result = vcq.run(vcf, build="sim", bundle=bundle, assay="exome", targets=tiny_exome["targets"],
+                     padding=tiny_exome["padding"])
+    assert result.novel["status"] == "on"
+    result.write(str(tmp_path / "run"))
+    _, rows = _novel_rows(tmp_path / "run")
+    assert rows
+    unpadded = Territory.from_bed(tiny_exome["targets"], 0, SIMULATED)
+    for r in rows:
+        assert int(r["target_edge_distance"]) == target_edge_distance(r["chrom"], int(r["pos"]), unpadded)
+    assert all(int(r["target_edge_distance"]) >= -tiny_exome["padding"] for r in rows)

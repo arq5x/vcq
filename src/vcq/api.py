@@ -359,13 +359,16 @@ def run(
 
     calls_per_mb = float((counters.het + counters.homalt).mean() / autosome_mb) if autosome_mb > 0 else 0.0
     extra = {}
+    novel = {"status": "off", "reason": "no gnomAD bundle with variant positions"}
     if config.known is not None:
         # Every novel variant is listed, those in difficult regions after the
         # main slice's, so setting regions aside hides none of them.
         difficult_novel = result.difficult.novel_sites if result.difficult is not None else []
-        extra["novel_sites"] = [(*s, "main") for s in counters.novel_sites] + [
-            (*s, "difficult") for s in difficult_novel
-        ]
+        extra["novel_sites"], novel = _novel_classes(
+            [(s, "main") for s in counters.novel_sites] + [(s, "difficult") for s in difficult_novel],
+            provider, Territory.from_bed(targets, 0, config.genome) if assay == "exome" else None,
+            len(samples),
+        )
     windows, window_reference = _window_table(
         counters, config, provider, territory, n_samples=len(samples),
         sampled=windows_scanned < windows_total,
@@ -431,6 +434,7 @@ def run(
         fit=assess([e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]),
         input=detection.to_dict(),
         difficult=difficult_summary,
+        novel=novel,
         _extra=extra,
     )
 
@@ -1161,6 +1165,22 @@ def _sample_table(
         if novelty:
             rows[-1]["novel_per_mb"] = round(float(novel_per_mb[i]), 3)
     return rows
+
+
+def _novel_classes(sites: list, provider, targets: Territory | None, n_samples: int) -> tuple[list[dict], dict]:
+    """Classify gnomAD-absent sites (:func:`vcq.novel.classify`) and summarize the main slice.
+
+    ``sites`` are ``(NovelSite, slice)`` pairs, both slices together so a
+    split variant straddling a region edge still finds its neighbour.
+    ``targets`` are the unpadded capture targets on exomes, else ``None``.
+    Returns the rows for ``novel_sites.tsv`` and the ``novel`` block.
+    """
+    from vcq.expectations.gnomad import GnomadProvider
+    from vcq.novel import classify, summarize
+
+    within = provider.gnomad_within if isinstance(provider, GnomadProvider) else None
+    rows = classify(sites, within, targets)
+    return rows, summarize(rows, n_samples)
 
 
 def _novelty(
