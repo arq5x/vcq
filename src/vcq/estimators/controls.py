@@ -24,9 +24,9 @@ from vcq.scan.reader import HET, HOM_ALT, HOM_REF
 
 _GENOTYPE = {"0/1": HET, "1/1": HOM_ALT}
 _WRITTEN = {HET: "0/1", HOM_ALT: "1/1"}
-#: Statuses that are not misses by the caller, so stay out of recall.
 #: A missed control with a call this close (bases) in its sample is "nearby".
 NEARBY_BP = 5
+#: Statuses that are not misses by the caller, so stay out of recall.
 _SET_ASIDE = ("sample absent", "outside targets", "reference differs", "difficult region")
 
 
@@ -105,7 +105,7 @@ class PositiveControls:
                 in_difficult.append(status.startswith("detected"))
                 status = "difficult region"
             missed = not status.startswith("detected") and status not in _SET_ASIDE
-            if missed and status != "sample absent" and any(abs(call[0] - row["pos"]) <= NEARBY_BP for call in nearby):
+            if missed and any(abs(call[0] - row["pos"]) <= NEARBY_BP for call in nearby):
                 n_missed_nearby += 1
             table.append({
                 "sample": row["sample"], "chrom": row["chrom"], "pos": row["pos"],
