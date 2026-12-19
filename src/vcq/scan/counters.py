@@ -71,6 +71,10 @@ def variant_class(ref: str, alt: str) -> str:
 #: can still be matched to it (docs/decisions/0024).
 CONTROL_FLANK = 100
 
+#: ``(chrom, pos, ref, alt, carriers, hom_ref, het, hom_alt, het_alt_reads,
+#: het_total_reads)`` for one gnomAD-absent site (see ``Counters.novel_sites``).
+NovelSite = tuple[str, int, str, str, int, int, int, int, int, int]
+
 
 @dataclass
 class ControlSet:
@@ -241,9 +245,14 @@ class Counters:
         ad_alt)`` (AD ``-1`` without AD). Lists from disjoint parts of the
         file concatenate; the order of calls carries no meaning.
     novel_sites
-        ``(chrom, pos, ref, alt, carriers)`` for every analysed site absent
-        from ``RunConfig.known`` with at least one non-reference genotype,
-        on the autosomes and X. A list, not a count: merging concatenates.
+        :data:`NovelSite` for every analysed site absent from
+        ``RunConfig.known`` with at least one non-reference genotype, on the
+        autosomes and X: ``(chrom, pos, ref, alt, carriers, hom_ref, het,
+        hom_alt, het_alt_reads, het_total_reads)``. The three genotype
+        counts are over the counted genotypes (merged input reads unknowns
+        as hom-ref); the read sums are over het carriers (missing AD counts
+        as 0, and both are 0 without AD). A list, not a count: merging
+        concatenates.
     private_inf, private_shared, rare_shared_inf, rare_shared, rare_alt, rare_alt_sq
         Rare-variant sharing per relative pair (``Pedigree.relatives``) and
         direction, shape ``(n_pairs, 2)``; direction 0 reads the pair as
@@ -308,7 +317,7 @@ class Counters:
     class_sites: dict[str, int] = field(default_factory=lambda: dict.fromkeys(VARIANT_CLASSES, 0))
     control_obs: dict[int, tuple[int, int, int]] = field(default_factory=dict)
     control_nearby: dict[int, list[tuple[int, str, str, int, int, int]]] = field(default_factory=dict)
-    novel_sites: list[tuple[str, int, str, str, int]] = field(default_factory=list)
+    novel_sites: list[NovelSite] = field(default_factory=list)
     n_sites: int = 0
     n_skipped: int = 0
     n_off_target: int = 0
@@ -608,7 +617,17 @@ class Accumulator:
         if novel:
             n_carriers = int(nonref.sum())
             if n_carriers:
-                c.novel_sites.append((site.chrom, site.pos, site.ref, site.alt, n_carriers))
+                is_het = g == HET
+                alt_reads = total_reads = 0
+                if has_ad:
+                    ad_ref = np.maximum(site.ad_ref[is_het], 0)
+                    ad_alt = np.maximum(site.ad_alt[is_het], 0)
+                    alt_reads, total_reads = int(ad_alt.sum()), int(ad_ref.sum() + ad_alt.sum())
+                c.novel_sites.append((
+                    site.chrom, site.pos, site.ref, site.alt, n_carriers,
+                    int((g == HOM_REF).sum()), int(is_het.sum()), int((g == HOM_ALT).sum()),
+                    alt_reads, total_reads,
+                ))
         found = het, nonref, g, novel, gnomad_filtered
 
         # Non-PAR X is kept apart: its hets feed the hemizygous estimator and

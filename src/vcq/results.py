@@ -335,15 +335,17 @@ def _write_tsv(path: str, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def write_novel_sites(path: str, sites: list[tuple[str, int, str, str, int, str]]) -> None:
+def write_novel_sites(path: str, sites: list[tuple]) -> None:
     """Write variants absent from the gnomAD bundle, one per line, with a header.
 
     Columns: ``chrom``, ``pos``, ``ref``, ``alt``, ``carriers`` (samples with
     a non-reference genotype) and ``slice`` (``main``, or ``difficult`` for a
     variant inside a difficult region). The header is written even when the
-    list is empty, so an empty file means "none", not "not checked".
+    list is empty, so an empty file means "none", not "not checked". Each
+    entry is a ``NovelSite`` tuple followed by its slice; only the first five
+    fields and the slice are written for now.
     """
     with open(path, "w") as out:
         out.write("chrom\tpos\tref\talt\tcarriers\tslice\n")
-        for chrom, pos, ref, alt, carriers, part in sites:
+        for chrom, pos, ref, alt, carriers, *_, part in sites:
             out.write(f"{chrom}\t{pos}\t{ref}\t{alt}\t{carriers}\t{part}\n")

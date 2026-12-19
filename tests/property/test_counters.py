@@ -124,7 +124,7 @@ def assert_equal(a: Counters, b: Counters) -> None:
     assert a.class_sites == b.class_sites
     assert a.n_sites == b.n_sites and a.n_skipped == b.n_skipped
     assert a.n_off_target == b.n_off_target
-    assert a.novel_sites == b.novel_sites
+    assert sorted(a.novel_sites) == sorted(b.novel_sites)
     assert a.control_obs == b.control_obs
     assert a.control_nearby.keys() == b.control_nearby.keys()
     assert all(sorted(a.control_nearby[k]) == sorted(b.control_nearby[k]) for k in a.control_nearby)
@@ -331,7 +331,12 @@ def test_novel_counts_are_consistent(stream):
     expected = sum(((s.gt == 1) | (s.gt == 2)).astype(np.int64) for s in autosomal) if autosomal else 0
     assert np.array_equal(c.novel, np.zeros(N, dtype=np.int64) + expected)
     carried = [s for s in novel if ((s.gt == 1) | (s.gt == 2)).any()]
-    assert c.novel_sites == [(s.chrom, s.pos, s.ref, s.alt, int(((s.gt == 1) | (s.gt == 2)).sum())) for s in carried]
+    assert [t[:5] for t in c.novel_sites] == [
+        (s.chrom, s.pos, s.ref, s.alt, int(((s.gt == 1) | (s.gt == 2)).sum())) for s in carried
+    ]
+    for t, s in zip(c.novel_sites, carried):
+        assert len(t) == 10
+        assert t[5:8] == (int((s.gt == 0).sum()), int((s.gt == 1).sum()), int((s.gt == 2).sum()))
     assert counters_of(stream).novel.sum() == 0 and counters_of(stream).novel_sites == []
 
 
