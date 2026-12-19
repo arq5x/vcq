@@ -354,6 +354,9 @@ def test_report_difficult_against_gnomad(difficult_json, tmp_path):
     path.write_text(json.dumps(data))
     shown = _report_js("report_smoke.js", path, "difficult_rows")
     assert "vs gnomAD" in shown and "vs main slice" not in shown and "Test locus" in shown
+    # The PASS view is the default, but intervals, bins and samples count every call: they say so.
+    assert "ratio vs gnomAD (all calls)" in _report_js("report_smoke.js", path, "difficult_intervals_note")
+    assert "all calls" not in _report_js("report_smoke.js", difficult_json, "difficult_intervals_note")
     _report_js("report_docs.js", path)
 
 

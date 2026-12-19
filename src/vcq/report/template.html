@@ -1033,6 +1033,8 @@ function difficult(r) {
   const hasPass = d.rows.some(x => x.ratio_pass != null), atPass = hasPass && countView === 'pass';
   const hasShare = d.rows.some(x => x.filtered != null);
   const ratioKey = `ratio_${vs.replace(/ /g, '_')}${atPass ? '_at_PASS_variants' : ''}`;
+  // Intervals, bins and samples have no PASS-only counts: under the PASS view they say so.
+  const allCalls = atPass ? ' (all calls)' : '';
   // The main slice first, then categories, then named loci, each in the JSON's order.
   const rank = x => x.key === 'main' ? 0 : x.category === 'locus' ? 2 : 1;
   const rows = [...d.rows].sort((a, b) => rank(a) - rank(b));
@@ -1071,10 +1073,10 @@ function difficult(r) {
     hasShare && measure('share of calls at variants not in gnomAD', x => x.absent),
     measure('Ti/Tv', x => x.titv), measure('het/hom', x => x.het_hom), measure('median allele fraction of hets', x => x.median_het_ab),
   ].filter(Boolean));
-  difficultBins(d, row, gnomad, vs);
+  difficultBins(d, row, gnomad, vs, allCalls);
   const all = (d.intervals || {})[row.key] || [];
   const ivRow = x => ({chrom: x.chrom, start: x.start, end: x.end, calls_per_person: x.calls_per_person,
-    ...(gnomad ? {gnomAD_expected_per_person: x.expected_per_person} : {}), [`ratio_${vs.replace(/ /g, '_')}`]: x.ratio,
+    ...(gnomad ? {gnomAD_expected_per_person: x.expected_per_person} : {}), [`ratio_${vs.replace(/ /g, '_')}${atPass ? '_all_calls' : ''}`]: x.ratio,
     ...(hasShare ? {share_gnomAD_filtered: x.filtered, share_not_in_gnomAD: x.absent} : {})});
   table('difficult_intervals', all.slice(0, DIFF_TOP).map(ivRow));
   if (all.length) {
@@ -1082,16 +1084,16 @@ function difficult(r) {
     EXPORTS.difficult_intervals = {rows: all.map(ivRow), cols: Object.keys(ivRow(all[0]))};
     exportBar('difficult_intervals', $('difficult_intervals'), all.length);
   }
-  $('difficult_intervals_note').innerHTML = all.length ? `${escHTML(row.label)}: ${all.length > DIFF_TOP ? `the top ${DIFF_TOP} of ${count(all.length)} intervals` : `${count(all.length)} interval${all.length === 1 ? '' : 's'}`}, ranked by ratio ${vs} (${gnomad ? 'calls per person over gnomAD\'s expectation' : 'calls per person per Mb over the main slice\'s'}, cohort totals).`
+  $('difficult_intervals_note').innerHTML = all.length ? `${escHTML(row.label)}: ${all.length > DIFF_TOP ? `the top ${DIFF_TOP} of ${count(all.length)} intervals` : `${count(all.length)} interval${all.length === 1 ? '' : 's'}`}, ranked by ratio ${vs}${allCalls} (${gnomad ? 'calls per person over gnomAD\'s expectation' : 'calls per person per Mb over the main slice\'s'}, cohort totals).`
     + (all.length > DIFF_TOP ? ' Download the CSV (or difficult_intervals.tsv in the run\'s output) for all of them.' : '') : '';
-  difficultSamples(r, d, row, gnomad, vs);
+  difficultSamples(r, d, row, gnomad, vs, allCalls);
 }
 // Calls per person along a region's bins, one track per chromosome in genome
 // order, against gnomAD's expectation where the bundle gives one, with the
 // share of calls gnomAD filtered or lacks on the right axis as the zoomed
 // window plot draws it. Each track is a few line traces (WebGL past 2,000
 // bins), so a category's thousands of bins stay responsive.
-function difficultBins(d, row, gnomad, vs) {
+function difficultBins(d, row, gnomad, vs, allCalls = '') {
   const bins = (d.bins || {})[row.key] || [];
   if (!bins.length) return empty('difficult_bins', `${escHTML(row.label)} has no bases in this run's territory.`);
   const chroms = [...new Set(bins.map(b => b.chrom))].sort(byKaryotype), n = chroms.length;
@@ -1101,7 +1103,7 @@ function difficultBins(d, row, gnomad, vs) {
   const gap = n > 1 ? Math.min(0.04, 0.3 / (n - 1)) : 0, h = (1 - gap * (n - 1)) / n;
   const traces = [], axes = {};
   const detail = b => [`<b>${escHTML(b.chrom)}:${count(b.start + 1)}–${count(b.end)}</b>`, `${fmt(b.calls_per_person, 2)} calls per person`
-    + (b.expected_per_person != null ? `; gnomAD expects ${fmt(b.expected_per_person, 2)}` : ''), `ratio ${vs}: ${fmt(b.ratio, 2)}`,
+    + (b.expected_per_person != null ? `; gnomAD expects ${fmt(b.expected_per_person, 2)}` : ''), `ratio ${vs}${allCalls}: ${fmt(b.ratio, 2)}`,
     b.filtered != null ? `${fmt(100 * b.filtered, 1)}% of calls at gnomAD-filtered variants, ${fmt(100 * b.absent, 1)}% at variants not in gnomAD` : ''].filter(Boolean).join('<br>');
   chroms.forEach((c, i) => {
     const v = bins.filter(b => b.chrom === c), k = 2 * i + 1;
@@ -1121,7 +1123,7 @@ function difficultBins(d, row, gnomad, vs) {
       showgrid: false, zeroline: false, tickfont: {size: 10, color: C.muted}};
   });
   const lo = Math.min(...bins.map(b => b.start)) / 1e6, hi = Math.max(...bins.map(b => b.end)) / 1e6;
-  const layout = base(`${row.label}: calls per person in ${kb} kb bins${gnomad ? ', against gnomAD\'s expectation' : ' (no gnomAD expectation: read against the main slice)'}`, {
+  const layout = base(`${row.label}: calls per person${allCalls} in ${kb} kb bins${gnomad ? ', against gnomAD\'s expectation' : ' (no gnomAD expectation: read against the main slice)'}`, {
     height: Math.max(320, 130 + 60 * n), legend: {orientation: 'h', x: 0, xanchor: 'left', y: 1.0, yanchor: 'bottom', font: {size: 12}},
     xaxis: {title: axisTitle(`position (Mb)${n > 1 ? ', one track per chromosome' : ''}`), range: [lo, hi], anchor: ref(2 * (n - 1) + 1)},
     margin: {l: 62, r: withShare ? 52 : 18, t: 72, b: 52}});
@@ -1129,17 +1131,17 @@ function difficultBins(d, row, gnomad, vs) {
 }
 // Each sample's calls in the region against its own expectation, ranked
 // highest first; clicking a sample selects it in every view.
-function difficultSamples(r, d, row, gnomad, vs) {
+function difficultSamples(r, d, row, gnomad, vs, allCalls = '') {
   const s = (d.samples || {})[row.key];
   const ranked = s ? r.samples.map((x, i) => ({sample: x.sample, ratio: s.ratio[i], rate: s.calls_per_mb[i]})).filter(x => x.ratio != null).sort((a, b) => b.ratio - a.ratio) : [];
   if (!ranked.length) return empty('difficult_samples', `No sample has a ratio ${vs} in ${escHTML(row.label)}.`);
   const kind = ranked.length > 5000 ? 'scattergl' : 'scatter', x = ranked.map((_, i) => i + 1);
   const traces = [{type: kind, mode: 'markers', name: 'samples', x, y: ranked.map(p => p.ratio), customdata: ranked.map(p => p.sample),
-    text: ranked.map(p => `<b>${escHTML(p.sample)}</b><br>ratio ${vs}: ${fmt(p.ratio, 2)}<br>${fmt(p.rate, 1)} calls per Mb`),
+    text: ranked.map(p => `<b>${escHTML(p.sample)}</b><br>ratio ${vs}${allCalls}: ${fmt(p.ratio, 2)}<br>${fmt(p.rate, 1)} calls per Mb`),
     hovertemplate: '%{text}<extra></extra>', marker: {size: 7, color: C.petrol, opacity: 0.8, line: {width: 0.5, color: '#FFFFFF'}}}];
   const at = ranked.findIndex(p => p.sample === selected);
   if (at >= 0) traces.push({type: kind, mode: 'markers', name: 'selected', x: [at + 1], y: [ranked[at].ratio], hoverinfo: 'skip', marker: SELECTED_MARKER});
-  draw('difficult_samples', traces, base(`${row.label}: each sample's calls ${vs}, ranked`, {showlegend: at >= 0,
+  draw('difficult_samples', traces, base(`${row.label}: each sample's calls ${vs}${allCalls}, ranked`, {showlegend: at >= 0,
     shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}],
     xaxis: {title: axisTitle('samples, highest ratio first (click one to select it)')},
     yaxis: {title: axisTitle(gnomad ? 'observed / gnomAD expected for its ancestry' : 'region rate / its main-slice rate'), rangemode: 'tozero'}}));
