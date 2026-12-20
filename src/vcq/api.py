@@ -1200,9 +1200,9 @@ def _novel_classes(
     """
     from vcq.expectations.gnomad import GnomadProvider
 
-    within = provider.gnomad_within if isinstance(provider, GnomadProvider) else None
-    rows = classify(sites, within, targets)
-    return rows, summarize(rows, n_samples)
+    gnomad = isinstance(provider, GnomadProvider)
+    rows = classify(sites, provider.gnomad_within if gnomad else None, targets)
+    return rows, summarize(rows, n_samples, neighbourhood_checked=gnomad and provider.occupancy is not None)
 
 
 def _novelty(

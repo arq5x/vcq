@@ -57,3 +57,23 @@ def test_no_sensitivity_estimate_gives_the_no_recall_message():
 def test_a_result_without_a_headline_keeps_the_plain_summary():
     result = replace(make([est("allele_fraction", FP, 0.12, 0.10, 0.14)]), headline=None)
     assert "false positives per sample per Mb" in result.summary()
+
+
+def test_range_says_how_many_methods_it_spans():
+    text = make([est("allele_fraction", FP, 0.12, 0.10, 0.14), est("titv", FP, 0.4, 0.34, 0.46)]).summary()
+    assert "4 to 14 (range of 2 methods)" in text
+
+
+def test_red_flags_have_their_own_line():
+    samples = [{"sample": f"s{i}", "sex": "female", "outlier": "het" if i == 0 else ""} for i in range(20)]
+    result = make([est("allele_fraction", FP, 0.12, 0.10, 0.14)])
+    result = replace(result, samples=samples)
+    text = replace(result, headline=headline.build(result.to_dict())).summary()
+    (line,) = [x for x in text.splitlines() if x.strip().startswith("red flags")]
+    assert line.split("red flags", 1)[1].strip() == "1 sample is an outlier for their group: s0"
+    assert not any(x.strip().startswith("samples ") for x in text.splitlines())
+
+
+def test_no_red_flags_says_so():
+    text = make([est("allele_fraction", FP, 0.12, 0.10, 0.14)]).summary()
+    assert "red flags             none: no duplicate, related or outlier samples flagged" in text

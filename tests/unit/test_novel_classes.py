@@ -140,8 +140,8 @@ def test_target_edge_distance_is_negative_in_the_padding(tmp_path):
 
 
 def test_recurrent_threshold_is_one_percent_with_a_floor_of_five():
-    assert summarize([], 2921)["recurrent_min_carriers"] == 30
-    assert summarize([], 100)["recurrent_min_carriers"] == 5
+    assert summarize([], 2921, neighbourhood_checked=True)["recurrent_min_carriers"] == 30
+    assert summarize([], 100, neighbourhood_checked=True)["recurrent_min_carriers"] == 5
 
 
 def test_summary_counts_main_sites_and_calls_per_sample_by_class():
@@ -151,7 +151,7 @@ def test_summary_counts_main_sites_and_calls_per_sample_by_class():
         (("chr1", 950, "C", "T", 3, 97, 3, 0, 15, 30), "main"),  # unexplained
         (("chr1", 990, "C", "T", 80, 20, 80, 0, 100, 1000), "difficult"),  # left out
     ]
-    s = summarize(classify(sites, None, None), 100)
+    s = summarize(classify(sites, None, None), 100, neighbourhood_checked=True)
     assert s["status"] == "on"
     assert set(s["all"]) == {"artifact-shaped", "other representation", "gnomAD blind spot", "unexplained"}
     assert s["all"]["artifact-shaped"] == {"sites": 1, "calls_per_sample": 0.4}
@@ -182,3 +182,27 @@ def test_a_split_variant_across_slices_is_other_representation():
         ("main", "other representation"),
         ("difficult", "other representation"),
     ]
+
+
+def test_summary_counts_unexplained_sites_whose_neighbourhood_was_not_checked():
+    from vcq.expectations.gnomad import OCCUPANCY_MARGIN, build_provider
+
+    territory = Territory.from_regions([("chr1", 1000, 2000), ("chr2", 1000, 2000)], SIMULATED)
+    panel = [{"nfe": (3, 2000, 0), "variant": ("chr1", 1500, "A", "G")}]
+    provider = build_provider(panel, {"nfe": 1.0}, territory, min_people=10, margin=OCCUPANCY_MARGIN)
+    sites = [
+        (("chr3", 1500, "A", "G", 6, 94, 6, 0, 30, 60), "main"),  # unread contig: unexplained, unchecked
+        (("chr2", 1500, "A", "G", 6, 94, 6, 0, 30, 60), "main"),  # read, empty: blind spot
+    ]
+    s = summarize(classify(sites, provider.gnomad_within, None), 100, neighbourhood_checked=True)
+    assert s["neighbourhood_checked"] is True
+    assert s["unchecked"]["all"] == {"sites": 1, "calls_per_sample": 0.06}
+    assert s["unchecked"]["recurrent"] == {"sites": 1, "calls_per_sample": 0.06}
+    assert s["recurrent"]["gnomAD blind spot"]["sites"] == 1
+
+
+def test_summary_without_occupancy_says_the_neighbourhood_was_not_checked():
+    sites = [(("chr1", 900, "C", "T", 6, 94, 6, 0, 30, 60), "main")]
+    s = summarize(classify(sites, None, None), 100, neighbourhood_checked=False)
+    assert s["neighbourhood_checked"] is False
+    assert s["unchecked"]["recurrent"] == {"sites": 1, "calls_per_sample": 0.06}

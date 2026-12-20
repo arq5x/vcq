@@ -137,6 +137,12 @@ def test_a_version_8_bundle_runs_with_one_warning(tiny, gnomad):
     assert sum("bundle version 8" in m for m in messages) == 1
     assert any("rebuild with 'vcq bundle gnomad' for both" in m for m in messages)
     assert r.meta["bundle"] == gnomad["v8"]
+    # Without occupancy no site can be a blind spot; the headline says it was not checked.
+    assert r.novel["status"] == "on" and r.novel["neighbourhood_checked"] is False
+    assert r.novel["recurrent"]["gnomAD blind spot"]["sites"] == 0
+    (absent,) = [i for i in r.headline["not_measured"] if i["key"] == "recurrent_absent"]
+    assert absent["text"].endswith("gnomAD's neighbourhood not checked (bundle before version 9: rebuild)")
+    assert "lie where gnomAD has no data" not in absent["text"]
 
 
 @pytest.fixture

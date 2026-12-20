@@ -199,13 +199,26 @@ def test_hemizygous_is_its_own_line_and_out_of_the_range():
 
 
 def test_merged_readings_are_tagged():
+    """The fit as api._fit builds it holds only the ref reading; the unknown reading takes no fit tag."""
+    from vcq.api import _fit
+
+    objects = [estimate(e["estimator"], e["value"], e["low"], e["high"]) for e in REAL if e["estimator"] != "sharing"]
     readings = [
-        fp("sharing", 0.10, 0.05, 0.15, missing_as="ref"),
-        fp("sharing", 0.30, 0.20, 0.40, missing_as="unknown"),
+        estimate("sharing", 5.0, 4.8, 5.2, missing_as="ref"),
+        estimate("sharing", 0.115, 0.026, 0.184, missing_as="unknown"),
     ]
-    f = fit(False, [influence("sharing", 0.10), influence("sharing", 0.30, outlier=True)])
-    rows = precision(readings, META, f)["rows"]
-    assert [r["tags"] for r in rows] == [["unknown as ref"], ["outlier", "unknown as unknown"]]
+    f = _fit([*objects, *readings])
+    sharing_rows = [i for i in f["autosomal"]["heterogeneity"]["fp_per_mb"]["influence"] if i["estimator"] == "sharing"]
+    assert len(sharing_rows) == 1 and sharing_rows[0]["outlier"]
+    rows = precision([e.to_dict() for e in [*objects, *readings]], META, f)["rows"]
+    tagged = {(r["estimator"], r["value"]): r["tags"] for r in rows}
+    assert tagged[("sharing", 5.0)] == ["outlier", "unknown as ref"]
+    assert tagged[("sharing", 0.115)] == ["unknown as unknown"]
+
+
+def test_private_share_is_at_most_one():
+    row = precision([fp("allele_fraction", 12.0, 11.0, 13.0)], META, {})["rows"][0]
+    assert row["private_share"] == 1.0
 
 
 HEMI = estimate("hemizygous", 1.234, 0.9, 1.6)

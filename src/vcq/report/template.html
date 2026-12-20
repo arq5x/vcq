@@ -1336,8 +1336,8 @@ function specFraction(v, d, r) {
 }
 
 // Sites per Mb by number of individuals: observed points against the
-// expectation, the fit and the neutral spectrum. Drawn on the Popgen tab and,
-// titled with the headline's conclusion, on the Summary tab.
+// expectation, the fit and the neutral spectrum. Drawn on the Popgen tab and
+// the Summary tab.
 function specCounts(id, d, r, title = 'Sites per Mb by number of individuals with the variant') {
   if (d.curve) { const v = d.curve, span = v.first.map((a, i) => a === v.last[i] ? `${a}` : `${a}–${v.last[i]}`);
     const line = (y, name, style) => ({x: v.carriers, y, name, mode: 'lines', line: {width: 2, ...style}, customdata: span,
@@ -1458,10 +1458,6 @@ const pct = (x, d = 0) => x == null ? '–' : `${(100 * x).toFixed(d)}%`;
 // A count of calls: whole numbers from one up, one decimal below (as the terminal prints them).
 const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() : x.toFixed(1);
 const capital = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-// Controls lead the recall line with a count only when this many were scored (vcq.headline.MIN_CONTROLS).
-const MIN_CONTROLS = 10;
-// The singleton red flag's text when meta.singletons has no reason (vcq.headline._NO_SINGLETONS_TEXT).
-const NO_SINGLETONS_TEXT = 'Too few singletons: rare variants may have been filtered out of this callset.';
 function summary() {
   const r = R(), h = r.headline, m = r.meta;
   const show = (key, html) => { $(`summary_${key}`).innerHTML = html || ''; $(`summary_${key}_row`).classList.toggle('is-hidden', !html); };
@@ -1498,7 +1494,8 @@ function summary() {
   // Recall: one method leads; the near-miss note; the other readings.
   const rec = h.recall, ch = rec.chosen;
   let lead = escHTML(rec.text);
-  if (ch && ch.estimator === 'controls' && ch.n_scored >= MIN_CONTROLS) {
+  // Controls lead with a count only when enough were scored (headline.recall.min_controls).
+  if (ch && ch.estimator === 'controls' && ch.n_scored >= rec.min_controls) {
     lead = `<span class="big">${count(ch.n_found)} of ${count(ch.n_scored)}</span> ${escHTML(ch.label)} found (${pct(ch.value)}, ${pct(ch.low)} to ${pct(ch.high)})`;
     const near = ch.n_missed_nearby || 0;
     if (near) lead += `; ${near} miss${near === 1 ? ' has' : 'es have'} a call nearby`
@@ -1513,16 +1510,15 @@ function summary() {
     : `${escHTML(capital(s.text))}${s.not_covered.length ? `; gnomAD does not cover ${s.not_covered.map(escHTML).join(', ')}` : ''}.`);
   show('not_measured', h.not_measured.length ? `<ul>${h.not_measured.map(x => `<li>${escHTML(capital(x.text))}.</li>`).join('')}</ul>` : '');
   // Missing singletons lead every tab in the red-flag strip above; they are not repeated here.
-  // The headline words the singleton flag as meta.singletons.reason, or its fallback when that is missing.
-  const sg = m.singletons, strip = sg && sg.flagged ? [sg.reason, NO_SINGLETONS_TEXT] : [];
-  const flags = h.red_flags.filter(f => !strip.includes(f));
-  show('flags', flags.length ? `<ul>${flags.map(f => `<li>${escHTML(f)}</li>`).join('')}</ul>`
-    : strip.length ? 'None besides the flag above.' : 'None: no duplicate, related or outlier samples flagged.');
+  const flags = h.red_flags.filter(f => f.key !== 'no_singletons');
+  show('flags', flags.length ? `<ul>${flags.map(f => `<li>${escHTML(f.text)}</li>`).join('')}</ul>`
+    : flags.length < h.red_flags.length ? 'None besides the flag above.' : 'None: no duplicate, related or outlier samples flagged.');
 
-  // The spectrum plot, titled with the headline's conclusion.
+  // The spectrum plot. Its finer bins are not the ones the headline's sentence
+  // (in the lead above) is computed over, so it keeps its plain title.
   const f = est(r, 'spectrum', 'fp_per_mb');
   $('summary_spectrum_block').classList.toggle('is-hidden', !(f && f.details));
-  if (f && f.details) specCounts('summary_spectrum_plot', f.details, r, spectrumConclusion(r) || undefined);
+  if (f && f.details) specCounts('summary_spectrum_plot', f.details, r);
   else empty('summary_spectrum_plot', '');
 
   // Each method's estimate with its interval, labelled in plain words.
@@ -1579,8 +1575,9 @@ function render() {
   const m = R().meta;
   // A callset without singletons is a property of the data the reader must
   // see before any number, so it leads every tab (decisions 0018, 0019).
-  const sg = m.singletons;
-  $('redflags').innerHTML = sg && sg.flagged ? `<div class="flagbox" role="alert"><b>Red flag</b><b>This callset has almost no singletons.</b> ${sg.reason || NO_SINGLETONS_TEXT} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown with a caveat: their fits describe a spectrum whose first class is missing, so do not trust their numbers.</div>` : '';
+  // Its words are the headline's singleton flag, else meta.singletons.reason (a report without a headline).
+  const sg = m.singletons, h = R().headline, said = h && h.red_flags.find(f => f.key === 'no_singletons');
+  $('redflags').innerHTML = sg && sg.flagged ? `<div class="flagbox" role="alert"><b>Red flag</b><b>This callset has almost no singletons.</b> ${escHTML(said ? said.text : sg.reason || '')} The estimators built on singletons (spectrum, rarefaction, titv) still ran and are shown with a caveat: their fits describe a spectrum whose first class is missing, so do not trust their numbers.</div>` : '';
   const tt = m.territory, assay = m.assay === 'exome' && tt ? `exome, ${fmt(tt.autosome_mb, 1)} Mb of targets` : (m.assay || 'genome');
   $('meta').textContent = `${R().label} · ${assay} · ${m.n_samples.toLocaleString()} samples · ${m.n_sites.toLocaleString()} sites · ${m.build} · vcq ${m.vcq_version}`;
   TABS[tab]();

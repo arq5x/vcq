@@ -13,8 +13,8 @@ from __future__ import annotations
 import math
 
 from vcq.agreement import I2_FLAG
-from vcq.estimators.base import Quantity, labels
-from vcq.results import relatedness_counts
+from vcq.estimators.base import MISSING_AS_UNKNOWN, Quantity, labels
+from vcq.results import fmt_count, relatedness_counts
 
 #: Status tags, in the order they are listed when several apply.
 UNINFORMATIVE = "uninformative"
@@ -23,6 +23,12 @@ OUTLIER = "outlier"
 BIASED_ON_EXOMES = "biased high on exomes"
 PANEL_DEPENDENT = "panel-dependent"
 NO_SINGLETONS = "unreliable: no singletons"
+
+#: A sensitivity interval is ``lower bound only`` when it reaches
+#: :data:`LOWER_BOUND_HIGH` from below :data:`LOWER_BOUND_LOW`: too wide to
+#: say more than its lower end (decision 0029).
+LOWER_BOUND_HIGH = 0.999
+LOWER_BOUND_LOW = 0.9
 
 #: Estimators whose answer leans on the gnomAD panel matching the cohort.
 _PANEL = ("spectrum", "rarefaction")
@@ -42,9 +48,13 @@ def _autosomal(fit: dict) -> dict:
 def _influence(e: dict, fit: dict) -> dict | None:
     """This estimate's leave-one-out row in ``fit``, or ``None``.
 
-    Merged input can hold two readings of one estimator; their values tell
-    them apart.
+    The fit leaves out a merged-input estimate's ``unknown`` reading
+    (``api._fit``), so that reading has no row: ``None``, rather than the
+    ``ref`` reading's. Two rows of one estimator (a fit that kept both
+    readings) are told apart by their values.
     """
+    if e.get("missing_as") == MISSING_AS_UNKNOWN:
+        return None
     het = (_autosomal(fit).get("heterogeneity") or {}).get(e["quantity"])
     if not het:
         return None
@@ -71,8 +81,10 @@ def tags(e: dict, meta: dict, fit: dict) -> list[str]:
     -------
     list of str
         ``uninformative`` (FP interval reaches 0, where the estimators clip),
-        ``lower bound only`` (sensitivity interval reaches 0.999 from below
-        0.9), ``outlier`` (the leave-one-out flag), ``biased high on exomes``
+        ``lower bound only`` (sensitivity interval reaches
+        :data:`LOWER_BOUND_HIGH` from below :data:`LOWER_BOUND_LOW`),
+        ``outlier`` (the leave-one-out flag; never on a merged-input
+        ``unknown`` reading, which the fit leaves out), ``biased high on exomes``
         (titv against common variants on an exome), ``panel-dependent``,
         ``unreliable: no singletons``, and ``unknown as <reading>`` for a
         merged-input reading.
@@ -80,7 +92,7 @@ def tags(e: dict, meta: dict, fit: dict) -> list[str]:
     out = []
     if e["quantity"] == _FP and e["low"] == 0:
         out.append(UNINFORMATIVE)
-    if e["quantity"] == _SENS and e["high"] >= 0.999 and e["low"] < 0.9:
+    if e["quantity"] == _SENS and e["high"] >= LOWER_BOUND_HIGH and e["low"] < LOWER_BOUND_LOW:
         out.append(LOWER_BOUND_ONLY)
     row = _influence(e, fit)
     if row is not None and row["outlier"]:
@@ -104,6 +116,7 @@ def _per(value: float, denominator: float | None) -> float | None:
 def _row(e: dict, meta: dict, fit: dict, label: str) -> dict:
     mb = meta["autosome_mb"]
     per_1000 = _per(e["value"], meta.get("calls_per_mb"))
+    private = _per(e["value"], meta.get("singletons_per_mb"))
     return {
         "estimator": e["estimator"],
         "label": label,
@@ -114,7 +127,8 @@ def _row(e: dict, meta: dict, fit: dict, label: str) -> dict:
         "per_sample_low": e["low"] * mb,
         "per_sample_high": e["high"] * mb,
         "per_1000_calls": None if per_1000 is None else 1000 * per_1000,
-        "private_share": _per(e["value"], meta.get("singletons_per_mb")),
+        # An estimate above the singleton rate would put more than all of them false.
+        "private_share": None if private is None else min(max(private, 0.0), 1.0),
         "tags": tags(e, meta, fit),
     }
 
@@ -193,8 +207,8 @@ def precision(estimates: list[dict], meta: dict, fit: dict) -> dict:
     dict
         ``rows``: one per FP estimate except hemizygous, with false calls per
         sample (``per_sample`` and its interval), per 1,000 calls, the share
-        of private calls that are false (``private_share``, ``None`` without
-        singletons) and ``tags``. ``range``: see :func:`_range`.
+        of private calls that are false (``private_share``, clamped to
+        [0, 1], ``None`` without singletons) and ``tags``. ``range``: see :func:`_range`.
         ``hemizygous``: its value, interval and line, or ``None``.
         ``agreement``: ``{"text": str | None}``.
     """
@@ -248,7 +262,7 @@ def _recall_row(e: dict, meta: dict, fit: dict) -> dict:
         details = e.get("details") or {}
         row["n_missed_nearby"] = details.get("n_missed_nearby", 0)
         row["recall_setting_aside_nearby"] = details.get("recall_setting_aside_nearby")
-        # The value is the detected share of the scored controls (Wilson's point estimate).
+        # The value is the detected share of the scored controls (the raw proportion).
         row["n_scored"] = e["n"]
         row["n_found"] = round(e["value"] * e["n"])
     return row
@@ -291,6 +305,7 @@ def recall(estimates: list[dict], meta: dict | None = None, fit: dict | None = N
         ``n_missed_nearby``, ``recall_setting_aside_nearby``, ``n_scored``
         and ``n_found``. ``text``: one sentence (saying how few controls
         were scored when that is all there is), or :data:`NO_RECALL`.
+        ``min_controls``: :data:`MIN_CONTROLS`, for renderers.
     """
     meta, fit = meta or {}, fit or {}
     lowest: dict[str, dict] = {}
@@ -308,14 +323,30 @@ def recall(estimates: list[dict], meta: dict | None = None, fit: dict | None = N
     ran = sorted(rows.values(), key=lambda r: order.get(r["estimator"], len(order)))
     chosen = (informative or ran or [None])[0]
     others = [r for r in ran if r is not chosen]
-    return {"chosen": chosen, "others": others, "text": NO_RECALL if chosen is None else _recall_text(chosen)}
+    return {
+        "chosen": chosen,
+        "others": others,
+        "text": NO_RECALL if chosen is None else _recall_text(chosen),
+        "min_controls": MIN_CONTROLS,
+    }
 
 
 # ---------------------------------------------------------------- spectrum
 
 
-def spectrum(estimates: list[dict], skipped: list[dict] = ()) -> dict:
+#: Fewest observed sites in a frequency bin for its ratio to count in the
+#: headline; an empty bin would otherwise read as "within 100%".
+MIN_BIN_SITES = 30
+
+
+def spectrum(estimates: list[dict], skipped: list[dict] = (), meta: dict | None = None) -> dict:
     """How the cohort's frequency spectrum compares with gnomAD's.
+
+    The per-bin ratios are shares at equal totals (each bin's share of the
+    observed sites over its share of the expected ones), so excess
+    singletons, where false calls collect, push every other bin below 1.
+    The singleton bin is therefore reported on its own and the range covers
+    bins of two or more carriers.
 
     Parameters
     ----------
@@ -324,14 +355,21 @@ def spectrum(estimates: list[dict], skipped: list[dict] = ()) -> dict:
         the spectrum estimate's ``details`` are read.
     skipped
         The run's ``skipped``, for the reason spectrum did not run.
+    meta
+        The run's ``meta``; its ``autosome_mb`` turns each bin's observed
+        sites per Mb into sites. Without it no bin is left out for having
+        few sites.
 
     Returns
     -------
     dict
-        ``scale_ratio`` (observed over expected sites), ``bin_ratio_range``
-        (``[min, max]`` of the finite per-bin ratios, ``None`` without any),
-        ``not_covered`` (ancestry labels gnomAD does not cover) and
-        ``text``; or ``{"status": "not run", "reason": ...}``.
+        ``scale_ratio`` (observed over expected sites); ``singleton_ratio``
+        (the singleton bin's share ratio) and ``bin_ratio_range`` (``[min,
+        max]`` share ratio over bins of two or more carriers), each over
+        finite ratios of bins with at least :data:`MIN_BIN_SITES` observed
+        sites and ``None`` without one; ``not_covered`` (ancestry labels
+        gnomAD does not cover) and ``text``; or ``{"status": "not run",
+        "reason": ...}``.
     """
     # The fit's details sit on the FP reading; the sensitivity reading may not carry them.
     mine = [e for e in estimates if e["estimator"] == "spectrum"]
@@ -341,17 +379,34 @@ def spectrum(estimates: list[dict], skipped: list[dict] = ()) -> dict:
         return {"status": "not run", "reason": reason}
     details = e.get("details") or {}
     scale = details.get("scale_ratio")
-    ratios = [r for r in details.get("ratio") or [] if r is not None and math.isfinite(r)]
-    if scale is None and not ratios:
+    ratios = details.get("ratio") or []
+    bins = details.get("bins") or [None] * len(ratios)
+    observed = details.get("observed_per_mb") or [None] * len(ratios)
+    mb = (meta or {}).get("autosome_mb")
+
+    def usable(i: int) -> bool:
+        r = ratios[i]
+        if r is None or not math.isfinite(r):
+            return False
+        return mb is None or observed[i] is None or observed[i] * mb >= MIN_BIN_SITES
+
+    # Bins from details.bins ("1", "2", "3-5", ...); without them the first is taken as singletons.
+    single = [i for i in range(len(ratios)) if (bins[i] == "1" if bins[i] is not None else i == 0)]
+    singleton = ratios[single[0]] if single and usable(single[0]) else None
+    rest = [ratios[i] for i in range(len(ratios)) if i not in single and usable(i)]
+    if scale is None and singleton is None and not rest:
         return {"status": "not run", "reason": "no spectrum fit to report"}
     parts = []
     if scale is not None:
         parts.append(f"{abs(scale - 1):.0%} {'more' if scale >= 1 else 'fewer'} sites than expected")
-    if ratios:
-        parts.append(f"each frequency bin within {max(abs(r - 1) for r in ratios):.0%} of expected")
+    if singleton is not None:
+        parts.append(f"singletons {singleton:.2f}x their expected share (where false calls collect)")
+    if rest:
+        parts.append(f"bins of two or more carriers within {max(abs(r - 1) for r in rest):.0%} of their expected share")
     return {
         "scale_ratio": scale,
-        "bin_ratio_range": [min(ratios), max(ratios)] if ratios else None,
+        "singleton_ratio": singleton,
+        "bin_ratio_range": [min(rest), max(rest)] if rest else None,
         "not_covered": [r["label"] for r in details.get("by_label") or [] if r.get("status") == "not covered"],
         "text": "; ".join(parts),
     }
@@ -411,7 +466,11 @@ def not_measured(result: dict) -> list[dict]:
     ``recurrent_errors`` when the hemizygous check was skipped;
     ``recurrent_absent`` from ``novel["recurrent"]``: calls per sample at
     gnomAD-absent sites in at least ``recurrent_min_carriers`` samples,
-    which no rare-variant estimator counts.
+    which no rare-variant estimator counts. Where gnomAD's neighbourhood
+    was not checked (``novel["neighbourhood_checked"]`` false: a bundle
+    without occupancy; or ``novel["unchecked"]``: contigs the bundle did
+    not read), blind spots fall into ``unexplained``, and the text says so
+    rather than count them.
     """
     out = []
     hemi = next((s for s in result.get("skipped") or [] if s["estimator"] == _HEMIZYGOUS), None)
@@ -427,14 +486,21 @@ def not_measured(result: dict) -> list[dict]:
         rec = novel["recurrent"]
         suspect = sum(rec[c]["calls_per_sample"] for c in _SUSPECT)
         blind = rec[_BLIND]["calls_per_sample"]
-        out.append(
-            {
-                "key": "recurrent_absent",
-                "text": f"~{suspect:.0f} gnomAD-absent calls per sample at sites in at least "
-                f"{novel['recurrent_min_carriers']} samples are unexplained or artifact-shaped; "
-                f"~{blind:.0f} more lie where gnomAD has no data (not comparable)",
-            }
+        unchecked = ((novel.get("unchecked") or {}).get("recurrent") or {}).get("calls_per_sample", 0.0)
+        text = (
+            f"~{fmt_count(suspect)} gnomAD-absent calls per sample at sites in at least "
+            f"{novel['recurrent_min_carriers']} samples are unexplained or artifact-shaped"
         )
+        if not novel.get("neighbourhood_checked", True):
+            text += "; gnomAD's neighbourhood not checked (bundle before version 9: rebuild)"
+        else:
+            if unchecked > 0:
+                text += (
+                    f" (gnomAD's neighbourhood not checked for ~{fmt_count(unchecked)} of them: "
+                    "contigs the bundle did not read)"
+                )
+            text += f"; ~{fmt_count(blind)} more lie where gnomAD has no data (not comparable)"
+        out.append({"key": "recurrent_absent", "text": text})
     return out
 
 
@@ -448,41 +514,54 @@ def _plural(n: int, one: str) -> str:
 _NO_SINGLETONS_TEXT = "Too few singletons: rare variants may have been filtered out of this callset."
 #: Outlier samples named in a red flag before the rest are counted.
 _NAMED = 5
+#: The red flag that missing singletons raise; renderers that show it
+#: elsewhere leave out the flag with this key.
+NO_SINGLETONS_FLAG = "no_singletons"
 
 
-def red_flags(result: dict) -> list[str]:
-    """Things to look at before trusting the estimates, one sentence each.
+def red_flags(result: dict) -> list[dict]:
+    """Things to look at before trusting the estimates, each as ``{"key", "text"}``.
 
-    Duplicate and unexpected related pairs (``pedigree_check``), samples
-    not judged for relatedness because of excess heterozygosity, outlier
-    samples, missing singletons (``meta.singletons``), and control misses
-    with a call nearby. A cohort of one sex is not a flag.
+    Keys, in order: ``duplicates`` and ``related`` (pairs from
+    ``pedigree_check``), ``excess_het`` (samples not judged for relatedness
+    because of excess heterozygosity), ``outliers`` (outlier samples),
+    :data:`NO_SINGLETONS_FLAG` (``meta.singletons``) and
+    ``controls_nearby`` (control misses with a call nearby). A cohort of
+    one sex is not a flag.
     """
     flags = []
+
+    def flag(key: str, text: str) -> None:
+        flags.append({"key": key, "text": text})
+
     check = result.get("pedigree_check") or {}
     if check.get("status") == "ok":
         kin, dups = relatedness_counts(check)
         if dups:
-            flags.append(_plural(dups, "duplicate sample pair"))
+            flag("duplicates", _plural(dups, "duplicate sample pair"))
         if kin and (result.get("meta") or {}).get("pedigree"):
-            flags.append(f"{_plural(kin, 'related pair')} contradict{'s' if kin == 1 else ''} the pedigree")
+            flag("related", f"{_plural(kin, 'related pair')} contradict{'s' if kin == 1 else ''} the pedigree")
         elif kin:
-            flags.append(_plural(kin, "unexpected related pair"))
+            flag("related", _plural(kin, "unexpected related pair"))
     if check.get("excess_het"):
         k = len(check["excess_het"])
-        flags.append(f"{_plural(k, 'sample')} with excess heterozygosity (possible contamination)")
+        flag("excess_het", f"{_plural(k, 'sample')} with excess heterozygosity (possible contamination)")
     outliers = [s["sample"] for s in result.get("samples") or [] if s.get("outlier")]
     if outliers:
         names = ", ".join(outliers[:_NAMED]) + (f" and {len(outliers) - _NAMED} more" if len(outliers) > _NAMED else "")
         verb = "is an outlier" if len(outliers) == 1 else "are outliers"
-        flags.append(f"{_plural(len(outliers), 'sample')} {verb} for their group: {names}")
+        flag("outliers", f"{_plural(len(outliers), 'sample')} {verb} for their group: {names}")
     singletons = (result.get("meta") or {}).get("singletons") or {}
     if singletons.get("flagged"):
-        flags.append(singletons.get("reason") or _NO_SINGLETONS_TEXT)
+        flag(NO_SINGLETONS_FLAG, singletons.get("reason") or _NO_SINGLETONS_TEXT)
     ctrl = next((e for e in result.get("estimates") or [] if e["estimator"] == "controls"), None)
-    missed = ((ctrl or {}).get("details") or {}).get("n_missed_nearby", 0)
+    details = (ctrl or {}).get("details") or {}
+    missed = details.get("n_missed_nearby", 0)
     if missed:
-        flags.append(f"{missed} control misses have a call nearby: check the controls file or pass --reference")
+        verb = "miss has" if missed == 1 else "misses have"
+        # With haplotype matching on, --reference was already given.
+        hint = "" if details.get("haplotype_matching") else " or pass --reference"
+        flag("controls_nearby", f"{missed} control {verb} a call nearby: check the controls file{hint}")
     return flags
 
 
@@ -502,7 +581,7 @@ def build(result: dict) -> dict:
     return {
         "precision": precision(estimates, meta, fit),
         "recall": recall(estimates, meta, fit),
-        "spectrum": spectrum(estimates, result.get("skipped") or []),
+        "spectrum": spectrum(estimates, result.get("skipped") or [], meta),
         "not_measured": not_measured(result),
         "cohort": cohort(result),
         "red_flags": red_flags(result),

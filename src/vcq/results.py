@@ -80,9 +80,12 @@ from vcq.scan.difficult import CATEGORIES
 #: ``meta.bundle_unseen_contigs`` lists contigs a run scanned that its panel bundle did not.
 #: 17 (additive; docs/superpowers/specs/2026-12-19-answer-first-design.md):
 #: ``headline``, the run's answer in plain words (:func:`vcq.headline.build`:
-#: ``precision``, ``recall``, ``spectrum``, ``not_measured``, ``cohort``,
-#: ``red_flags``); ``novel``, gnomAD-absent sites and calls per sample by
-#: likely cause (:func:`vcq.novel.summarize`, or ``{"status": "off",
+#: ``precision``, ``recall`` (with ``min_controls``), ``spectrum`` (with
+#: ``singleton_ratio`` and ``bin_ratio_range`` over bins of two or more
+#: carriers), ``not_measured``, ``cohort``, ``red_flags``; ``not_measured``
+#: and ``red_flags`` items are ``{"key", "text"}``); ``novel``, gnomAD-absent
+#: sites and calls per sample by likely cause (:func:`vcq.novel.summarize`,
+#: with ``neighbourhood_checked`` and ``unchecked``, or ``{"status": "off",
 #: "reason": ...}``), and ``novel_sites.tsv`` gains the evidence columns
 #: ``het``, ``hom_alt``, ``hom_ref``, ``het_ab``, ``inbreeding_f``,
 #: ``gnomad_within_10bp``, ``gnomad_within_200bp``, ``target_edge_distance``
@@ -90,7 +93,9 @@ from vcq.scan.difficult import CATEGORIES
 #: (founder singletons per founder per Mb); ``fit.autosomal`` (the fit
 #: without hemizygous); the controls estimate's details gain
 #: ``n_missed_nearby`` and ``recall_setting_aside_nearby``; the titv
-#: estimate's details gain ``reference`` and ``ti_fraction_expected``.
+#: estimate's details gain ``reference`` and ``ti_fraction_expected``, and
+#: its ``titv_common`` and ``ti_fraction_common`` may be ``null`` when the
+#: reference is gnomAD.
 SCHEMA_VERSION = 17
 
 
@@ -296,8 +301,16 @@ class RunResult:
         lines.append("")
         lines.extend(_method_table(head))
         lines.append("")
-        flags = [f for f in head["red_flags"] if not (singletons and f == singletons.get("reason"))]
-        put("samples", ", ".join(flags) if flags else "no duplicate, related or outlier samples flagged")
+        from vcq.headline import NO_SINGLETONS_FLAG  # vcq.headline imports this module
+
+        # Missing singletons are printed as a RED FLAG at the top.
+        flags = [f["text"] for f in head["red_flags"] if f["key"] != NO_SINGLETONS_FLAG]
+        if flags:
+            put("red flags", *flags)
+        else:
+            singleton_flag = any(f["key"] == NO_SINGLETONS_FLAG for f in head["red_flags"])
+            put("red flags", "none besides the one above" if singleton_flag
+                else "none: no duplicate, related or outlier samples flagged")
         sex = cohort["sex"]
         if n:
             parts = [f"{k} {cohort['sex_fraction'][k]:.0%} ({v:,})" for k, v in sex.items() if v or k != "unknown"]
@@ -398,7 +411,8 @@ class RunResult:
 _W = 22
 
 
-def _count(x: float) -> str:
+def fmt_count(x: float) -> str:
+    """A count of calls as the summary prints it: whole from one up, one decimal below."""
     return f"{x:.0f}" if x >= 1 else f"{x:.1f}"
 
 
@@ -408,23 +422,26 @@ def _false_calls(prec: dict) -> list[str]:
     if rng is None:
         return ["not measured: no false-positive estimator ran"]
     if isinstance(rng, dict):
-        answer = f"at most {_count(rng['at_most'])}"
+        answer = f"at most {fmt_count(rng['at_most'])}"
     elif isinstance(rng, list):
-        answer = f"{_count(rng[0])} to {_count(rng[1])}"
+        k = sum("uninformative" not in r["tags"] for r in prec["rows"])
+        answer = f"{fmt_count(rng[0])} to {fmt_count(rng[1])} (range of {k} methods)"
     else:
         # One informative row: its interval, not just its value.
         row = next(r for r in prec["rows"] if "uninformative" not in r["tags"])
-        answer = f"~{_count(rng)} ({_count(row['per_sample_low'])} to {_count(row['per_sample_high'])})"
+        answer = f"~{fmt_count(rng)} ({fmt_count(row['per_sample_low'])} to {fmt_count(row['per_sample_high'])})"
     text = prec["agreement"]["text"]
     return [answer + (f"  {text}" if text else "")]
 
 
 def _missed_calls(rec: dict) -> list[str]:
     """The MISSED calls answer: the chosen recall, the near-miss note and the other readings."""
+    from vcq.headline import MIN_CONTROLS  # vcq.headline imports this module
+
     chosen = rec["chosen"]
     if chosen is None:
         return [rec["text"]]
-    if chosen["estimator"] == "controls" and chosen["n_scored"] >= 10:
+    if chosen["estimator"] == "controls" and chosen["n_scored"] >= rec.get("min_controls", MIN_CONTROLS):
         text = (f"{chosen['n_found']} of {chosen['n_scored']} {chosen['label']} found "
                 f"({chosen['value']:.0%}, {100 * chosen['low']:.0f}-{chosen['high']:.0%})")
         near = chosen.get("n_missed_nearby", 0)

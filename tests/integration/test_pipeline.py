@@ -277,12 +277,28 @@ def _spectrum_not_run(head, data):
 
 def _only_the_singleton_flag(head, data):
     data["meta"]["singletons"].update(flagged=True, reason=None)
-    head["red_flags"] = ["Too few singletons: rare variants may have been filtered out of this callset."]
+    head["red_flags"] = [{"key": "no_singletons", "text": "Worded by the headline."}]
     return "summary_flags", "None besides the flag above."
 
 
+def _an_outlier_flag(head, data):
+    head["red_flags"] = [{"key": "outliers", "text": "1 sample is an outlier for their group: U005"}]
+    return "summary_flags", "1 sample is an outlier for their group: U005"
+
+
+def _controls_threshold_from_the_json(head, data):
+    chosen = head["recall"]["chosen"]
+    chosen.update(estimator="controls", n_scored=12, n_found=11, n_missed_nearby=0)
+    head["recall"]["min_controls"] = 20
+    return "summary_recall", head["recall"]["text"]
+
+
 @pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("edit", [_at_most, _one_informative, _no_recall, _spectrum_not_run, _only_the_singleton_flag])
+@pytest.mark.parametrize(
+    "edit",
+    [_at_most, _one_informative, _no_recall, _spectrum_not_run, _only_the_singleton_flag, _an_outlier_flag,
+     _controls_threshold_from_the_json],
+)
 def test_report_summary_tab_handles_each_headline_shape(result, tmp_path, edit):
     """Each shape the headline can take reads as words on the Summary tab."""
     result.write(str(tmp_path))

@@ -248,7 +248,7 @@ def classify(
     return rows
 
 
-def summarize(rows: list[dict], n_samples: int) -> dict:
+def summarize(rows: list[dict], n_samples: int, *, neighbourhood_checked: bool) -> dict:
     """Sites and calls per sample by class, over the main slice.
 
     Parameters
@@ -257,6 +257,10 @@ def summarize(rows: list[dict], n_samples: int) -> dict:
         :func:`classify` output; rows of the difficult slice are left out.
     n_samples
         Analysed samples.
+    neighbourhood_checked
+        Whether the bundle has occupancy, so gnomAD's neighbourhood could be
+        checked at all (bundle version 9). Without it no site can be a
+        blind spot, and blind spots fall into ``unexplained``.
 
     Returns
     -------
@@ -265,25 +269,31 @@ def summarize(rows: list[dict], n_samples: int) -> dict:
         recurrent site needs (:data:`RECURRENT_FRACTION` of the samples, at
         least :data:`RECURRENT_MIN`); ``all`` and ``recurrent``, each mapping
         every class to ``sites`` and ``calls_per_sample`` (non-reference
-        genotypes at those sites divided by ``n_samples``).
+        genotypes at those sites divided by ``n_samples``);
+        ``neighbourhood_checked`` as given; ``unchecked``, with ``all`` and
+        ``recurrent`` each the ``sites`` and ``calls_per_sample`` of the
+        ``unexplained`` sites whose neighbourhood was not checked (every one
+        without occupancy; else those on contigs the bundle did not read).
     """
     threshold = max(RECURRENT_MIN, math.ceil(RECURRENT_FRACTION * n_samples))
 
+    def count(mine: list[dict]) -> dict:
+        calls = sum(r["carriers"] for r in mine)
+        return {"sites": len(mine), "calls_per_sample": round(calls / n_samples, 4) if n_samples > 0 else 0.0}
+
     def tally(keep: list[dict]) -> dict:
-        out = {}
-        for cls in CLASSES:
-            mine = [r for r in keep if r["class"] == cls]
-            calls = sum(r["carriers"] for r in mine)
-            out[cls] = {
-                "sites": len(mine),
-                "calls_per_sample": round(calls / n_samples, 4) if n_samples > 0 else 0.0,
-            }
-        return out
+        return {cls: count([r for r in keep if r["class"] == cls]) for cls in CLASSES}
+
+    def unchecked(keep: list[dict]) -> dict:
+        return count([r for r in keep if r["class"] == "unexplained" and r["gnomad_within_200bp"] is None])
 
     main = [r for r in rows if r["slice"] == "main"]
+    recurrent = [r for r in main if r["carriers"] >= threshold]
     return {
         "status": "on",
         "recurrent_min_carriers": threshold,
         "all": tally(main),
-        "recurrent": tally([r for r in main if r["carriers"] >= threshold]),
+        "recurrent": tally(recurrent),
+        "neighbourhood_checked": neighbourhood_checked,
+        "unchecked": {"all": unchecked(main), "recurrent": unchecked(recurrent)},
     }
