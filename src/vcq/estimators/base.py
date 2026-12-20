@@ -21,7 +21,7 @@ from typing import Protocol
 
 import numpy as np
 
-from vcq.config import RunConfig
+from vcq.config import RunConfig, core_name
 from vcq.expectations.base import ExpectationProvider
 from vcq.scan.counters import ALL, ControlSet, Counters
 from vcq.scan.difficult import DifficultRegions
@@ -151,6 +151,9 @@ class Context:
     difficult
         The difficult regions set aside from :attr:`counters`, or ``None``
         when the split is off.
+    chroms
+        The contigs a ``--chroms`` run scanned, as the VCF names them, or
+        ``None`` when every analysed contig was scanned.
     """
 
     counters: Counters
@@ -168,6 +171,13 @@ class Context:
     relatives: tuple[dict, ...] = ()
     territory: Territory | None = None
     difficult: DifficultRegions | None = None
+    chroms: tuple[str, ...] | None = None
+
+    def scanned(self, contig: str) -> bool:
+        """True if the scan read ``contig`` (analysed, and in ``--chroms`` if given)."""
+        if not self.config.genome.analyzed(contig):
+            return False
+        return self.chroms is None or core_name(contig) in {core_name(c) for c in self.chroms}
 
     @property
     def n_spectrum(self) -> int:

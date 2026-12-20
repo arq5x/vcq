@@ -685,7 +685,7 @@ const DOCS = {
     limits: 'Small loci rest on few calls per sample, so the ranks at the extremes are noisy.',
     src: 'docs/difficult-regions.md'},
   ctrl_bar: {title: 'Positive controls by outcome',
-    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; or, on an exome, outside targets. With --reference, a control not found at its own site is also matched as a haplotype against its sample\'s calls within 100 bases (detected, different representation), and a control whose reference allele is not the reference sequence is labelled reference differs. Recall is detected over controls whose sample is present (outside-target and reference-differs controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
+    how: 'Each control is a variant known to be present in a specific sample (from the --controls file). It is looked up by exact position, reference and alternate allele and labelled: detected; detected with a different zygosity; called reference; no-call; site absent; sample absent; contig not scanned (outside --chroms, or a contig vcq does not analyse); or, on an exome, outside targets. With --reference, a control not found at its own site is also matched as a haplotype against its sample\'s calls within 100 bases (detected, different representation), and a control whose reference allele is not the reference sequence is labelled reference differs. Recall is detected over controls whose sample is present (not-scanned, outside-target and reference-differs controls excluded), with a Wilson interval. Blue bars are detections, orange bars misses.',
     read: 'Misses labelled "site absent" are usually representation differences (normalise both files) or real misses; "called reference" and "no-call" point to genotyping, not discovery.',
     theory: 'The only direct, model-free measure of sensitivity here; everything else infers it.',
     limits: 'Controls are ascertained (often coding or clinically relevant loci), so recall on them may not represent the whole analysed region. Says nothing about precision.',
@@ -1456,7 +1456,8 @@ function sharing() {
 const PREDATES_SUMMARY = 'This report predates the summary; rerun vcq to get it.';
 const pct = (x, d = 0) => x == null ? '–' : `${(100 * x).toFixed(d)}%`;
 // A count of calls: whole numbers from one up, one decimal below (as the terminal prints them).
-const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() : x.toFixed(1);
+// Two significant digits below one: a one-chromosome exome run gives counts well under one.
+const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() : x < 1e-9 ? '0' : x < 0.001 ? '<0.001' : String(Number(x.toPrecision(2)));
 const capital = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function summary() {
   const r = R(), h = r.headline, m = r.meta;
@@ -1476,7 +1477,7 @@ function summary() {
 
   // Who is in the cohort.
   const c = h.cohort, n = c.n_samples;
-  const sex = Object.entries(c.sex).filter(([k, v]) => v || k !== 'unknown').map(([k, v]) => `${k} ${pct(c.sex_fraction[k])} (${count(v)})`).join(', ');
+  const sex = c.sex_note ? escHTML(c.sex_note) : Object.entries(c.sex).filter(([k, v]) => v || k !== 'unknown').map(([k, v]) => `${k} ${pct(c.sex_fraction[k])} (${count(v)})`).join(', ');
   const anc = Object.entries(c.ancestry_fraction).sort((a, b) => b[1] - a[1]).map(([k, f]) => `${escHTML(k)} ${f > 0 && f < 0.005 ? '&lt;1%' : pct(f)}`).join(', ');
   $('summary_cohort').innerHTML = `${count(n)} sample${n === 1 ? '' : 's'}, ${escHTML(m.assay || 'genome')}`
     + (n && sex ? `. Sex: ${sex}` : '') + (anc ? `. Ancestry: ${anc}` : '') + '.';
@@ -1531,7 +1532,7 @@ function summary() {
   table('summary_table', p.rows.map(x => ({method: x.label, false_calls_per_sample: x.per_sample, low: x.per_sample_low, high: x.per_sample_high,
     'per_1,000_calls': x.per_1000_calls, share_of_private_calls: x.private_share, tags: x.tags.join(', '), estimator: x.estimator, value_per_mb: x.value})),
     ['method', 'false_calls_per_sample', 'per_1,000_calls', 'share_of_private_calls', 'tags'], null,
-    {rowKey: 'estimator', cell: {method: x => escHTML(x.method), false_calls_per_sample: x => `${fmt(x.false_calls_per_sample, 1)} (${fmt(x.low, 1)} to ${fmt(x.high, 1)})`,
+    {rowKey: 'estimator', cell: {method: x => escHTML(x.method), false_calls_per_sample: x => `${calls(x.false_calls_per_sample)} (${calls(x.low)} to ${calls(x.high)})`,
       'per_1,000_calls': x => fmt(x['per_1,000_calls'], 1), share_of_private_calls: x => pct(x.share_of_private_calls), tags: x => escHTML(x.tags)}});
 }
 // One row per method with its 95% interval, labelled by its plain name. A

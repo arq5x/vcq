@@ -359,7 +359,8 @@ def run(
     labels = tuple(ancestry.label) if ancestry.status == "ok" else None
     ctx = Context(counters, ped, config, autosome_mb, x_mb, provider, control_set,
                   input_type=detection.input_type, ancestry=labels, **context, territory=territory,
-                  difficult=config.difficult)
+                  difficult=config.difficult,
+                  chroms=tuple(chroms) if chroms is not None else None)
 
     estimates: list[Estimate] = []
     skipped: list[Skipped] = []

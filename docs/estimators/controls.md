@@ -26,6 +26,7 @@ a Wilson interval. Each control is labelled:
 | `no-call` | Site present, genotype missing |
 | `site absent` | No matching record in the VCF |
 | `sample absent` | The sample is not in the VCF (excluded from recall) |
+| `contig not scanned` | The control's contig was not read: outside `--chroms`, or a contig vcq never analyses (Y, mitochondrion, alt contigs). `details.n_not_scanned` counts them (excluded from recall) |
 | `outside targets` | Exome runs only: the site is not in the capture targets (as padded, before difficult regions are removed), so it was never scanned (excluded from recall) |
 | `reference differs` | With `--reference`: the control's REF is not the reference sequence at its position, so the control itself is wrong (excluded from recall) |
 | `difficult region` | The control's position is in a difficult region (segmental duplication, centromere, named locus and so on), which the main estimates set aside (excluded from recall; see below) |

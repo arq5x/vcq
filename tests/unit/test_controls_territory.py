@@ -91,3 +91,31 @@ def test_exome_controls_on_target_in_a_difficult_region_are_not_outside_targets(
     assert statuses == ["difficult region", "difficult region", "detected", "site absent"]
     assert est.details["n_outside_targets"] == 0
     assert est.details["n_difficult"] == 2 and est.details["difficult_recall"] == 0.5
+
+
+def test_controls_on_contigs_the_run_did_not_scan_are_set_aside():
+    # A --chroms run never reads other contigs: their controls are not misses.
+    ctx = replace(build(None), chroms=("chr2",))
+    rows = [*ctx.controls.rows, {"sample": "s0", "chrom": "chr2", "pos": 10, "ref": "A", "alt": "C"}]
+    ctx.counters.control_obs[4] = (HET, 10, 10)
+    ctx = replace(ctx, controls=ControlSet(rows=rows, index={}))
+    est = PositiveControls().estimate(ctx)[0]
+    statuses = [r["status"] for r in est.details["table"]]
+    assert statuses == ["contig not scanned"] * 4 + ["detected"]
+    assert est.n == 1 and est.value == 1.0
+    assert est.details["n_not_scanned"] == 4
+
+
+def test_controls_on_unanalysed_contigs_are_set_aside():
+    from vcq.config import GRCH38
+
+    ctx = replace(build(None), config=RunConfig(genome=GRCH38))
+    rows = [*ctx.controls.rows, {"sample": "s0", "chrom": "chrY", "pos": 10, "ref": "A", "alt": "C"}]
+    est = PositiveControls().estimate(replace(ctx, controls=ControlSet(rows=rows, index={})))[0]
+    assert est.details["table"][-1]["status"] == "contig not scanned"
+    assert est.n == 4
+
+
+def test_every_control_on_an_unscanned_contig_is_skipped():
+    out = PositiveControls().estimate(replace(build(None), chroms=("chr22",)))
+    assert out.reason == "every positive control lies on a contig this run did not scan"

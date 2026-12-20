@@ -92,7 +92,10 @@ from vcq.scan.difficult import CATEGORIES
 #: and the ``class``; each estimate's ``label``; ``meta.singletons_per_mb``
 #: (founder singletons per founder per Mb); ``fit.autosomal`` (the fit
 #: without hemizygous); the controls estimate's details gain
-#: ``n_missed_nearby`` and ``recall_setting_aside_nearby``; the titv
+#: ``n_missed_nearby``, ``recall_setting_aside_nearby`` and ``n_not_scanned``
+#: (status ``contig not scanned``: a control outside ``--chroms`` or on a
+#: contig vcq does not analyse, set aside from recall); ``headline.cohort``
+#: has ``sex_note`` when no sample's sex was inferred; the titv
 #: estimate's details gain ``reference`` and ``ti_fraction_expected``, and
 #: its ``titv_common`` and ``ti_fraction_common`` may be ``null`` when the
 #: reference is gnomAD.
@@ -311,10 +314,8 @@ class RunResult:
             singleton_flag = any(f["key"] == NO_SINGLETONS_FLAG for f in head["red_flags"])
             put("red flags", "none besides the one above" if singleton_flag
                 else "none: no duplicate, related or outlier samples flagged")
-        sex = cohort["sex"]
         if n:
-            parts = [f"{k} {cohort['sex_fraction'][k]:.0%} ({v:,})" for k, v in sex.items() if v or k != "unknown"]
-            put("sex", ", ".join(parts))
+            put("sex", _cohort_sex(cohort))
         if cohort["ancestry"]:
             order = sorted(cohort["ancestry_fraction"].items(), key=lambda kv: -kv[1])
             put("ancestry", ", ".join(f"{k} {'<1%' if 0 < f < 0.005 else f'{f:.0%}'}" for k, f in order))
@@ -411,9 +412,35 @@ class RunResult:
 _W = 22
 
 
+def _cohort_sex(cohort: dict) -> str:
+    """The sex line: the note when no sex was inferred, else each sex's share and count."""
+    if cohort.get("sex_note"):
+        return cohort["sex_note"]
+    return ", ".join(
+        f"{k} {cohort['sex_fraction'][k]:.0%} ({v:,})" for k, v in cohort["sex"].items() if v or k != "unknown"
+    )
+
+
 def fmt_count(x: float) -> str:
-    """A count of calls as the summary prints it: whole from one up, one decimal below."""
-    return f"{x:.0f}" if x >= 1 else f"{x:.1f}"
+    """A count of calls as the summary prints it: whole from one up, two significant digits below.
+
+    A small region (one chromosome of an exome) gives counts well under one
+    per sample; a fixed decimal would print them all as 0.0.
+    """
+    if x >= 1:
+        return f"{x:.0f}"
+    return small(x)
+
+
+def small(x: float) -> str:
+    """A non-negative number below one: two significant digits, ``<0.001`` below that, ``0`` at zero.
+
+    Estimates that are zero up to floating-point error (1e-18) print as
+    ``0``, never in scientific notation.
+    """
+    if x < 1e-9:
+        return "0"
+    return "<0.001" if x < 0.001 else f"{x:.2g}"
 
 
 def _false_calls(prec: dict) -> list[str]:
@@ -466,8 +493,8 @@ def _method_table(head: dict) -> list[str]:
 
     out = [f"  {'false calls per sample, by method':{_W + 30}s}{'estimate':>9s}  95% interval"]
     for r in head["precision"]["rows"]:
-        out.append(f"    {r['label']:{_W + 28}s}{r['per_sample']:9.1f}  "
-                   f"{r['per_sample_low']:.1f} - {r['per_sample_high']:.1f}{tag(r['tags'])}")
+        out.append(f"    {r['label']:{_W + 28}s}{fmt_count(r['per_sample']):>9s}  "
+                   f"{fmt_count(r['per_sample_low'])} - {fmt_count(r['per_sample_high'])}{tag(r['tags'])}")
     hemi = head["precision"]["hemizygous"]
     if hemi:
         out.append(f"    {hemi['text']}")

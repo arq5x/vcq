@@ -286,9 +286,11 @@ def test_not_measured():
     assert not_measured(run_dict()) == []
 
 
-def test_not_measured_counts_below_one_keep_a_decimal():
-    (item,) = not_measured(run_dict(novel=novel_block(blind=0.04)))
-    assert "; ~0.0 more lie where gnomAD has no data" in item["text"]
+def test_not_measured_counts_below_one_keep_two_significant_digits():
+    (item,) = not_measured(run_dict(novel=novel_block(blind=0.043)))
+    assert "; ~0.043 more lie where gnomAD has no data" in item["text"]
+    (item,) = not_measured(run_dict(novel=novel_block(blind=0.0)))
+    assert "; ~0 more lie where gnomAD has no data" in item["text"]
     (item,) = not_measured(run_dict(novel=novel_block(blind=0.4)))
     assert "; ~0.4 more lie where gnomAD has no data" in item["text"]
 
@@ -328,3 +330,12 @@ def test_build_with_every_estimator_skipped():
     assert set(out) == {"precision", "recall", "spectrum", "not_measured", "cohort", "red_flags"}
     assert out["recall"]["text"] == NO_RECALL
     assert out["spectrum"]["status"] == "not run"
+
+
+def test_sex_not_inferred_without_x_says_why():
+    unknown = [{**sample(f"s{i}"), "sex": "unknown"} for i in range(10)]
+    out = cohort(run_dict(samples=unknown, meta={**META, "x_mb": 0.0}))
+    assert out["sex_note"] == "not inferred: no X chromosome in this run"
+    out = cohort(run_dict(samples=unknown, meta={**META, "x_mb": 1.5}))
+    assert out["sex_note"] == "not inferred for any sample"
+    assert cohort(run_dict())["sex_note"] is None

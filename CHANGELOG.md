@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fixed: `--chroms` runs counted positive controls on other contigs as
+  missed.** A run restricted to chr22 reported "0 of 54 positive controls
+  found" for BRCA controls on chr13 and chr17. A control on a contig the
+  run did not scan (outside `--chroms`, or one vcq never analyses, such as
+  Y) is now labelled `contig not scanned` and set aside from recall, like a
+  control outside the exome targets (`details.n_not_scanned`). Counts
+  below one false call per sample now print with two significant digits
+  (`0.043`, not `0.0`); the agreement sentence says how many of the
+  agreeing estimates are uninformative; with no sample's sex inferred the
+  sex line says so and why (`headline.cohort.sex_note`).
 - **The answer first** (decisions 0027 to 0029, JSON schema 17, additive).
   A run's JSON gains
   `headline` (`vcq.headline.build`): false calls per sample per estimator

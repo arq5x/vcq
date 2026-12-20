@@ -27,7 +27,7 @@ _WRITTEN = {HET: "0/1", HOM_ALT: "1/1"}
 #: A missed control with a call this close (bases) in its sample is "nearby".
 NEARBY_BP = 5
 #: Statuses that are not misses by the caller, so stay out of recall.
-_SET_ASIDE = ("sample absent", "outside targets", "reference differs", "difficult region")
+_SET_ASIDE = ("sample absent", "contig not scanned", "outside targets", "reference differs", "difficult region")
 
 
 def classify(
@@ -36,16 +36,20 @@ def classify(
     sample_present: bool,
     on_target: bool = True,
     ref_agrees: bool = True,
+    scanned: bool = True,
 ) -> str:
     """Label one control: ``detected`` or the reason it was missed.
 
-    A control off the exome targets is never scanned, so its absence says
+    A control on a contig the run did not scan (``--chroms``, or one vcq
+    never analyses) or off the exome targets is never scanned, so its absence says
     nothing about the caller; it gets its own label before any observation
     is read. So does a control whose REF disagrees with the reference
     genome: the control itself is wrong (coordinates or build).
     """
     if not sample_present:
         return "sample absent"
+    if not scanned:
+        return "contig not scanned"
     if not on_target:
         return "outside targets"
     if not ref_agrees:
@@ -92,7 +96,8 @@ class PositiveControls:
             if reference is not None:
                 start, bases = reference
             ref_agrees = reference is None or apply_edits(bases, start, [control]) is not None
-            status = classify(row, observed, row["sample"] in samples, on_target, ref_agrees)
+            status = classify(row, observed, row["sample"] in samples, on_target, ref_agrees,
+                              scanned=ctx.scanned(row["chrom"]))
             matched = None
             if status in ("site absent", "called reference", "no-call") and reference is not None:
                 matched = matching_calls(bases, start, control, [call[:3] for call in nearby])
@@ -125,9 +130,12 @@ class PositiveControls:
         if not present:
             return Skipped(self.name, "no control names a sample in this VCF")
         n_outside = sum(r["status"] == "outside targets" for r in present)
+        n_not_scanned = sum(r["status"] == "contig not scanned" for r in present)
         n_ref_differs = sum(r["status"] == "reference differs" for r in present)
         usable = [r for r in present if r["status"] not in _SET_ASIDE]
         n_difficult = len(in_difficult)
+        if not usable and n_not_scanned == len(present):
+            return Skipped(self.name, "every positive control lies on a contig this run did not scan")
         if not usable and n_outside and not n_difficult:
             return Skipped(self.name, "every positive control falls outside the targets")
         if not usable and n_difficult:
@@ -158,6 +166,7 @@ class PositiveControls:
                 details={
                     "table": table, "status_counts": counts,
                     "n_outside_targets": n_outside,
+                    "n_not_scanned": n_not_scanned,
                     "n_reference_differs": n_ref_differs,
                     "haplotype_matching": bool(controls.sequence),
                     "recall_including_outside": including,

@@ -113,7 +113,10 @@ def test_no_rows_gives_no_range():
 
 
 def test_not_flagged_sentence():
-    assert sentence(FIT) == "The 5 estimates agree within their intervals."
+    # One of the five real readings has an interval reaching zero.
+    assert sentence(FIT) == (
+        "The 5 estimates agree within their intervals, but 1 of them is uninformative (its interval reaches zero)."
+    )
 
 
 def test_one_outlier_sentence():
@@ -122,7 +125,8 @@ def test_one_outlier_sentence():
     f = fit(True, rows)
     assert sentence(f) == (
         "The estimates disagree by more than their intervals allow. Without Ti/Tv of singletons "
-        "the other 4 agree at 0.12 per Mb, about 4 false calls per sample."
+        "the other 4 agree at 0.12 per Mb, about 4 false calls per sample, but 1 of them is uninformative "
+        "(its interval reaches zero)."
     )
     titv = [r for r in precision(REAL, META, f)["rows"] if r["estimator"] == "titv"][0]
     assert titv["tags"] == ["outlier"]
@@ -261,3 +265,31 @@ def test_fit_without_autosomal_part_falls_back():
     assert "autosomal" not in old
     assert sentence(old).startswith("The estimates disagree by more than their intervals allow. Without Ti/Tv")
     assert [r["tags"] for r in precision(REAL, META, old)["rows"] if r["estimator"] == "titv"][0] == ["outlier"]
+
+
+def test_agreement_names_how_many_readings_are_uninformative():
+    # chr22 of an exome: three of four intervals reach zero, so "agree" says little.
+    ests = [fp("allele_fraction", 0.05, 0.02, 0.08), fp("rarefaction", 0.0, 0.0, 0.01),
+            fp("spectrum", 0.01, 0.0, 1.1), fp("titv", 0.02, 0.0, 0.1)]
+    rows = [influence(e["estimator"], e["value"], loo_i2=0.0) for e in ests]
+    rows[0] = influence("allele_fraction", 0.05, outlier=True, loo_value=0.001, loo_i2=0.0)
+    text = precision(ests, META, fit(True, rows))["agreement"]["text"]
+    assert text == (
+        "The estimates disagree by more than their intervals allow. Without allele balance of rare hets "
+        "the other 3 agree at 0.001 per Mb, about 0.036 false calls per sample, but all 3 "
+        "are uninformative (their intervals reach zero)."
+    )
+    rows = [influence(e["estimator"], e["value"]) for e in ests]
+    text = precision(ests, META, fit(False, rows))["agreement"]["text"]
+    assert text == (
+        "The 4 estimates agree within their intervals, but 3 of them are uninformative (their intervals reach zero)."
+    )
+
+
+def test_agreement_at_zero_prints_zero_not_scientific_notation():
+    ests = [fp("allele_fraction", 0.05, 0.02, 0.08), fp("rarefaction", 0.0, 0.0, 0.01),
+            fp("spectrum", 0.01, 0.0, 1.1), fp("titv", 0.02, 0.0, 0.1)]
+    rows = [influence(e["estimator"], e["value"], loo_i2=0.0) for e in ests]
+    rows[0] = influence("allele_fraction", 0.05, outlier=True, loo_value=1.4e-18, loo_i2=0.0)
+    text = precision(ests, META, fit(True, rows))["agreement"]["text"]
+    assert "agree at 0 per Mb, about 0 false calls per sample" in text and "e-" not in text

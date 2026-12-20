@@ -77,3 +77,22 @@ def test_red_flags_have_their_own_line():
 def test_no_red_flags_says_so():
     text = make([est("allele_fraction", FP, 0.12, 0.10, 0.14)]).summary()
     assert "red flags             none: no duplicate, related or outlier samples flagged" in text
+
+
+def test_fmt_count_keeps_small_counts_readable():
+    from vcq.results import fmt_count
+
+    assert [fmt_count(x) for x in (0.0, 1.4e-18, 0.00096, 0.043, 0.4, 0.95, 1.4, 66.6)] == [
+        "0", "0", "<0.001", "0.043", "0.4", "0.95", "1", "67"]
+
+
+def test_sex_line_says_when_sex_was_not_inferred():
+    from vcq.results import _cohort_sex
+
+    c = {"n_samples": 3, "sex": {"female": 0, "male": 0, "unknown": 3},
+         "sex_fraction": {"female": 0.0, "male": 0.0, "unknown": 1.0},
+         "sex_note": "not inferred: no X chromosome in this run"}
+    assert _cohort_sex(c) == "not inferred: no X chromosome in this run"
+    c = {**c, "sex": {"female": 3, "male": 0, "unknown": 0},
+         "sex_fraction": {"female": 1.0, "male": 0.0, "unknown": 0.0}, "sex_note": None}
+    assert _cohort_sex(c) == "female 100% (3), male 0% (0)"

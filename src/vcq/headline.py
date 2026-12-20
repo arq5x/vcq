@@ -14,7 +14,7 @@ import math
 
 from vcq.agreement import I2_FLAG
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Quantity, labels
-from vcq.results import fmt_count, relatedness_counts
+from vcq.results import fmt_count, relatedness_counts, small
 
 #: Status tags, in the order they are listed when several apply.
 UNINFORMATIVE = "uninformative"
@@ -154,7 +154,9 @@ def _join(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def agreement_sentence(fit: dict, meta: dict, names: dict[str, str]) -> str | None:
+def agreement_sentence(
+    fit: dict, meta: dict, names: dict[str, str], uninformative: frozenset[str] = frozenset()
+) -> str | None:
     """One sentence on whether the FP estimates agree, or ``None`` for fewer than two.
 
     Parameters
@@ -166,26 +168,47 @@ def agreement_sentence(fit: dict, meta: dict, names: dict[str, str]) -> str | No
         The run's ``meta`` (reads ``autosome_mb``).
     names
         Estimator name to plain label.
+    uninformative
+        Estimators tagged ``uninformative`` (interval reaching zero). Agreement
+        that rests on them says little, so the sentence says how many there are.
     """
     het = (_autosomal(fit).get("heterogeneity") or {}).get(_FP)
     if not het or het["k"] < 2:
         return None
     k = het["k"]
     if not het["flagged"]:
-        return f"The {k} estimates agree within their intervals."
+        weak = sum(i["estimator"] in uninformative for i in het["influence"])
+        return f"The {k} estimates agree within their intervals{_weak(weak, k, ', but ')}."
     outliers = [i for i in het["influence"] if i["outlier"]]
     if len(outliers) == 1 and outliers[0]["loo_i2"] is not None and outliers[0]["loo_i2"] < I2_FLAG:
         o = outliers[0]
         per_sample = o["loo_value"] * meta["autosome_mb"]
+        weak = sum(i["estimator"] in uninformative for i in het["influence"] if i is not o)
         return (
             f"{_DISAGREE}. Without {names.get(o['estimator'], o['estimator'])} the other {k - 1} agree at "
-            f"{o['loo_value']:.2f} per Mb, about {per_sample:.0f} false calls per sample."
+            f"{_per_mb(o['loo_value'])} per Mb, about {fmt_count(per_sample)} false calls per sample"
+            f"{_weak(weak, k - 1, ', but ')}."
         )
     if outliers:
         # Two readings of one merged-input estimator share a label; name it once.
         apart = list(dict.fromkeys(names.get(i["estimator"], i["estimator"]) for i in outliers))
         return f"{_DISAGREE}; {_join(apart)} stand apart."
     return f"{_DISAGREE}; no single estimate accounts for it."
+
+
+def _per_mb(x: float) -> str:
+    """A rate per Mb: two decimals, or two significant digits below 0.1 (one chromosome of an exome)."""
+    return f"{x:.2f}" if x >= 0.1 else small(x)
+
+
+def _weak(weak: int, of: int, lead: str) -> str:
+    """The clause saying how many of ``of`` agreeing readings are uninformative, or ``""``."""
+    if not weak:
+        return ""
+    many = f"all {of}" if weak == of else f"{weak} of them"
+    verb = "is" if weak == 1 and weak != of else "are"
+    why = "its interval reaches zero" if weak == 1 else "their intervals reach zero"
+    return f"{lead}{many} {verb} uninformative ({why})"
 
 
 def precision(estimates: list[dict], meta: dict, fit: dict) -> dict:
@@ -231,7 +254,11 @@ def precision(estimates: list[dict], meta: dict, fit: dict) -> dict:
             "high": hemi["high"],
             "text": f"recurrent errors, from X in males: {hemi['value']:.2f} false calls per male per Mb of X",
         },
-        "agreement": {"text": agreement_sentence(fit, meta, names)},
+        "agreement": {
+            "text": agreement_sentence(
+                fit, meta, names, frozenset(r["estimator"] for r in rows if "uninformative" in r["tags"])
+            )
+        },
     }
 
 
@@ -434,7 +461,8 @@ def cohort(result: dict) -> dict:
     -------
     dict
         ``n_samples``; ``sex`` and ``sex_fraction`` over female, male and
-        unknown; ``ancestry`` and ``ancestry_fraction`` per predicted
+        unknown; ``sex_note``, a sentence when no sample's sex was inferred
+        (else ``None``); ``ancestry`` and ``ancestry_fraction`` per predicted
         label (empty when ancestry was not inferred).
     """
     samples = result.get("samples") or []
@@ -448,9 +476,19 @@ def cohort(result: dict) -> dict:
         "n_samples": len(samples),
         "sex": sex,
         "sex_fraction": _fractions(sex),
+        "sex_note": _sex_note(sex, result.get("meta") or {}),
         "ancestry": ancestry,
         "ancestry_fraction": _fractions(ancestry),
     }
+
+
+def _sex_note(sex: dict[str, int], meta: dict) -> str | None:
+    """Why no sample has a sex, or ``None`` when some do (or there are no samples)."""
+    if not sum(sex.values()) or sex["unknown"] < sum(sex.values()):
+        return None
+    if not meta.get("x_mb"):
+        return "not inferred: no X chromosome in this run"
+    return "not inferred for any sample"
 
 
 # ------------------------------------------------------------- not measured
