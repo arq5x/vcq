@@ -218,7 +218,12 @@ For the v4 joint release pass `field_format="{stat}_joint_{group}"`; the
 all-of-gnomAD totals are then read from `AC_joint`, `AN_joint` and
 `nhomalt_joint`. `gnomad_sites` stops with an error if a file lacks the
 total fields it expects (pass `with_total=False` to build without novelty).
-`exp.save(path)` writes `path`, `path.variants.npy` and (version 6) `path.filtered.npy`.
+`exp.save(path)` writes `path`, `path.variants.npy`, (version 6) `path.filtered.npy`
+and (version 9) `path.occupancy.npz`. For occupancy past the territory, read
+sites over its spans widened by `OCCUPANCY_MARGIN` and pass
+`margin=OCCUPANCY_MARGIN` to `build_provider`, as `vcq bundle gnomad` does;
+with the default `margin=0` occupancy covers the territory only. The current
+bundle version is 9 (`BUNDLE_VERSION`).
 
 ## Exomes
 

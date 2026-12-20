@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **The answer first** (JSON schema 17, additive). A run's JSON gains
+- **The answer first** (decisions 0027 to 0029, JSON schema 17, additive).
+  A run's JSON gains
   `headline` (`vcq.headline.build`): false calls per sample per estimator
   with status tags and the spread of the estimates (`precision`), one
   recall estimate chosen in the order positive controls (at least 10
@@ -17,13 +18,60 @@
   `meta.singletons_per_mb`; `fit.autosomal` (the fit without
   hemizygous); the controls estimate's `n_missed_nearby` and
   `recall_setting_aside_nearby`; titv's `reference` and
-  `ti_fraction_expected`.
-- **gnomAD bundle version 9**: occupancy bins (where gnomAD has data) and
-  transition densities, which calibrate titv against gnomAD's expected
-  singleton Ti/Tv and let absent sites be compared with gnomAD's
+  `ti_fraction_expected`. Each estimate in the headline carries status
+  tags (`uninformative`, `lower bound only`, `outlier`, `biased high on
+  exomes`, `panel-dependent`, `unreliable: no singletons`, `unknown as
+  <reading>`); the agreement sentence reads `fit.autosomal`. When no
+  reading is informative, recall falls back to any sensitivity reading
+  that ran (controls with fewer than 10 scored say so); the message
+  naming what to add appears only when none ran.
+- **Absent-site classes** (decision 0027). Each gnomAD-absent site gets
+  one likely cause, first match wins: `artifact-shaped` (pooled het
+  allele balance outside 0.35 to 0.65 with 20 het reads, or |F| above 0.3
+  with 5 hom-alt expected; sites with 10 carriers or more),
+  `other representation` (a gnomAD record within 10 bp, or another
+  absent site within 10 bp with the same carriers, both with 10 or more),
+  `gnomAD blind spot` (no gnomAD record within 200 bp) or `unexplained`.
+  Recurrent means at least 1% of samples and at least 5. Thresholds are
+  provisional. The classes change no estimate. A contig the bundle did
+  not read gives no blind spots.
+- **titv calibrated from gnomAD** (decision 0028). With a version 9
+  gnomAD bundle `titv` compares singletons with gnomAD's expected
+  transition fraction for singletons in a cohort of this size and
+  ancestry instead of the cohort's common variants; otherwise it runs as
+  before, tagged `biased high on exomes` on an exome. Exome `titv`
+  estimates are expected to read lower when rerun with a version 9
+  bundle (not yet measured on a real callset).
+  `benchmarks/simulate_panel.py`'s `simulate` takes an optional
+  `ti_fraction` for the new slow recovery test.
+- **Controls: misses with a call nearby.** The controls estimate's details
+  count missed controls whose sample has a call within 5 bp
+  (`n_missed_nearby`) and give recall with those set aside
+  (`recall_setting_aside_nearby`); its value is unchanged. The headline
+  raises a red flag when there are any.
+- **Terminal summary and report lead with the headline** (decision 0029).
+  `RunResult.summary()` now opens with the cohort, calls per sample, false
+  calls per sample with the agreement sentence, recall and its
+  alternatives, the frequency spectrum, what was not measured, then per
+  method tables in false calls per sample and recall with plain labels
+  and tags; the agreement index, Q and I² leave it (they stay in the JSON
+  and the report). The report gains a Summary tab, first and default,
+  rendering the headline with the spectrum counts plot and both method
+  plots; reports without a headline say they predate it. Across the
+  report, plain words replace "main slice", "territory", "KL bits" and
+  "jackknife SE", colour scales label their ends, plot titles state the
+  conclusion where the JSON gives one, and panels with no input are
+  hidden.
+- **gnomAD bundle version 9** (decisions 0027, 0028): 10 bp occupancy
+  bins (where gnomAD has a biallelic record with carriers, PASS or
+  filtered) over the territory widened by 200 bp, saved as
+  `<bundle>.occupancy.npz`, and transition densities per spectrum cell,
+  which calibrate titv against gnomAD's expected singleton Ti/Tv and let absent sites be compared with gnomAD's
   neighbourhood. A version 8 bundle still runs, with a warning: titv is
   uncalibrated and no absent site is called a gnomAD blind spot. Rebuild
-  with `vcq bundle gnomad` for both.
+  with `vcq bundle gnomad` for both; an exome bundle's regions file must
+  now reach 250 bp past the targets (README, step 1). Empirical bundles
+  stay version 3.
 - **Difficult regions set aside** (decision 0026, JSON schema 16). On
   GRCh37 and GRCh38 every run now sets segmental duplications, false and
   collapsed duplications, centromeres, telomeres, the PAR and six named

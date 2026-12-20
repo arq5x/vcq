@@ -15,10 +15,23 @@ tested, and documented in this repository.
 | 6. Agreement (partial) | Estimator-agreement statistics, merged-input bounds; the summary score was removed (decision 0021) |
 | Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
 | Difficult regions | Segdups, false dups, centromeres, telomeres, PAR and six named loci set aside from every main estimate on GRCh37/GRCh38 and reported as their own slice (table, intervals, bins, per-sample ratios); bundles split the same way (gnomAD 8, empirical 3); measured on a 2,921-sample exome callset (decision 0026) |
+| Answer first, phases 1 and 2 | gnomAD-absent sites classified by likely cause (decision 0027); control misses with a call nearby counted; `titv` calibrated against gnomAD's expected singleton Ti/Tv (0028); gnomAD bundle 9 (occupancy bins, transition densities); the headline: false calls per sample, recall with a fallback order, spectrum, not measured, cohort, red flags, in the terminal summary and a Summary report tab (0029, JSON schema 17). Spec: docs/superpowers/specs/2026-12-19-answer-first-design.md |
 | Tooling | Simulator with known truth, 81 tests in four layers, two benchmarks |
 
 ## Next, in order
 
+0. **Answer first, phase 3, and follow-ups from phases 1 and 2.** Phase 3
+   of the plan in "Making vcq simpler to read" (out of scope of the
+   answer-first spec): five report tabs, metric renames, CLI flag changes,
+   merging `rarefaction` into `spectrum`, prebuilt bundles. Follow-ups:
+   rerun the 2,921-sample exome callset with a version 9 bundle and this
+   code, to measure the absent-site classes and the calibrated `titv`
+   (the figures in decisions 0027 and 0028 predate the code) and to
+   revisit 0027's provisional thresholds; a heatmap title stating "no
+   chromosome-wide loss" when none is found, which needs a per-chromosome
+   flag in the JSON (there is none yet, so the title was not added);
+   shipped annotation tracks (gnomAD calling intervals, GIAB
+   low-complexity) for more authoritative absent-site labels.
 1. **Run on real data.** One pedigree callset (CEPH 1463) in each DeepVariant
    mode. Fix what breaks: multi-allelic handling (split or model them),
    indels as their own stratum, sites without AD, contigs to exclude.
@@ -118,7 +131,11 @@ tested, and documented in this repository.
 - `spectrum` reads sensitivity 0.05 to 0.07 high with concentrated
   dropout (docs/validation.md). A per-window miss rate could fix that.
 - No sensitivity estimator runs on a bare VCF without a pedigree,
-  controls, a bundle, or close relatives in the cohort.
+  controls, a bundle, or close relatives in the cohort; the headline then
+  says what to add (decision 0029).
+- The absent-site classes (decision 0027) rest on thresholds set from one
+  real exome run, and a `gnomAD blind spot` may be a region gnomAD called
+  with no carriers: the bundle does not see AC=0 or multiallelic records.
 - Without a pedigree every sample is a founder. Detected relatives are
   pruned from the carrier spectrum only; they stay in the singleton classes
   that `titv`, `allele_fraction` and `transmission` use. Third-degree and

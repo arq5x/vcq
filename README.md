@@ -15,8 +15,9 @@ interval, say whether they agree, and show where calls are missing or
 unreliable. The result is an interactive HTML report.
 
 > **Status: prototype (0.0.1).** The pipeline, eight estimators, and
-> the report work end to end and are validated on simulated data only.
-> Nothing here has been run on real genomes yet. See
+> the report work end to end. Accuracy is validated on simulated data
+> only; vcq has run on two real callsets, neither with a truth set
+> ([docs/validation.md](docs/validation.md)). See
 > [docs/ROADMAP.md](docs/ROADMAP.md) for what is done and what is next.
 
 ## Why
@@ -68,35 +69,58 @@ On your own data:
 | `difficult_*.tsv` | Calls in each difficult region, interval and sample |
 | `report.json`   | Everything above, plus configuration and versions |
 
-Each estimator reports false positives per sample per Mb and sensitivity
-with a 95% interval; vcq does not combine them into one number. This is
-real output from the simulated "balanced" callset, whose true rates are
-7.94 false positives per sample per Mb and a sensitivity of 0.914:
+The run summary, the report's first tab and `report.json`'s `headline`
+lead with the answer: about how many false calls each sample carries, how
+many real variants were missed, how the frequency spectrum compares with
+the reference, what could not be measured, and anything to look at first
+(decision 0029). Each estimator still reports its own estimate with a 95%
+interval; vcq does not combine them into one number (decision 0021). This
+is real output from the simulated "balanced" callset, whose true rates are
+7.94 false positives per sample per Mb (about 71 per sample over its 9 Mb
+of autosomes) and a sensitivity of 0.914:
 
-    vcq  balanced
-      assay: genome
+    vcq  balanced   160 samples, genome
       set aside: none (off: no difficult regions for this build)
-      calls        686.1 non-reference genotype calls per sample per Mb
-      agreement     33.0  (Q 30.3 on 10 df, p 0.000764; disagree on fp_per_mb)
-      false positives per sample per Mb
-        allele_fraction     7.287  (7.130 to 7.475)
-        hemizygous          8.183  (7.833 to 8.533)
-        rarefaction         7.272  (3.792 to 10.753)
-        sharing             7.274  (7.030 to 7.504)
-        spectrum            7.233  (7.010 to 7.471)
-        titv                7.469  (7.006 to 7.931)
-        transmission        7.500  (7.175 to 7.810)
-      sensitivity (fraction of real non-reference genotypes called)
-        controls            0.885  (0.833 to 0.922)
-        rarefaction         0.895  (0.702 to 1.000)
-        sharing             0.927  (0.894 to 0.968)
-        spectrum            0.960  (0.940 to 0.985)
-        transmission        0.957  (0.943 to 0.970)
 
-The agreement line says whether the estimators disagree beyond their
-intervals (docs/agreement.md). Here the singleton-based estimators read
-a little low because they cannot see errors that recur across samples;
-`hemizygous` can, so it stands apart while being the closest to the truth.
+      calls per sample      ~6,175 non-reference genotypes (686 per Mb)
+      FALSE calls/sample    65 to 67  The 6 estimates agree within their intervals.
+      MISSED calls          177 of 200 positive controls found (88%, 83-92%)
+                            also: transmission in trios 96%; concordance in duplicates and relatives 93%; gnomAD frequency-spectrum fit 96%; gnomAD discovery curve at least 70%
+      frequency spectrum    24% more sites than expected; each frequency bin within 62% of expected
+
+      false calls per sample, by method                    estimate  95% interval
+        allele balance of rare hets                            65.6  64.2 - 67.3
+        gnomAD discovery curve                                 65.5  34.1 - 96.8  [panel-dependent]
+        concordance in duplicates and relatives                65.5  63.3 - 67.5
+        gnomAD frequency-spectrum fit                          65.1  63.1 - 67.2  [panel-dependent]
+        Ti/Tv of singletons                                    67.2  63.1 - 71.4
+        transmission in trios                                  67.5  64.6 - 70.3
+        recurrent errors, from X in males: 8.18 false calls per male per Mb of X
+
+      recall, by method                                    estimate  95% interval
+        positive controls                                     88.5%  83.3% - 92.2%
+        transmission in trios                                 95.7%  94.3% - 97.0%
+        concordance in duplicates and relatives               92.7%  89.4% - 96.8%
+        gnomAD frequency-spectrum fit                         96.0%  94.0% - 98.5%  [panel-dependent]
+        gnomAD discovery curve                                89.5%  70.2% - 100.0%  [lower bound only, panel-dependent]
+
+      samples               1 sample is an outlier for their group: U005
+      sex                   female 49% (78), male 51% (82)
+      ancestry              not estimated: the reference sites cover human GRCh37/GRCh38 only, not build 'sim'
+      pedigree              not checked: the reference sites cover human GRCh37/GRCh38 only, not build 'sim'
+
+    report: report/balanced/vcq.html
+
+The false-calls line is the spread of the estimates, followed by a
+sentence on whether they agree within their intervals (docs/agreement.md).
+Here they agree with each other but read a little low, because they cannot
+see errors that recur across samples; the hemizygous X check can, and is
+reported on its own line because it counts a different quantity. The
+recall line is one estimate chosen in a fixed order (positive controls,
+then trios, relatives, the spectrum fit), with the others listed after it.
+Tags in brackets say how far to trust an estimate: `panel-dependent` leans
+on the reference panel matching the cohort, `lower bound only` is an
+interval too wide to say more.
 
 ## Do more
 
@@ -355,7 +379,13 @@ sample's `novel_per_mb`, and `report.json` (`meta.novelty`) compares the
 median with what gnomAD predicts for a new person. Variants carried by
 most of the cohort but absent from gnomAD are worth a look: here they sit
 in regions gnomAD cannot call (chr22 near 10.7 Mb, where gnomAD has no
-records).
+records). With a version 9 bundle each absent variant in `novel_sites.tsv`
+also has its genotype evidence and a likely cause in `class`:
+`artifact-shaped`, `other representation` (gnomAD has a record within
+10 bp, or a split complex variant), `gnomAD blind spot` (no gnomAD record
+within 200 bp) or `unexplained`; `report.json`'s `novel` counts them, and
+the summary says how many recurrent absent calls per sample no estimate
+counts (decision 0027; the thresholds are provisional).
 
 ## How it works
 

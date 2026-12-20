@@ -11,8 +11,10 @@ api.py            run(): orchestrates one assessment
    +-- estimators/    Counters -> Estimate (one file per estimator)
    +-- expectations/  what a real population should look like
    +-- agreement.py   how well the estimators of each quantity agree
+   +-- novel.py       why each gnomAD-absent site is absent (classes)
    +-- stats/         pure statistics shared by estimators (spectrum fit)
    |
+headline.py       the run's answer in plain words, from the run's JSON
 results.py        RunResult: plain data, serializes to JSON
    |
 report/           JSON -> one self-contained HTML file
@@ -57,9 +59,20 @@ report/           JSON -> one self-contained HTML file
 5. Each estimator returns `Estimate` objects in one of two shared units, or
    a `Skipped` with a reason.
 6. `agreement.assess` measures how well the estimators of each quantity
-   agree. Estimates are not combined into a score (decision 0021).
-7. `RunResult` holds everything. `report.build_html` embeds its JSON in the
-   template.
+   agree, over every estimate and over the autosomal ones
+   (`fit["autosomal"]`, hemizygous left out). Estimates are not combined
+   into a score (decision 0021).
+7. With a bundle that holds variant positions, `novel.classify` gives each
+   gnomAD-absent site (`Counters.novel_sites`: genotype counts and het
+   depths) one likely cause, using the gnomAD bundle's occupancy bins
+   (`GnomadProvider.gnomad_within`, version 9) and, on exomes, the
+   distance to a target edge; `novel.summarize` counts the classes for
+   `RunResult.novel` (decision 0027). The classes change no estimate.
+8. `RunResult` holds everything. `headline.build` reads its JSON
+   (`to_dict()`) and writes `RunResult.headline`: false calls per sample,
+   recall, spectrum, not measured, cohort, red flags (decision 0029).
+   `RunResult.summary` and the report's Summary tab render the headline;
+   `report.build_html` embeds the JSON in the template.
 
 `scan.territory` builds the run's `Territory` (genome contigs or padded capture
 targets) before the scan. The planner, the reader (off-target records are
@@ -127,6 +140,8 @@ error fits of a carrier spectrum against an expectation, as pure functions.
 | Add an estimator | New file in `estimators/`; see how-to-add-an-estimator.md |
 | Change how estimator agreement is measured | `agreement.py` |
 | Add a plot or tab | `report/template.html`; data comes from `RunResult.to_dict()` |
+| Change what the summary leads with | `headline.py` (pure functions over the run's JSON), then `results.py` (terminal) and the Summary tab |
+| Change the absent-site classes or thresholds | `novel.py` (named constants); record it in decision 0027 |
 | Read another reference sites VCF | `scan/reader.py:gnomad_sites` (INFO key spelling is a parameter) |
 | Support another build | Add a `GenomeConfig` to `config.BUILDS` |
 | Add a command | `api.py` first, then `cli.py` |

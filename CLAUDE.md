@@ -104,6 +104,25 @@ ruff check src tests && ruff format --check src tests
   same way (gnomAD version 8, empirical 3); an older bundle turns the
   split off with a warning, a mismatched one is an error (decision 0026).
   `--no-difficult` turns it off; `--difficult BED` adds regions.
+- The headline leads (decision 0029, `src/vcq/headline.py`, JSON
+  `headline`, schema 17): false calls per sample per estimate with plain
+  labels and status tags, the spread of the usable estimates and an
+  agreement sentence (from `fit.autosomal`, hemizygous excluded), one
+  recall reading by a fixed fallback order (controls with at least 10
+  scored, transmission, sharing, spectrum; last resort any reading that
+  ran), spectrum, not measured, cohort, red flags. The terminal summary
+  and the report's Summary tab render it; 0021 and 0008 stand.
+- gnomAD-absent sites get one likely cause each (decision 0027,
+  `src/vcq/novel.py`): `artifact-shaped`, `other representation`,
+  `gnomAD blind spot`, `unexplained`; thresholds provisional (one real
+  run). They change no estimate.
+- `titv` is calibrated against gnomAD's expected singleton transition
+  fraction when the bundle has it (decision 0028), else uses the cohort's
+  common variants (tagged `biased high on exomes` on exomes).
+- gnomAD bundle version 9 adds 10 bp occupancy bins (territory widened by
+  200 bp) and transition densities; a version 8 bundle runs with one
+  warning (titv uncalibrated, no gnomAD-neighbour evidence). Empirical
+  bundles stay version 3.
 
 ## What the prototype has not seen
 

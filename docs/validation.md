@@ -14,7 +14,12 @@ is unchanged. They were regenerated again the same day for score version
 0.4, which leaves `spectrum` out of the score (decision 0013): only the
 score rows changed. They were regenerated on 2026-11-27 after the score was
 removed (decision 0021): every estimate and agreement row reproduced
-exactly, and the score rows are gone.
+exactly, and the score rows are gone. They were regenerated on 2026-12-19
+after the answer-first changes (decisions 0027 to 0029: absent-site
+classes, titv calibrated from gnomAD, the headline): every estimate and
+agreement row reproduced exactly. The simulation's bundle is empirical, so
+`titv` still uses the cohort's common variants as its reference here, and
+the headline only restates the estimates.
 
 ## Estimates versus simulated truth
 
@@ -307,6 +312,15 @@ segdup 3.714 Mb, false_dup 0.124, centromere 0.004, telomere 0.075, par
 
 Recorded in docs/decisions/0026-difficult-regions.md, with the open
 question of PASS-split counts for the spectrum fit and the residuals.
+
+Every number in this section predates the answer-first changes
+(decisions 0027 to 0029) and was not regenerated with them. No run of
+this callset with that code and a version 9 gnomAD bundle is recorded
+here, so there are no measured absent-site classes, calibrated `titv`
+reading or headline for it yet. The
+figures decision 0027 quotes (366 recurrent absent sites, 277 with no
+gnomAD record within 200 bp, about 25 artifact-shaped) come from an
+earlier hand investigation of the same callset, not from vcq.
 
 The simulation tables above were regenerated on 2026-12-18 after this
 change (`validate_simulation.py data/validation 2`): every row reproduced
