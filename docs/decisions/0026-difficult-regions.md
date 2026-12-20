@@ -215,7 +215,7 @@ comparable across these runs; CPU time is, and the split costs about 5%
 overlapped the slow test suite, and the 181 s of the decision 0025 run is
 not comparable either (other load, no CPU time recorded). In both runs
 real time is close to user time with 4 threads, so the run is mostly
-serial or I/O-bound whatever the split (ROADMAP item 9).
+serial or I/O-bound whatever the split (ROADMAP item 10).
 `report.json` grew from 3.3 to 4.7 MB and `vcq.html` from 8.0 to 9.4 MB.
 
 ## Open question: PASS-split counts for the spectrum and residuals

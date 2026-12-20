@@ -32,10 +32,12 @@ on their first lines; the report does no statistics (rule 7).
 2. **Status tags**, set by rule, listed in this order when several apply:
    `uninformative` (a false-positive interval whose lower end is exactly
    0, where the estimators clip); `lower bound only` (a sensitivity
-   interval reaching 0.999 from below 0.9, shown as "at least X%");
-   `outlier` (the existing leave-one-out flag of decision 0008, a
-   Bonferroni test on the externally standardized residual; zero, one or
-   several estimates may carry it); `biased high on exomes` (`titv`
+   interval reaching 0.999 from below 0.9, `LOWER_BOUND_HIGH` and
+   `LOWER_BOUND_LOW`, shown as "at least X%"); `outlier` (the existing
+   leave-one-out flag of decision 0008, a Bonferroni test on the
+   externally standardized residual; zero, one or several estimates may
+   carry it; never a merged-input `unknown` reading, which the fit leaves
+   out); `biased high on exomes` (`titv`
    against common variants on an exome, decision 0028); `panel-dependent`
    (`spectrum`, `rarefaction`); `unreliable: no singletons` (decisions
    0018, 0019); and `unknown as <missing_as>` for a merged-input reading
@@ -45,7 +47,8 @@ on their first lines; the report does no statistics (rule 7).
    value and interval times the autosomal Mb that is the per-Mb
    denominator), per 1,000 calls (over `meta.calls_per_mb`) and as the
    share of the sample's private calls that are false (over
-   `meta.singletons_per_mb`, founder singletons per founder per Mb). The
+   `meta.singletons_per_mb`, founder singletons per founder per Mb,
+   clamped to [0, 1]). The
    framings are derived here, never in an estimator, which still returns
    `FP_PER_MB` (rule 4). The line gives the spread of the estimates not
    tagged `uninformative`: `[min, max]` of two or more, the value of one,
@@ -87,19 +90,31 @@ on their first lines; the report does no statistics (rule 7).
    an estimator's two readings stands for it. The controls row also
    carries the misses with a call within 5 bp (`n_missed_nearby`) and
    recall with those set aside (`recall_setting_aside_nearby`); the
-   controls estimate's value is unchanged.
+   controls estimate's value is unchanged. `recall.min_controls` carries
+   the threshold so renderers do not repeat it.
 6. **The rest of the headline.** `spectrum`: observed over expected
-   sites, the range of per-bin ratios, and the ancestry groups the panel
-   does not cover (or why it did not run). `not_measured`: recurrent
+   sites (`scale_ratio`); the per-bin ratios are shares at equal totals,
+   so excess singletons, where false calls collect, push every other bin
+   below 1: the singleton bin's ratio is reported on its own
+   (`singleton_ratio`, "singletons 1.62x their expected share") and the
+   range (`bin_ratio_range`, "within X%") covers bins of two or more
+   carriers, each counted only with at least 30 observed sites
+   (`MIN_BIN_SITES`); and the ancestry groups the panel does not cover
+   (or why it did not run). `not_measured`: recurrent
    errors when `hemizygous` was skipped (with its reason), and recurrent
    gnomAD-absent calls per sample that are unexplained or
    artifact-shaped, with blind-spot calls as "not comparable" (decision
-   0027). `cohort`: samples, sex counts and fractions (female, male,
-   unknown), ancestry counts and fractions. `red_flags`: duplicate pairs,
-   unexpected related pairs (or pairs contradicting the pedigree),
-   samples with excess heterozygosity, outlier samples, the
-   missing-singletons flag, and control misses with a call nearby. A
-   cohort of one sex is not a flag.
+   0027), or that gnomAD's neighbourhood was not checked when the bundle
+   has no occupancy. `cohort`: samples, sex counts and fractions (female, male,
+   unknown), ancestry counts and fractions. `red_flags`, each a `{"key",
+   "text"}` like `not_measured`'s items: duplicate pairs (`duplicates`),
+   unexpected related pairs or pairs contradicting the pedigree
+   (`related`), samples with excess heterozygosity (`excess_het`),
+   outlier samples (`outliers`), the missing-singletons flag
+   (`no_singletons`, which renderers that show it elsewhere filter by
+   key), and control misses with a call nearby (`controls_nearby`; the
+   hint to pass `--reference` is left out when haplotype matching was
+   already on). A cohort of one sex is not a flag.
 
 ## What stands
 
@@ -121,8 +136,9 @@ on their first lines; the report does no statistics (rule 7).
   with its alternatives, frequency spectrum, not measured, red flags, the
   per-method table in false calls per sample with labels and tags, sexes
   and ancestry, what did not run, the report path).
-- The rules in this record (the cut-offs 0.999 and 0.9, 10 controls, the
-  recall order) are judgment calls, not fitted; they are named in
-  `src/vcq/headline.py`.
+- The rules in this record (the cut-offs 0.999 and 0.9, 10 controls, 30
+  sites per spectrum bin, the recall order) are judgment calls, not
+  fitted; they are named in `src/vcq/headline.py` (`LOWER_BOUND_HIGH`,
+  `LOWER_BOUND_LOW`, `MIN_CONTROLS`, `MIN_BIN_SITES`).
 - Not done: a heatmap title stating "no chromosome-wide loss" needs a
   chromosome flag the JSON does not yet carry (docs/ROADMAP.md).

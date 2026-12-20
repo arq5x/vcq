@@ -83,10 +83,10 @@ of autosomes) and a sensitivity of 0.914:
       set aside: none (off: no difficult regions for this build)
 
       calls per sample      ~6,175 non-reference genotypes (686 per Mb)
-      FALSE calls/sample    65 to 67  The 6 estimates agree within their intervals.
+      FALSE calls/sample    65 to 67 (range of 6 methods)  The 6 estimates agree within their intervals.
       MISSED calls          177 of 200 positive controls found (88%, 83-92%)
                             also: transmission in trios 96%; concordance in duplicates and relatives 93%; gnomAD frequency-spectrum fit 96%; gnomAD discovery curve at least 70%
-      frequency spectrum    24% more sites than expected; each frequency bin within 62% of expected
+      frequency spectrum    24% more sites than expected; singletons 1.62x their expected share (where false calls collect); bins of two or more carriers within 32% of their expected share
 
       false calls per sample, by method                    estimate  95% interval
         allele balance of rare hets                            65.6  64.2 - 67.3
@@ -104,7 +104,7 @@ of autosomes) and a sensitivity of 0.914:
         gnomAD frequency-spectrum fit                         96.0%  94.0% - 98.5%  [panel-dependent]
         gnomAD discovery curve                                89.5%  70.2% - 100.0%  [lower bound only, panel-dependent]
 
-      samples               1 sample is an outlier for their group: U005
+      red flags             1 sample is an outlier for their group: U005
       sex                   female 49% (78), male 51% (82)
       ancestry              not estimated: the reference sites cover human GRCh37/GRCh38 only, not build 'sim'
       pedigree              not checked: the reference sites cover human GRCh37/GRCh38 only, not build 'sim'
@@ -115,7 +115,12 @@ The false-calls line is the spread of the estimates, followed by a
 sentence on whether they agree within their intervals (docs/agreement.md).
 Here they agree with each other but read a little low, because they cannot
 see errors that recur across samples; the hemizygous X check can, and is
-reported on its own line because it counts a different quantity. The
+reported on its own line because it counts a different quantity. All six
+sit below the simulated truth of about 71; this downward bias is recorded
+in docs/validation.md. The spectrum line compares each frequency bin's
+share of the sites with its expected share (shares at equal totals), so
+the excess of singletons, where false calls collect, pushes every other
+bin below 1; singletons are therefore given on their own. The
 recall line is one estimate chosen in a fixed order (positive controls,
 then trios, relatives, the spectrum fit), with the others listed after it.
 Tags in brackets say how far to trust an estimate: `panel-dependent` leans

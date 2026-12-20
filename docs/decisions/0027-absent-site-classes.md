@@ -59,10 +59,17 @@ with ad hoc queries; they have not been regenerated with vcq's classes.
    `target_edge_distance` (exome only) and `class`. JSON schema 17 gains
    `novel`: sites and calls per sample by class over the main slice, for
    all absent sites and for recurrent ones, and the recurrence threshold
-   used; `{"status": "off", "reason": ...}` without a bundle that holds
+   used; `neighbourhood_checked` (whether the bundle has occupancy) and
+   `unchecked` (sites and calls per sample, all and recurrent, of the
+   `unexplained` sites whose neighbourhood was not checked);
+   `{"status": "off", "reason": ...}` without a bundle that holds
    variant positions. The headline's `not_measured` reports recurrent
    unexplained and artifact-shaped calls per sample, and blind-spot calls
-   as "not comparable" to gnomAD (decision 0029).
+   as "not comparable" to gnomAD (decision 0029). Where the neighbourhood
+   was not checked it says so instead of counting blind spots it could
+   not see: "gnomAD's neighbourhood not checked (bundle before version 9:
+   rebuild)" without occupancy, and how many of the calls were not
+   checked when some sit on contigs the bundle did not read.
 5. **The classes change no estimate**, nor the chromosome, window or
    difficult-region tables. They describe what the estimates leave out.
 
@@ -79,7 +86,8 @@ never called blind spots, nor matched to a gnomAD neighbour.
 With a version 8 bundle there is no occupancy: the gnomAD half of rule 2
 and rule 3 never fire, so those sites fall to `unexplained`, and the run
 warns once (with titv's calibration, decision 0028) and names the rebuild
-command.
+command. `novel.neighbourhood_checked` is then false, and the headline
+does not claim that no calls lie where gnomAD has no data.
 
 ## Provisional
 

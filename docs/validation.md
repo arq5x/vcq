@@ -15,6 +15,7 @@ is unchanged. They were regenerated again the same day for score version
 score rows changed. They were regenerated on 2026-11-27 after the score was
 removed (decision 0021): every estimate and agreement row reproduced
 exactly, and the score rows are gone. They were regenerated on 2026-12-19
+(`python benchmarks/validate_simulation.py data/validation 2`, seed 2)
 after the answer-first changes (decisions 0027 to 0029: absent-site
 classes, titv calibrated from gnomAD, the headline): every estimate and
 agreement row reproduced exactly. The simulation's bundle is empirical, so
@@ -307,7 +308,7 @@ segdup 3.714 Mb, false_dup 0.124, centromere 0.004, telomere 0.075, par
   overlapped the slow test suite, and the 181 s of the decision 0025 run is
   not comparable either (other load, no CPU time recorded). In both runs
   real time is close to user time with 4 threads, so the run is mostly
-  serial or I/O-bound whatever the split (ROADMAP item 9).
+  serial or I/O-bound whatever the split (ROADMAP item 10).
   `report.json` grew from 3.3 to 4.7 MB, `vcq.html` from 8.0 to 9.4 MB.
 
 Recorded in docs/decisions/0026-difficult-regions.md, with the open

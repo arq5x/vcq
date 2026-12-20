@@ -160,4 +160,4 @@ relationships and flags no sample as contaminated.
 - The run summary labels relatedness "(KING)".
 - JSON schema 4 (`pedigree_check.excess_het`).
 - Not yet validated against peddy or PLINK 2 on a real cohort with known
-  relationships (CEPH 1463 is the natural first test, ROADMAP item 1).
+  relationships (CEPH 1463 is the natural first test, ROADMAP item 2).

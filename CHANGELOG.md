@@ -10,8 +10,15 @@
   scored), transmission, sharing, spectrum (`recall`, or a message saying
   what to add when none ran), the frequency-spectrum fit (`spectrum`),
   what the estimates leave out (`not_measured`), the cohort's sexes and
-  ancestry (`cohort`) and `red_flags`. Also new in schema 17: `novel`,
-  gnomAD-absent sites and calls per sample by likely cause, with
+  ancestry (`cohort`) and `red_flags` (each `{"key", "text"}`, like
+  `not_measured`'s items). `recall.min_controls` carries the controls
+  threshold. `spectrum` gives `singleton_ratio` on its own and
+  `bin_ratio_range` over bins of two or more carriers with at least 30
+  observed sites, since the bins are shares at equal totals and excess
+  singletons push every other bin below 1. Also new in schema 17: `novel`,
+  gnomAD-absent sites and calls per sample by likely cause (with
+  `neighbourhood_checked` and `unchecked`, so a bundle without occupancy
+  is not read as "no blind spots"), with
   `novel_sites.tsv`'s evidence columns (`het`, `hom_alt`, `hom_ref`,
   `het_ab`, `inbreeding_f`, `gnomad_within_10bp`, `gnomad_within_200bp`,
   `target_edge_distance`) and `class`; each estimate's `label`;
