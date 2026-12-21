@@ -39,6 +39,7 @@ from vcq.scan import reader, scan
 from vcq.scan.counters import Accumulator, ControlSet, Counters, NovelSite, window
 from vcq.scan.difficult import DifficultRegions
 from vcq.scan.fasta import Fasta
+from vcq.scan.pedfile import ped_issues
 from vcq.scan.plan import Region, plan_windows
 from vcq.scan.sketch import (
     MALE,
@@ -271,6 +272,9 @@ def run(
         progress.begin("relatedness and ancestry")
         check, ancestry = _relatedness_and_ancestry(vcf, samples, pedigree, config.genome, chroms)
         progress.end()
+    if pedigree:
+        # Checked whether or not relatedness ran: the file's own consistency.
+        check = replace(check, ped_issues=tuple(ped_issues(pedigree, samples)))
     n_trios_listed = int(len(ped.trios))
     ped, applied = apply_check(ped, check)
     # Close relatives leave the carrier spectrum before the scan fills it.

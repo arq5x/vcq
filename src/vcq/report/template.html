@@ -298,6 +298,7 @@
     <p class="eyebrow">Relatedness</p>
     <h2>Who is related to whom?</h2>
     <p class="lead">Relatedness between every pair of samples (KING-robust, twice the kinship coefficient) at the ~24,000 genome-wide reference sites. Points are the pairs that are related, listed as related in the pedigree, or contradicting it; unrelated pairs are not stored. Without a pedigree, any related pair is unexpected; nobody is excluded for it.</p>
+    <div id="ped_issues"></div>
     <div id="rel_note"></div>
     <div class="plot" id="rel_scatter" style="min-height:420px"></div>
     <h2>Pairs</h2>
@@ -596,6 +597,10 @@ const DOCS = {
     how: 'One row per stored pair: the two samples, the named relationship, KING-robust relatedness, the relatedness the pedigree expects (with a pedigree), IBS0 sites, sites compared, and the problem when the pair contradicts the pedigree or is unexpected.',
     read: 'Duplicates first: they inflate apparent sharing and should usually be removed. Unexpected first-degree pairs in a cohort meant to be unrelated are worth confirming with the study before analysis.',
     src: 'docs/decisions/0014'},
+  ped_issue_table: {title: 'Problems in the PED file',
+    how: 'Checks of the PED file itself, before any genotype is read: a parent filed under a different family ID from the child (vcq follows the link and treats the families as one pedigree), a parent whose sex contradicts their role, a sample ID on more than one row, a parent link that makes someone their own ancestor (ignored), a parent named without a row of their own, and VCF samples the PED does not list (taken as founders). One row per kind of problem, with up to three examples.',
+    read: 'Cross-family links are the usual cause of many second-degree pairs "contradicting" a pedigree: fix the family IDs if they were meant to match. A parent with the wrong sex or a duplicated ID is a data-entry error worth fixing before trusting the trios.',
+    src: 'docs/decisions/0030'},
   rel_trio_table: {title: 'Trios excluded from transmission',
     how: 'Trios from the pedigree whose genotypes contradict it (a parent who is not related to the child as a parent, or a duplicate) are removed before the transmission estimator runs. One row per excluded trio with the reason.',
     read: 'A trio listed here is usually a sample swap or a pedigree error. Fixing the pedigree recovers it for transmission.',
@@ -1260,6 +1265,10 @@ function ancestry() {
 
 function relatedness() {
   const r = R(), c = r.pedigree_check, hasPed = !!r.meta.pedigree;
+  // The PED file's own problems, found before any genotype is read: shown even when relatedness did not run.
+  const issues = (c && c.ped_issues) || [];
+  $('ped_issues').innerHTML = issues.length ? '<h2>Problems in the PED file</h2><div class="scroll"><table id="ped_issue_table"></table></div>' : '';
+  if (issues.length) table('ped_issue_table', issues.map(i => ({issue: i.key.replace(/_/g, ' '), count: i.count, examples: i.examples.join('; '), what: i.text})));
   if (!notice('rel_note', c, hasPed ? 'The pedigree and relatedness check' : 'The relatedness check')) { empty('rel_scatter', ''); table('rel_table', []); $('rel_trios').innerHTML = ''; return; }
   const pairs = c.pairs || [];
   const kinds = [...new Set(pairs.map(p => p.relationship || 'not judged'))];

@@ -561,7 +561,9 @@ def red_flags(result: dict) -> list[dict]:
     """Things to look at before trusting the estimates, each as ``{"key", "text"}``.
 
     Keys, in order: ``duplicates`` and ``related`` (pairs from
-    ``pedigree_check``), ``excess_het`` (samples not judged for relatedness
+    ``pedigree_check``), ``ped_<key>`` for each PED file issue
+    (``pedigree_check.ped_issues``, :func:`vcq.scan.pedfile.ped_issues`),
+    ``excess_het`` (samples not judged for relatedness
     because of excess heterozygosity), ``outliers`` (outlier samples),
     :data:`NO_SINGLETONS_FLAG` (``meta.singletons``) and
     ``controls_nearby`` (control misses with a call nearby). A cohort of
@@ -581,6 +583,8 @@ def red_flags(result: dict) -> list[dict]:
             flag("related", f"{_plural(kin, 'related pair')} contradict{'s' if kin == 1 else ''} the pedigree")
         elif kin:
             flag("related", _plural(kin, "unexpected related pair"))
+    for issue in check.get("ped_issues") or []:
+        flag(f"ped_{issue['key']}", issue["text"])
     if check.get("excess_het"):
         k = len(check["excess_het"])
         flag("excess_het", f"{_plural(k, 'sample')} with excess heterozygosity (possible contamination)")

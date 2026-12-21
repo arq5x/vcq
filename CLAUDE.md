@@ -67,7 +67,9 @@ ruff check src tests && ruff format --check src tests
   `scan/sketch.py:relatedness_check`, decision 0014) and projects ancestry
   onto the 1000 Genomes panel peddy ships (`scan/ancestry.py`; decision
   0011). Both read the same ~24,000 reference sites in one pass. A
-  supplied pedigree is validated and contradicted trios are dropped;
+  supplied pedigree is checked as a file (decision 0030: issues are red
+  flags; parent links, not family IDs, define families) and against the
+  genotypes, and contradicted trios are dropped;
   cryptic relatives are reported but stay founders. `--no-peddy` turns both checks off. peddy is a core dependency
   for its reference panel only. Samples that look contaminated (excess
   heterozygosity and relatedness to most of their ancestry group) are

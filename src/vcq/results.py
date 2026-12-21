@@ -98,7 +98,8 @@ from vcq.scan.difficult import CATEGORIES
 #: has ``sex_note`` when no sample's sex was inferred; the titv
 #: estimate's details gain ``reference`` and ``ti_fraction_expected``, and
 #: its ``titv_common`` and ``ti_fraction_common`` may be ``null`` when the
-#: reference is gnomAD.
+#: reference is gnomAD; ``pedigree_check.ped_issues`` lists problems in the
+#: PED file itself (``key``, ``count``, ``examples``, ``text``; decision 0030).
 SCHEMA_VERSION = 17
 
 

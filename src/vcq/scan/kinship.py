@@ -27,6 +27,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from vcq.scan.pedfile import linked_families, loop_links, read_rows
+
 #: Sites per block of the matrix products. Bounds memory to four
 #: ``(n_samples, SITE_BLOCK)`` float32 indicator matrices at a time.
 SITE_BLOCK = 4096
@@ -102,18 +104,6 @@ def pair_counts(genotypes: np.ndarray, block: int = SITE_BLOCK) -> PairCounts:
     return PairCounts(n=n, hethet=hethet, ibs0=ibs0, ibs2=same + hethet, het=het)
 
 
-def _read_ped(path: str) -> dict[str, tuple[str, str | None, str | None]]:
-    """PED rows: sample to (family, father, mother); unknown parents as ``None``."""
-    rows: dict[str, tuple[str, str | None, str | None]] = {}
-    with open(path) as handle:
-        for line in handle:
-            if not line.strip() or line.startswith("#"):
-                continue
-            fam, sid, father, mother, *_ = line.split()
-            rows[sid] = (fam, None if father in ("0", "-9") else father, None if mother in ("0", "-9") else mother)
-    return rows
-
-
 def pedigree_relations(path: str, samples: list[str] | tuple[str, ...]) -> tuple[dict, set]:
     """Relatedness the pedigree expects, and its parent-child pairs, among ``samples``.
 
@@ -121,7 +111,10 @@ def pedigree_relations(path: str, samples: list[str] | tuple[str, ...]) -> tuple
     and, for ``x`` not an ancestor of ``y``, ``phi(x, y) = (phi(f, y) +
     phi(m, y)) / 2``, with an unknown parent contributing 0. People named
     as parents but absent from the VCF still carry relationships (two
-    children of an unsequenced couple are siblings).
+    children of an unsequenced couple are siblings). People are compared
+    within pedigrees linked by parent links, not by the PED's family IDs,
+    and parent links that make someone their own ancestor are dropped
+    (:mod:`vcq.scan.pedfile`; docs/decisions/0030).
 
     Parameters
     ----------
@@ -137,12 +130,19 @@ def pedigree_relations(path: str, samples: list[str] | tuple[str, ...]) -> tuple
         ``phi > 0``. ``parents``: ``{(i, j)}``, ``i < j``, pairs in which one
         is listed as the other's parent.
     """
-    ped = _read_ped(path)
+    rows = read_rows(path)
+    dropped = loop_links(rows)
+    ped = {
+        row.sample: (
+            None if (row.sample, row.father) in dropped else row.father,
+            None if (row.sample, row.mother) in dropped else row.mother,
+        )
+        for row in rows
+    }
     index = {s: i for i, s in enumerate(samples)}
 
     def parents_of(x: str) -> tuple[str | None, str | None]:
-        row = ped.get(x)
-        return (row[1], row[2]) if row else (None, None)
+        return ped.get(x, (None, None))
 
     @lru_cache(maxsize=None)
     def depth(x: str) -> int:
@@ -160,10 +160,11 @@ def pedigree_relations(path: str, samples: list[str] | tuple[str, ...]) -> tuple
         f, m = parents_of(x)
         return 0.5 * (kin(f, y) + kin(m, y))
 
-    families: dict[str, list[str]] = {}
-    for sid, (fam, _, _) in ped.items():
+    component = linked_families(rows)
+    families: dict[int, list[str]] = {}
+    for sid in ped:
         if sid in index:
-            families.setdefault(fam, []).append(sid)
+            families.setdefault(component[sid], []).append(sid)
     expected: dict[tuple[int, int], float] = {}
     parent_pairs: set[tuple[int, int]] = set()
     for members in families.values():

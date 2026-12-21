@@ -225,6 +225,7 @@ class PedigreeCheck:
     n_pairs: int = 0
     excess_het: tuple[dict, ...] = ()
     notes: tuple[str, ...] = ()
+    ped_issues: tuple[dict, ...] = ()
 
     @classmethod
     def skipped(cls, reason: str) -> "PedigreeCheck":
@@ -251,6 +252,7 @@ class PedigreeCheck:
             "sex": list(self.sex),
             "excess_het": list(self.excess_het),
             "notes": list(self.notes),
+            "ped_issues": list(self.ped_issues),
         }
 
 

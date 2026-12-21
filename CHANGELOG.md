@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The PED file is checked, and parent links join families** (decision
+  0030). Problems in the file itself (a parent under another family ID, a
+  parent whose sex contradicts their role, a duplicated ID, a loop, a parent
+  without a row, VCF samples not in the PED) are red flags, a table in the
+  report's Relatedness tab, and `pedigree_check.ped_issues` in the JSON.
+  Expected relatedness now follows parent links across family IDs; before,
+  a parent filed under another family ID made a whole branch "contradict"
+  the pedigree and dropped its trios from transmission.
 - **Faster rare-variant sharing in large pedigrees.** The per-site sharing
   count looped in Python over every relative pair of every carrier; it is
   now vectorized, with identical counts. On a 980-sample genome in
