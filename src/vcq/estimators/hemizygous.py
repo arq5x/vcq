@@ -30,7 +30,7 @@ class HemizygousHets:
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
         males = ctx.pedigree.sex == MALE
         if ctx.x_mb <= 0:
-            return Skipped(self.name, "no X chromosome in the VCF")
+            return Skipped(self.name, "no X chromosome in this run")
         if males.sum() < 3:
             return Skipped(self.name, "fewer than 3 male samples")
         per_male = ctx.counters.x_het[males] / ctx.x_mb

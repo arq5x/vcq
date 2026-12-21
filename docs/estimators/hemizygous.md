@@ -18,7 +18,7 @@ on the mean.
 
 ## When it fails
 
-- Fewer than three males, or no X chromosome in the VCF: skipped.
+- Fewer than three males, or no X chromosome in this run (none in the VCF or the targets, or left out by `--chroms`): skipped.
 - Male X has half the autosomal depth, so callers may behave differently
   there. Expect this to matter on real data.
 - Callers run in a ploidy-aware mode never emit male X hets; the estimate is

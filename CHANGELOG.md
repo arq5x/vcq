@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fixed: a `--chroms` run that leaves out X said "no X chromosome in the
+  VCF".** The hemizygous skip reason, and the summary's recurrent-errors line
+  that quotes it, now say "no X chromosome in this run".
 - **Fixed: `--chroms` runs counted positive controls on other contigs as
   missed.** A run restricted to chr22 reported "0 of 54 positive controls
   found" for BRCA controls on chr13 and chr17. A control on a contig the

@@ -119,7 +119,8 @@ def test_exome_without_x_records_has_zero_x_mb(tiny, tmp_path):
     assert territory["autosome_mb"] == pytest.approx(0.2) and territory["x_mb"] == 0
     assert territory["full_autosome_mb"] == pytest.approx(0.2) and territory["full_x_mb"] == pytest.approx(0.1)
     assert territory["full_x_mb"] > territory["x_mb"]
-    assert "hemizygous" in {s.estimator for s in r.skipped}
+    # The VCF has X; the run left it out, so the reason must not blame the VCF.
+    assert {s.estimator: s.reason for s in r.skipped}["hemizygous"] == "no X chromosome in this run"
     # The full fingerprint still covers X, so a bundle built on the whole BED matches.
     assert r.meta["territory"]["full_fingerprint"] != r.meta["territory"]["fingerprint"]
 
