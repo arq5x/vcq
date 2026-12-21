@@ -166,6 +166,8 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                                  "Optional: relatedness is checked either way")
     p.add_argument("--no-peddy", dest="peddy", action="store_false",
                    help="skip the relatedness check, pedigree validation and ancestry projection")
+    p.add_argument("--quiet", action="store_true",
+                   help="do not show the run's steps and the scan's progress on stderr")
     p.add_argument("--controls",
                    help="positive controls: tab-separated with header columns sample, chrom, pos, "
                         "ref, alt (variants known to be real in that sample); enables direct recall")
@@ -329,15 +331,19 @@ def _dispatch(args: argparse.Namespace) -> int:
 
     if args.command == "run":
         from vcq.api import run
+        from vcq.progress import SILENT, Progress
 
+        progress = SILENT if args.quiet else Progress(tail=("write report",))
         result = run(args.vcf, build=args.build, pedigree=args.ped, controls=args.controls,
                      bundle=args.bundle, threads=args.threads, label=args.label, truth=args.truth,
                      window=args.window, mode=args.mode, windows=args.windows, seed=args.seed,
                      max_related_samples=args.max_related_samples, chroms=_chroms(args.chroms),
                      peddy=args.peddy, input_type=args.input_type,
                      assay=args.assay, targets=args.targets, padding=args.padding,
-                     reference=args.reference, difficult=args.difficult, split=_split(args))
-        result.write(args.out)
+                     reference=args.reference, difficult=args.difficult, split=_split(args),
+                     progress=progress)
+        with progress.step("write report"):
+            result.write(args.out)
         print(result.summary())
         print(f"\nreport: {os.path.join(args.out, 'vcq.html')}")
 

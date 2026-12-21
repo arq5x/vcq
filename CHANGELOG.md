@@ -7,6 +7,13 @@
   now vectorized, with identical counts. On a 980-sample genome in
   multi-generational pedigrees (9,110 relative pairs) the scan fell from an
   estimated 14.2 to 3.6 CPU-hours (1.0 without relatives).
+- **`vcq run` shows its progress on stderr.** Each step (load bundle,
+  relatedness and ancestry, input check, scan, estimates, write report) is
+  named when it starts and timed when it ends, and the scan has a bar by
+  genome position with the time left, fed from every worker. On a terminal
+  the bar redraws in place; in a log it prints a line every 5%. `--quiet`
+  turns it off (new CLI flag). `vcq.run` gains a `progress` argument,
+  silent by default.
 - **Fixed: a `--chroms` run that leaves out X said "no X chromosome in the
   VCF".** The hemizygous skip reason, and the summary's recurrent-errors line
   that quotes it, now say "no X chromosome in this run".

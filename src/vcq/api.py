@@ -31,6 +31,7 @@ from vcq.difficult_table import difficult_table
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import ExpectationProvider, check_bundle, check_difficult, load_provider
 from vcq.novel import classify, summarize
+from vcq.progress import SILENT, Progress
 from vcq.results import RunResult
 from vcq.scan import ancestry as anc
 from vcq.scan import input_type as input_kind
@@ -94,6 +95,7 @@ def run(
     reference: str | None = None,
     difficult: list[str] | None = None,
     split: bool = True,
+    progress: Progress = SILENT,
 ) -> RunResult:
     """Assess one multi-sample VCF.
 
@@ -172,6 +174,9 @@ def run(
         rate, table and window then covers the territory minus them, and a
         positive control inside one is reported as ``difficult region``.
         ``False`` runs over the whole territory, as before the split.
+    progress
+        Where to show the run's steps and the scan's progress; silent by
+        default. The CLI passes a :class:`vcq.progress.Progress` on stderr.
 
     Returns
     -------
@@ -211,7 +216,16 @@ def run(
     # Built once, before relatedness and the scan; a later check turns the
     # split off by setting ``regions`` to None with its reason.
     regions, difficult_status = _difficult_regions(config.genome, difficult or [], split)
+    progress.plan(
+        (["load bundle"] if bundle else [])
+        + (["relatedness and ancestry"] if config.check_pedigree else [])
+        + ["input check", "scan", "estimates"]
+    )
+    if bundle:
+        progress.begin("load bundle")
     provider = load_provider(bundle) if bundle else None
+    if bundle:
+        progress.end()
     bundle_meta = provider.meta if provider is not None else None
     if provider is not None:
         # Before relatedness and the scan: a mismatched bundle should not cost a full scan.
@@ -254,7 +268,9 @@ def run(
         check = PedigreeCheck.skipped("disabled by user")
         ancestry = anc.AncestryResult.skipped("disabled by user")
     else:
+        progress.begin("relatedness and ancestry")
         check, ancestry = _relatedness_and_ancestry(vcf, samples, pedigree, config.genome, chroms)
+        progress.end()
     n_trios_listed = int(len(ped.trios))
     ped, applied = apply_check(ped, check)
     # Close relatives leave the carrier spectrum before the scan fills it.
@@ -266,8 +282,10 @@ def run(
     # Ancestry labels split the carrier spectrum and weight a gnomAD bundle.
     ped, provider, stratum, mix = _strata(ped, ancestry, provider)
     spectrum = {**spectrum, **mix}
+    progress.begin("input check")
     detection = _detect_input(vcf, ped, config, input_type)
     config = replace(config, input_type=detection.input_type)
+    progress.end()
 
     sampled = mode in ("sketch", "quick")
     default_windows = {"sketch": 30, "quick": 300}
@@ -275,15 +293,19 @@ def run(
         budget = windows if windows is not None else default_windows[mode]
         plan = plan_windows(reader.contig_names(vcf), reader.contig_lengths(vcf),
                             config.genome, mode, budget, config.window, seed, chroms)
+        progress.begin("scan")
         result = scan(vcf, ped, config, control_set,
-                      regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms)
+                      regions=[f"{c}:{s}-{e}" for c, s, e in plan], chroms=chroms, progress=progress)
         counters = result.counters
         territory = Territory.from_regions(plan, config.genome)
         windows_scanned, windows_total = len(plan), _total_windows(vcf, config, chroms)
     else:
-        result = scan(vcf, ped, config, control_set, chroms=chroms)
+        progress.begin("scan")
+        result = scan(vcf, ped, config, control_set, chroms=chroms, progress=progress)
         counters = result.counters
         windows_scanned = windows_total = 0
+    progress.end()
+    progress.begin("estimates")
     if assay == "exome":
         # Rates cover the targets on contigs that produced a site, as genome
         # mode covers whole contigs that produced a site.
@@ -455,6 +477,7 @@ def run(
         _extra=extra,
     )
     run_result.headline = headline.build(run_result.to_dict())
+    progress.end()
     return run_result
 
 
