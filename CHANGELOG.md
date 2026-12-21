@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Faster rare-variant sharing in large pedigrees.** The per-site sharing
+  count looped in Python over every relative pair of every carrier; it is
+  now vectorized, with identical counts. On a 980-sample genome in
+  multi-generational pedigrees (9,110 relative pairs) the scan fell from an
+  estimated 14.2 to 3.6 CPU-hours (1.0 without relatives).
 - **Fixed: a `--chroms` run that leaves out X said "no X chromosome in the
   VCF".** The hemizygous skip reason, and the summary's recurrent-errors line
   that quotes it, now say "no X chromosome in this run".

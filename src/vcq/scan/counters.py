@@ -456,10 +456,19 @@ class Accumulator:
         self.family = families(len(pedigree.samples), pedigree.relatives)
         outside = len(pedigree.samples) - self.family.sum(axis=1)
         self.rare_cap = np.maximum(1, np.floor(SHARING_RARE_FRACTION * outside)).astype(np.int64)
-        self.as_carrier: dict[int, list[tuple[int, int, int]]] = {}
-        for p, (a, b, _) in enumerate(pedigree.relatives):
-            self.as_carrier.setdefault(a, []).append((p, 0, b))
-            self.as_carrier.setdefault(b, []).append((p, 1, a))
+        # One entry per (pair, direction), grouped by carrier: entry k reads
+        # pair _e_pair[k] in direction _e_dir[k] with carrier _e_carrier[k]
+        # and partner _e_partner[k]. Entries for sample s are
+        # _e_start[s] : _e_start[s] + _e_count[s].
+        n = len(pedigree.samples)
+        rows = sorted(
+            [(a, p, 0, b) for p, (a, b, _) in enumerate(pedigree.relatives)]
+            + [(b, p, 1, a) for p, (a, b, _) in enumerate(pedigree.relatives)]
+        )
+        entries = np.array(rows, dtype=np.int64).reshape(-1, 4)
+        self._e_carrier, self._e_pair, self._e_dir, self._e_partner = entries.T.copy()
+        self._e_count = np.bincount(self._e_carrier, minlength=n).astype(np.int64)
+        self._e_start = np.concatenate(([0], np.cumsum(self._e_count)[:-1])).astype(np.int64)
         self.max_carriers = int((self.rare_cap + self.family.sum(axis=1)).max()) if len(self.family) else 0
 
     def _ab_bins(self, site: Site, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -670,7 +679,7 @@ class Accumulator:
             window = c.window_counts[key] = np.zeros(4, dtype=np.int64)
         calls = int(nonref.sum())
         window += (1, calls, calls if gnomad_filtered else 0, calls if novel else 0)
-        if self.as_carrier:
+        if len(self._e_carrier):
             self._sharing(c, g)
         if carriers == 0:
             return found  # seen only in non-founders; nothing more to count
@@ -712,27 +721,47 @@ class Accumulator:
         return found
 
     def _sharing(self, c: Counters, g: np.ndarray) -> None:
-        """Count rare-variant sharing into ``c`` for every relative pair with a carrier at this site."""
+        """Count rare-variant sharing into ``c`` for every relative pair with a carrier at this site.
+
+        Vectorized over the (pair, direction) entries of this site's carriers:
+        in large pedigrees each sample has dozens of relatives, and a loop per
+        entry made this the slowest part of the scan.
+        """
         carriers = np.flatnonzero(g > 0)
         if len(carriers) == 0 or len(carriers) > self.max_carriers:
             return  # too common for any pair's rare class
+        lens = self._e_count[carriers]
+        total = int(lens.sum())
+        if total == 0:
+            return
+        # Indices of every entry whose carrier carries here, carrier by carrier.
+        offsets = np.cumsum(lens) - lens
+        k = np.arange(total) + np.repeat(self._e_start[carriers] - offsets, lens)
+        partner = self._e_partner[k]
+        g_partner = g[partner]
+        called = g_partner >= 0
+        k, g_partner = k[called], g_partner[called]
+        if len(k) == 0:
+            return
+        pair, direction, carrier = self._e_pair[k], self._e_dir[k], self._e_carrier[k]
+        shared = (g_partner > 0).astype(np.int64)
+        inside = self.family[np.ix_(pair, carriers)]  # (entries, carriers)
+        others = len(carriers) - inside.sum(axis=1)
         dose = g[carriers].astype(np.int64)  # 1 or 2 alternate alleles per carrier
-        for i in carriers.tolist():
-            for p, d, j in self.as_carrier.get(i, ()):
-                if g[j] < 0:
-                    continue
-                shared = int(g[j] > 0)
-                inside = self.family[p, carriers]
-                others = len(carriers) - int(inside.sum())
-                if others == 0:
-                    c.private_inf[p, d] += 1
-                    c.private_shared[p, d] += shared
-                elif others <= self.rare_cap[p] and g[i] == HET:
-                    alt = int(dose[~inside].sum())
-                    c.rare_shared_inf[p, d] += 1
-                    c.rare_shared[p, d] += shared
-                    c.rare_alt[p, d] += alt
-                    c.rare_alt_sq[p, d] += alt * alt
+        # Each (pair, direction) occurs at most once per site, so plain fancy
+        # indexing adds without collisions.
+        private = others == 0
+        p, d = pair[private], direction[private]
+        c.private_inf[p, d] += 1
+        c.private_shared[p, d] += shared[private]
+        rare = ~private & (others <= self.rare_cap[pair]) & (g[carrier] == HET)
+        if rare.any():
+            alt = int(dose.sum()) - inside[rare] @ dose
+            p, d = pair[rare], direction[rare]
+            c.rare_shared_inf[p, d] += 1
+            c.rare_shared[p, d] += shared[rare]
+            c.rare_alt[p, d] += alt
+            c.rare_alt_sq[p, d] += alt * alt
 
     def _transmission(self, g: np.ndarray, informative_out: np.ndarray, transmitted_out: np.ndarray) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,
