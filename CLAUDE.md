@@ -115,7 +115,7 @@ ruff check src tests && ruff format --check src tests
 - gnomAD-absent sites get one likely cause each (decision 0027,
   `src/vcq/novel.py`): `artifact-shaped`, `other representation`,
   `gnomAD blind spot`, `unexplained`; thresholds provisional (one real
-  run). They change no estimate.
+  callset, checked on its version 9 rerun). They change no estimate.
 - `titv` is calibrated against gnomAD's expected singleton transition
   fraction when the bundle has it (decision 0028), else uses the cohort's
   common variants (tagged `biased high on exomes` on exomes).
@@ -130,6 +130,8 @@ Much real data. Accuracy is validated on `vcq.simulate` output only. Two
 real runs so far, neither with a truth set (`docs/validation.md`): 1000
 Genomes chr22, a smoke test too small for ancestry or relatedness, and a
 2,921-sample DeepVariant exome callset, before and after the
-difficult-region split (decision 0026). Expect
+difficult-region split (decision 0026) and again with the answer-first
+code and a version 9 bundle (calibrated `titv` reads below the other
+estimates). Expect
 surprises from multi-allelic sites, indels, missing AD, depth variation,
 ancestry structure, and scale. `--chroms` restricts a run to named contigs.

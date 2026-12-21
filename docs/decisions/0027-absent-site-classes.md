@@ -106,6 +106,17 @@ project owner chose evidence vcq already has.
   step 1).
 - `Counters.novel_sites` entries grow from carriers only to genotype
   counts and het depths; `tests/property/test_counters.py` covers them.
-- The figures in Context predate the code. The run that confirms or
-  revises these thresholds is a rerun of the same exome callset with a
-  version 9 bundle (docs/ROADMAP.md).
+- The figures in Context predate the code. The rerun of the same exome
+  callset with a version 9 bundle is recorded below.
+
+## Rerun with the code (2026-12-21)
+
+On the same callset with a version 9 bundle (docs/validation.md), the 366
+sites with more than 100 carriers split into 172 `gnomAD blind spot`, 126
+`artifact-shaped`, 38 `unexplained` and 30 `other representation`. The
+hand count's 277 blind spots included most of the 126: 90 of them have no
+gnomAD record within 200 bp, but fail the allele-balance or inbreeding
+test (excess hom-alt in 98), and the class order tests shape first. The
+ones inspected look like errors. The thresholds stay as they are; they
+remain provisional, since they have been checked on this one callset
+only.

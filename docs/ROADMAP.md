@@ -23,11 +23,10 @@ tested, and documented in this repository.
 1. **Answer first, phase 3, and follow-ups from phases 1 and 2.** Phase 3
    of the plan in "Making vcq simpler to read" (out of scope of the
    answer-first spec): five report tabs, metric renames, CLI flag changes,
-   merging `rarefaction` into `spectrum`, prebuilt bundles. Follow-ups:
-   rerun the 2,921-sample exome callset with a version 9 bundle and this
-   code, to measure the absent-site classes and the calibrated `titv`
-   (the figures in decisions 0027 and 0028 predate the code) and to
-   revisit 0027's provisional thresholds; a heatmap title stating "no
+   merging `rarefaction` into `spectrum`, prebuilt bundles. Follow-ups
+   (the version 9 rerun of the exome callset is done, docs/validation.md):
+   whether `titv`'s one-third transition fraction for errors fits real
+   callers, since calibrated it reads below the other estimates; a heatmap title stating "no
    chromosome-wide loss" when none is found, which needs a per-chromosome
    flag in the JSON (there is none yet, so the title was not added);
    shipped annotation tracks (gnomAD calling intervals, GIAB
@@ -134,7 +133,7 @@ tested, and documented in this repository.
   controls, a bundle, or close relatives in the cohort; the headline then
   says what to add (decision 0029).
 - The absent-site classes (decision 0027) rest on thresholds set from one
-  real exome run, and a `gnomAD blind spot` may be a region gnomAD called
+  real exome callset and checked only on its rerun, and a `gnomAD blind spot` may be a region gnomAD called
   with no carriers: the bundle does not see AC=0 or multiallelic records.
 - Without a pedigree every sample is a founder. Detected relatives are
   pruned from the carrier spectrum only; they stay in the singleton classes

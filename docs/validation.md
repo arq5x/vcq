@@ -315,13 +315,8 @@ Recorded in docs/decisions/0026-difficult-regions.md, with the open
 question of PASS-split counts for the spectrum fit and the residuals.
 
 Every number in this section predates the answer-first changes
-(decisions 0027 to 0029) and was not regenerated with them. No run of
-this callset with that code and a version 9 gnomAD bundle is recorded
-here, so there are no measured absent-site classes, calibrated `titv`
-reading or headline for it yet. The
-figures decision 0027 quotes (366 recurrent absent sites, 277 with no
-gnomAD record within 200 bp, about 25 artifact-shaped) come from an
-earlier hand investigation of the same callset, not from vcq.
+(decisions 0027 to 0029). The rerun with that code and a version 9 bundle
+is the next section.
 
 The simulation tables above were regenerated on 2026-12-18 after this
 change (`validate_simulation.py data/validation 2`): every row reproduced
@@ -329,6 +324,69 @@ exactly, since the simulated build has no shipped difficult regions.
 `benchmarks/performance.py` was rerun the same day: with the machine under
 load one run gave two slow rows, a second run matched the throughput table
 within its noise.
+
+## Real-data exome run: answer first, gnomAD bundle version 9
+
+The same callset, normalised file, targets (no padding), controls and
+`--reference` as the "after" column above, rerun on 2026-12-21 with the
+answer-first code (decisions 0027 to 0029, JSON schema 17) and a version 9
+gnomAD bundle. The bundle was built from gnomAD v4.1 exome sites within
+200 bp of the targets (the version 8 subsets plus the records they lacked,
+fetched for the 47.74 Mb gap): 21,797,854 PASS sites in the spectrum,
+25,526,922 known variants (1,828,285 non-PASS), 36.05 Mb of main autosomal
+territory. No truth set; numbers are from `report.json`.
+
+**Estimates.** Every estimate except `titv` reproduced the "after" column
+exactly (allele_fraction 0.119, rarefaction 0.698, sharing 0.115,
+spectrum 0.490 fp_per_mb; controls 0.833, sharing 0.982, spectrum and
+rarefaction 1.000 sensitivity). `titv` is now calibrated against gnomAD
+(decision 0028):
+
+| | Common-variant reference (bundle 8) | gnomAD reference (bundle 9) |
+| --- | --- | --- |
+| Reference transition fraction | 0.744 (common variants) | 0.718 (gnomAD singletons) |
+| Singleton transition fraction | 0.716 | 0.716 |
+| Error fraction of singletons | 0.068 | 0.004 |
+| fp_per_mb | 0.402 (0.342 to 0.462) | 0.025 (0.008 to 0.043) |
+| False calls per sample | about 14 | 0.91 (0.28 to 2) |
+
+The calibration removes the exome bias of the old reference, and `titv`
+now reads below the other usable estimates instead of above them: it is
+still the leave-one-out outlier (Q 57.7 on 4 df, I² 0.93; without `titv`
+I² is 0.00 and the other estimates centre on 0.12 per Mb, about 4 false
+calls per sample). The estimator assumes errors are transitions a third
+of the time; if this caller's errors are transition-rich, it reads low.
+That is untested.
+
+**Absent-site classes** (decision 0027), main slice:
+
+| Class | Sites, all | Calls per sample, all | Sites, recurrent (at least 30 carriers) | Calls per sample, recurrent | Sites with more than 100 carriers |
+| --- | --- | --- | --- | --- | --- |
+| artifact-shaped | 413 | 22.2 | 245 | 21.2 | 126 |
+| other representation | 76,746 | 35.8 | 62 | 8.0 | 30 |
+| gnomAD blind spot | 7,872 | 71.0 | 299 | 66.1 | 172 |
+| unexplained | 3,000 | 13.6 | 70 | 11.7 | 38 |
+
+The sites with more than 100 carriers are the 366 of the hand
+investigation decision 0027 started from, which called 277 of them blind
+spots and about 25 artifacts. vcq calls 126 artifact-shaped: 92 fail the
+allele-balance test, 100 the inbreeding test (98 with excess hom-alt), 66
+both; 90 of them have no gnomAD record within 200 bp, which is why the
+hand count put them with the blind spots. Artifact-shaped is tested
+first, by design. Examples: chr3:148567520 (1,290 hom-alt carriers, het
+allele balance 0.92), chr7:151086831 and 151086834 (adjacent, nearly
+fixed), chr9:112460738 (an insertion in 2,501 people). The thresholds
+were left unchanged.
+
+**Other.** Every sample is inferred female (at least 98 X heterozygotes
+each, as in the earlier runs), so `hemizygous` is skipped (fewer than 3
+males). 70 samples are outliers for their group, 8 duplicate pairs, 3
+unexpected related pairs, 6 possibly contaminated samples. Bundle build
+1,343 s real; run real 206.91 s, user 426.69 s, sys 26.08 s, `--threads 4`.
+
+A partial run on chr3-10, 13 and 22 (14.6 Mb) the day before, with a
+bundle built from those chromosomes, agreed: `titv` 0.015 per Mb, 189 sites
+with more than 100 carriers (98 blind spots, 58 artifact-shaped).
 
 ## Next validation steps
 

@@ -67,9 +67,13 @@ docs/validation.md still show the common-variant reading.
 
 - gnomAD `BUNDLE_VERSION` 9 (with decision 0027). Rebuild bundles with
   `vcq bundle gnomad` to calibrate.
-- `titv` on an exome with a version 9 bundle should read lower than
-  before. How much lower on the real exome callset is not yet measured:
-  it needs a rerun with a version 9 bundle (docs/ROADMAP.md).
+- `titv` on an exome with a version 9 bundle reads lower than before. On
+  the real exome callset (docs/validation.md, 2026-12-21) the expected
+  singleton transition fraction is 0.718 against 0.716 observed, and
+  `titv` fell from 0.402 to 0.025 false calls per Mb (about 14 to 0.91
+  per sample). It now reads below the other estimates (about 0.12 per Mb)
+  and is still the leave-one-out outlier; the fixed one-third transition
+  fraction for errors may not fit this caller.
 - The calibration follows frequency and the territory the bundle was
   built on, not finer context (CpG, coding class); and a cohort whose
   ancestry gnomAD does not cover is projected from the covered groups'
