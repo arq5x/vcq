@@ -491,6 +491,40 @@ site, as called (multi-allelic records skipped):
 | Biallelic indel | 3,432,055 | 0.490 | 0.503 | 0.026 |
 | Shared position | 17,247 | 0.407 | 0.496 | 0.179 |
 
+Rerun with decision 0033 (frequencies over the unrelated set,
+transmission counting a singleton only in its carrier parent;
+`report-0033/`, same input, 1,481 s): the unrelated set is 217 of 221
+founders, and singletons per member per Mb rose from 10.23 to 10.37.
+
+| | 0032 | 0033 |
+| --- | --- | --- |
+| Informative parental singletons | 37,858,181 | 12,256,541 carrier, 25,932,549 inherited |
+| t_singleton (carriers) | 0.4965 | 0.4946 |
+| t_common | 0.5007 | 0.5007 |
+| t_inherited | | 0.4974 |
+| Error fraction | 0.0084 | 0.0122 (0.0056 against t_inherited) |
+| Transmission, false calls per Mb | 0.0856 | 0.1266 (0.086 to 0.168) |
+| Transmission, false calls per sample | 228 | 337 |
+| Allele balance, false calls per Mb | 0.0114 | 0.0122 |
+
+Error fraction by class among carriers' singletons: SNVs 0.011, indels
+0.023, shared positions 0.107 (4,575 events). Two thirds of the singleton
+events counted before were in parents who inherited the variant.
+Inherited singletons, which are real, transmitted at 0.4974, below common
+variants (0.5007): children's rare variants appear to be called a little
+less often than their common ones, so part of the transmission deficit
+is not parental error. Against inherited singletons the error fraction is
+0.0056, about 0.058 false calls per Mb (not an estimate vcq reports;
+fraction times 10.37). Allele balance stays about five times lower.
+
+chr22 normalised with the chr22 genome bundle (`out/genome-v10/
+report-chr22-norm-0033/`; no relatedness check, so the set is the 221
+founders): transmission 0.360 false calls per Mb (0 to 0.746), 15 per
+sample, against 0.506 and 21 before; carriers' singletons 181,010 events,
+t_singleton 0.4849; inherited 437,558, t_inherited 0.4742, lower than the
+carriers', so the error fraction against inherited singletons reads 0.
+Other estimates did not change.
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

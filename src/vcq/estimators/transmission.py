@@ -6,7 +6,12 @@ real variant is inherited half the time. Two site classes are compared:
 * common sites, which are almost certainly real: their transmission rate
   ``t_common`` is ``0.5 * sensitivity``, so it measures sensitivity;
 * singletons private to one parent: errors are never inherited, so
-  ``t_singleton / t_common`` is the precision of singleton calls.
+  ``t_singleton / t_common`` is the precision of singleton calls. A
+  singleton is one of the unrelated set, counted only when the het parent
+  is its carrier (decision 0033), so the fraction describes the same
+  singletons ``singletons_per_mb`` counts. Singletons in a parent who
+  inherited them are reported apart (``t_inherited``): already
+  transmitted once, they should transmit like real variants.
 
 For merged input (single-sample calls merged), a non-carrier is ``./.``
 and may be a missed call. The estimate is then made twice: reading unknown
@@ -98,6 +103,8 @@ class Transmission:
         }
         if missing_as != MISSING_AS_UNKNOWN:
             details["by_class"] = by_class(ctx.counters.tx_by_class)
+            details.update(inherited(ctx.counters, common_tx.sum() / max(1, common_inf.sum()),
+                                      rare_tx.sum() / max(1, rare_inf.sum())))
         note = ("Model-free, but needs trios. A missed het in the 'hom-ref' parent "
                 "slightly inflates the common transmission rate.")
         if missing_as == MISSING_AS_REF:
@@ -149,3 +156,35 @@ def by_class(counts: np.ndarray) -> list[dict]:
             "error_fraction": error,
         })
     return rows
+
+
+def inherited(c, t_common: float, t_singleton: float) -> dict:
+    """Transmission of singletons a parent inherited, and the error fraction against it.
+
+    Parameters
+    ----------
+    c
+        Counters with ``inherited_inf`` and ``inherited_tx`` (per trio).
+    t_common, t_singleton
+        Pooled transmission rates of common variants and of carriers' own
+        singletons.
+
+    Returns
+    -------
+    dict
+        ``n_inherited`` (informative inherited singletons), ``t_inherited``
+        (``None`` without any) and ``error_fraction_vs_inherited``
+        (``1 - t_singleton / t_inherited``, at least 0; ``None`` without
+        any). Comparing with variants of the same frequency cancels any
+        difference in how well children's rare and common variants are
+        called; it needs trios whose parent is not a founder.
+    """
+    n = int(c.inherited_inf.sum())
+    if n == 0:
+        return {"n_inherited": 0, "t_inherited": None, "error_fraction_vs_inherited": None}
+    t = float(c.inherited_tx.sum() / n)
+    return {
+        "n_inherited": n,
+        "t_inherited": t,
+        "error_fraction_vs_inherited": float(1 - min(1.0, t_singleton / t)) if t > 0 else None,
+    }

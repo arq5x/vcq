@@ -17,12 +17,25 @@ Over informative parent-child pairs:
 - `t_common`: share of common parental hets seen in the child. Common
   variants are almost surely real, so `t_common = 0.5 * sensitivity`, and
   `sensitivity = 2 * t_common`.
-- `t_singleton`: the same for singletons private to one parent. Then
-  `precision of singletons = t_singleton / t_common`, and the error fraction
-  is one minus that.
+- `t_singleton`: the same for singletons, counted only when the het parent
+  is the singleton's carrier in the unrelated set (founders without close
+  relatives; decision 0033). Then `precision of singletons = t_singleton /
+  t_common`, and the error fraction is one minus that.
 
-The false-positive estimate is the error fraction times singletons per
-founder per Mb. Intervals are a bootstrap over trios.
+The false-positive estimate is the error fraction times singletons of the
+unrelated set per member per Mb. Intervals are a bootstrap over trios.
+
+In a multi-generation pedigree a non-founder parent can be het at a
+singleton site: it inherited the variant from the carrier, a grandparent.
+Such a variant has already been transmitted once and is almost always
+real, so counting it would dilute the error fraction (on a 980-sample WGS
+pedigree callset, 0.019 in trios with two founder parents against 0.0065
+in trios with none). These are counted apart: the details give
+`n_inherited`, `t_inherited` and `error_fraction_vs_inherited` (`1 -
+t_singleton / t_inherited`), which compares the carriers' singletons with
+real variants of the same frequency and so cancels any difference in how
+well children's rare and common variants are called. The estimate still
+compares with `t_common`.
 
 ## Merged input
 

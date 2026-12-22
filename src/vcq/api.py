@@ -461,7 +461,7 @@ def run(
             "input_type": detection.input_type,
             "calls_per_mb": calls_per_mb, "has_ad": counters.has_ad,
             # Founder singletons per founder per Mb: the headline's share of private calls that are false.
-            "singletons_per_mb": ctx.singletons_per_mb if len(ped.founders) and autosome_mb > 0 else None,
+            "singletons_per_mb": ctx.singletons_per_mb if ped.n_spectrum and autosome_mb > 0 else None,
             "singletons": ctx.singletons.to_dict(),
             "novelty": _novelty(counters, ped, autosome_mb, provider, ancestry, result.difficult)
             if config.known is not None

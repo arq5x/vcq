@@ -426,8 +426,8 @@ def test_run_checks_pedigree_sex_after_the_scan(tiny, tiny_kwargs, tmp_path, mon
     assert sample["sex"] == {"1": "male", "2": "female"}[fields[4]]  # re-inferred from X
 
 
-def test_run_prunes_close_relatives_from_the_spectrum_only(tiny, tiny_kwargs, monkeypatch):
-    """A duplicate and a sibling pair among founders leave carrier_hist, and nothing else (decision 0012)."""
+def test_run_prunes_close_relatives_from_every_frequency(tiny, tiny_kwargs, monkeypatch):
+    """A duplicate and a sibling pair among founders leave the unrelated set (decisions 0012, 0033)."""
     import vcq
 
     vcf = tiny["modes"]["balanced"]["vcf"]
@@ -442,10 +442,14 @@ def test_run_prunes_close_relatives_from_the_spectrum_only(tiny, tiny_kwargs, mo
     assert baseline.spectrum["status"] == "not pruned" and "disabled by user" in baseline.spectrum["reason"]
     assert baseline.meta["n_spectrum"] == baseline.meta["n_founders"]
     assert result.meta["n_founders"] == baseline.meta["n_founders"]
-    for name in ("titv", "allele_fraction", "transmission"):
-        a = next(e for e in result.estimates if e.estimator == name)
-        b = next(e for e in baseline.estimates if e.estimator == name)
-        assert a.value == b.value, name
+    # Singletons are those of the unrelated set: pruned samples carry none,
+    # and the rate that scales the error fractions is over the set.
+    pruned = {p["sample"] for p in spectrum["pruned"]}
+    rows = {r["sample"]: r for r in result.samples}
+    assert all(rows[name]["singletons"] == 0 for name in pruned)
+    kept = [r["singletons"] for r in result.samples if r["founder"] and r["sample"] not in pruned]
+    assert result.meta["singletons_per_mb"] == pytest.approx(np.mean(kept) / result.meta["autosome_mb"])
+    assert result.meta["singletons_per_mb"] != baseline.meta["singletons_per_mb"]
 
 
 def test_run_without_the_reference_panel_records_the_skip(tiny, tiny_kwargs, monkeypatch):

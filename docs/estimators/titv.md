@@ -43,7 +43,8 @@ With `p_s` the transition fraction of singleton SNVs and `p_r` the reference
     f = (p_r - p_s) / (p_r - 1/3)
 
 (`vcq.estimators.titv.error_fraction`, unclipped; the estimate clips it to
-[0, 1].) The estimate is `f` times singletons per founder per Mb. The
+[0, 1].) The estimate is `f` times singletons per member of the
+unrelated set per Mb (founders without close relatives; decision 0033). The
 interval comes from the binomial variance of `p_s`, plus that of `p_r` when
 the reference is the cohort's common variants.
 

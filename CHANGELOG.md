@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Frequencies over one unrelated set (decision 0033, JSON schema 19).**
+  Singleton, rare and common are defined over the spectrum set (founders
+  minus close relatives found by genotype), as the carrier spectrum
+  already was, so `singletons_per_mb`, allele balance, Ti/Tv and the
+  per-sample `singletons` describe the same variants the spectrum counts.
+  Transmission counts a singleton only when the het parent is its
+  carrier; singletons a non-founder parent inherited are counted apart
+  (`n_inherited`, `t_inherited`, `error_fraction_vs_inherited` in the
+  details). Trio cohorts with unrelated parents do not change. On the
+  980-sample WGS pedigree callset transmission rose from 0.086 to 0.127
+  false calls per Mb (228 to 337 per sample): two thirds of the
+  singleton events it had counted were inherited, already transmitted
+  once. Allele balance moved from 0.0114 to 0.0122.
 - **Trios that cannot be checked are left out of transmission (decision
   0032).** A trio whose child-parent pair has too few usable relatedness
   sites to judge (under 5,000, as for a failed library) is now excluded,

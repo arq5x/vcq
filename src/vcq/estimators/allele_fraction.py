@@ -52,8 +52,8 @@ class AlleleFractionMixture:
         c = ctx.counters
         if not c.has_ad:
             return Skipped(self.name, "the VCF has no AD field")
-        founders = ctx.pedigree.founders
-        test_rows = c.single_ab[founders]
+        # Singletons of the unrelated set, in their carriers (decision 0033).
+        test_rows = c.single_ab[ctx.pedigree.spectrum_mask]
         if test_rows.sum() < 100 or c.common_ab.sum() < 1000:
             return Skipped(self.name, "too few heterozygous genotypes with depth")
 

@@ -105,7 +105,13 @@ from vcq.scan.difficult import CATEGORIES
 #: their position with another record (``class``, ``singleton_informative``,
 #: ``t_singleton``, ``common_informative``, ``t_common``, ``error_fraction``;
 #: absent from the ``missing_as: "unknown"`` reading of merged input).
-SCHEMA_VERSION = 18
+#: 19 (decision 0033): frequency classes are over the unrelated set (the
+#: spectrum set), so ``meta.singletons_per_mb`` is singletons of that set
+#: per member per Mb and the per-sample ``singletons`` is zero outside it;
+#: transmission counts a singleton only in its carrier parent, and its
+#: details gain ``n_inherited``, ``t_inherited`` and
+#: ``error_fraction_vs_inherited``.
+SCHEMA_VERSION = 19
 
 
 @dataclass

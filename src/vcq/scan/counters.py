@@ -21,7 +21,7 @@ from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
 from vcq.scan.sketch import Pedigree, families
 from vcq.scan.tallies import RegionTallies, bin_width, flat_index, lookup
 
-#: Frequency classes, defined on founders only.
+#: Frequency classes, defined over the unrelated set (founders without close relatives; decision 0033).
 SINGLETON, RARE, COMMON = "singleton", "rare", "common"
 CLASSES = (SINGLETON, RARE, COMMON)
 
@@ -187,7 +187,8 @@ class Counters:
         Transition and transversion counts among each sample's non-reference
         SNV genotypes.
     single, single_ti, single_tv
-        Per founder: founder-singleton sites carried, and their Ti and Tv.
+        Per sample: singleton sites of the unrelated set it carries, and their
+        Ti and Tv (zero outside the set; decision 0033).
     x_het, x_homalt
         Genotype counts on the non-PAR X (hets are impossible in males).
     novel
@@ -195,7 +196,8 @@ class Counters:
         from ``RunConfig.known`` (zero without it).
     common_ab, single_ab, x_ab
         Allele-fraction histograms per sample, shape ``(samples, ab_bins)``,
-        for hets at common sites, at founder singletons, and on non-PAR X.
+        for hets at common sites, at singletons of the unrelated set (in the
+        carrier), and on non-PAR X.
     chrom_nonref
         Contig to per-sample non-reference genotype counts.
     chrom_novel, chrom_gnomad_filtered
@@ -236,7 +238,13 @@ class Counters:
     rare_inf, rare_tx, common_inf, common_tx
         Per trio: informative parental hets (one parent het, the other
         hom-ref) and how many the child inherited, for singleton and common
-        sites.
+        sites. A singleton counts only when the het parent is its carrier in
+        the unrelated set (decision 0033).
+    inherited_inf, inherited_tx
+        The same for singletons whose het parent is not the carrier: a
+        parent outside the unrelated set who inherited the variant from
+        (or shares it with) the carrier. Already transmitted once, they
+        are almost always real.
     rare_inf_u, rare_tx_u, common_inf_u, common_tx_u
         The same four transmission counts with unknown genotypes kept
         unknown: filled only for merged input, where the main four read
@@ -307,6 +315,8 @@ class Counters:
     rare_tx_u: np.ndarray = field(init=False)
     common_inf_u: np.ndarray = field(init=False)
     common_tx_u: np.ndarray = field(init=False)
+    inherited_inf: np.ndarray = field(init=False)
+    inherited_tx: np.ndarray = field(init=False)
     tx_by_class: np.ndarray = field(init=False)
     private_inf: np.ndarray = field(init=False)
     private_shared: np.ndarray = field(init=False)
@@ -341,6 +351,7 @@ class Counters:
     _PER_TRIO = (
         "rare_inf", "rare_tx", "common_inf", "common_tx",
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
+        "inherited_inf", "inherited_tx",
     )
     _PER_TRIO_CLASS = ("tx_by_class",)
     _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
@@ -429,7 +440,9 @@ class Accumulator:
     def __init__(self, pedigree: Pedigree, config: RunConfig, controls: ControlSet | None = None):
         self.config = config
         self.controls = controls
-        self.founder_idx = np.flatnonzero(pedigree.founders)
+        # The unrelated set U (decision 0033): frequency classes and singleton
+        # carriers are defined over it, as the carrier spectrum is.
+        self.unrelated_idx = np.flatnonzero(pedigree.spectrum_mask)
         spectrum = pedigree.spectrum_mask
         self.strata = [(ALL, np.flatnonzero(spectrum))] + [
             (name, np.flatnonzero(mask & spectrum)) for name, mask in (pedigree.strata or {}).items()
@@ -675,9 +688,9 @@ class Accumulator:
         c.homref += raw == HOM_REF
         c.homref_nodepth += nodepth
 
-        # Frequency class from founders only; the carrier spectrum from the
-        # spectrum set, which also leaves out close relatives (decision 0012).
-        fg = g[self.founder_idx]
+        # Frequency class and carrier spectrum over the unrelated set U:
+        # founders without close relatives (decisions 0012, 0033).
+        fg = g[self.unrelated_idx]
         carriers = int((fg > 0).sum())
         called = int((fg >= 0).sum())
         key = (site.chrom, (site.pos - 1) // self.config.window)
@@ -694,7 +707,7 @@ class Accumulator:
         if len(self._e_carrier):
             self._sharing(c, g)
         if carriers == 0:
-            return found  # seen only in non-founders; nothing more to count
+            return found  # seen only outside U; nothing more to count
         af = fg[fg > 0].sum() / (2 * called) if called else 0.0
         cls = SINGLETON if carriers == 1 else (COMMON if af >= self.config.common_af else RARE)
 
@@ -706,8 +719,9 @@ class Accumulator:
                 c.class_tv[cls] += 1
                 c.tv += nonref
 
+        s = -1
         if cls == SINGLETON:
-            s = int(self.founder_idx[np.argmax(fg > 0)])
+            s = int(self.unrelated_idx[np.argmax(fg > 0)])
             c.single[s] += 1
             if site.is_snv:
                 if site.is_transition:
@@ -725,9 +739,14 @@ class Accumulator:
             k = TX_CLASSES.index(TX_SHARED if site.shares_position else (TX_SNV if site.is_snv else TX_INDEL))
             by_class = c.tx_by_class[:, k]
             if cls == SINGLETON:
-                self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1])
+                # Only the carrier's own singleton tests its call; a het in any
+                # other parent was inherited from it (or a relative), so it is
+                # counted apart (decision 0033).
+                carrier = (self.father == s) | (self.mother == s)
+                self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1], where=carrier)
+                self._transmission(g, c.inherited_inf, c.inherited_tx, where=~carrier)
                 if self.merged:
-                    self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u)
+                    self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u, where=carrier)
             else:
                 self._transmission(g, c.common_inf, c.common_tx, by_class[:, 2], by_class[:, 3])
                 if self.merged:
@@ -777,15 +796,18 @@ class Accumulator:
             c.rare_alt[p, d] += alt
             c.rare_alt_sq[p, d] += alt * alt
 
-    def _transmission(self, g: np.ndarray, *outs: np.ndarray) -> None:
+    def _transmission(self, g: np.ndarray, *outs: np.ndarray, where: np.ndarray | None = None) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,
         child called) and how many the child inherited, per trio.
 
         ``outs`` are pairs of per-trio arrays (informative, transmitted),
-        each pair added to; views into ``tx_by_class`` work.
+        each pair added to; views into ``tx_by_class`` work. ``where``, a
+        per-trio bool mask, limits the count to those trios.
         """
         gf, gm, gc = g[self.father], g[self.mother], g[self.child]
         informative = (((gf == HET) & (gm == HOM_REF)) | ((gm == HET) & (gf == HOM_REF))) & (gc >= 0)
+        if where is not None:
+            informative &= where
         transmitted = informative & (gc > 0)
         for informative_out, transmitted_out in zip(outs[::2], outs[1::2]):
             informative_out += informative

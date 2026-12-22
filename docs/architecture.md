@@ -107,10 +107,14 @@ expected cover the same bases (decision 0026).
 
 ## The ideas that hold it together
 
-**Founders define frequency.** Relatives share rare variants, so frequency
-classes (singleton, rare, common) are computed on founders only: samples
-with no parent in the cohort. The carrier spectrum goes one step further and
-also leaves out close relatives found among the founders.
+**One unrelated set defines frequency.** Relatives share rare variants, so
+frequency classes (singleton, rare, common), the singleton counts that
+scale error fractions to false calls per Mb, and the carrier spectrum are
+all computed over one set: samples with no parent in the cohort, minus
+close relatives found by genotype (decisions 0012, 0033). Without a
+pedigree that is everyone but cryptic relatives. A singleton is judged in
+its carrier: transmission counts it only when the het parent is that
+carrier.
 
 **A trusted class and a test class.** Most estimators compare a class of
 calls that is almost certainly real (common variants, variants seen in

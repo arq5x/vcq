@@ -72,7 +72,10 @@ ruff check src tests && ruff format --check src tests
   genotypes, and contradicted trios are dropped, as are trios with a
   parent-child pair too thin to judge (under 5,000 usable sites, a failed
   sample; decision 0032);
-  cryptic relatives are reported but stay founders. `--no-peddy` turns both checks off. peddy is a core dependency
+  cryptic relatives are reported but stay founders. Frequency classes,
+  singleton counts and the spectrum are all over one unrelated set
+  (founders minus close relatives), and transmission counts a singleton
+  only in its carrier parent (decision 0033). `--no-peddy` turns both checks off. peddy is a core dependency
   for its reference panel only. Samples that look contaminated (excess
   heterozygosity and relatedness to most of their ancestry group) are
   not judged for relatedness (0014).

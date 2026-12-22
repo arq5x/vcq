@@ -175,10 +175,39 @@ def test_carrier_hist_counts_the_spectrum_set_only(stream):
     assert pruned.total_carrier_hist().sum() == len(autosomal)
     carriers = sum(int((s.gt[:5] > 0).sum()) for s in autosomal)
     assert (np.arange(6) * pruned.total_carrier_hist()).sum() == carriers
-    # Only the spectrum changes: singletons and frequency classes still use founders.
-    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO:
+    # Singletons are those of the unrelated set, in their carrier (decision 0033).
+    assert pruned.single[5:].sum() == 0
+    singles = [s for s in autosomal if int((s.gt[:5] > 0).sum()) == 1]
+    assert pruned.single.sum() == len(singles)
+    # Genotype counts do not depend on the set.
+    for name in ("het", "homalt", "missing", "homref"):
         assert np.array_equal(getattr(full, name), getattr(pruned, name)), name
-    assert full.class_ti == pruned.class_ti and full.class_tv == pruned.class_tv
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40))
+def test_singleton_transmission_counts_only_the_carrier_parent(stream):
+    # PED: trios (6; 0, 1), (7; 2, 3), (8; 2, 3); all parents are founders.
+    c = counters_of(stream)
+    expected_inf = np.zeros(3, dtype=np.int64)
+    expected_inh = np.zeros(3, dtype=np.int64)
+    for site in stream:
+        if site.chrom == "chrX":
+            continue
+        g = site.gt
+        if int((g[:6] > 0).sum()) != 1:
+            continue
+        carrier = int(np.argmax(g[:6] > 0))
+        for t, (child, father, mother) in enumerate(PED.trios):
+            inf = ((g[father] == 1 and g[mother] == 0) or (g[mother] == 1 and g[father] == 0)) and g[child] >= 0
+            if inf:
+                if carrier in (father, mother):
+                    expected_inf[t] += 1
+                else:
+                    expected_inh[t] += 1
+    assert c.rare_inf.tolist() == expected_inf.tolist()
+    # With every parent a founder, a het parent at a singleton site is its carrier.
+    assert c.inherited_inf.sum() == expected_inh.sum() == 0
 
 
 @settings(max_examples=60, deadline=None)
