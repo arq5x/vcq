@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Results by group, and variant spectra (decision 0034, JSON schema
+  20).** `--groups FILE` takes a TSV with a `sample` column and one column
+  per way of grouping the samples (sequencing centre, generation, sex,
+  ...). For every group the run reports median per-sample metrics, allele
+  balance and Ti/Tv over its unrelated members, transmission by the het
+  parent's group, transmission error by class of change, and the variant
+  spectrum (six substitutions, insertions, deletions, other) of all calls
+  and of singletons, beside the cohort's. New counters
+  `spectrum_calls`, `spectrum_single` (per sample) and `tx_parent` (per
+  trio, het parent and class). The report gains a Groups tab, shown with
+  the cohort alone when no file is given; `groups.tsv` is written beside
+  the report. See docs/groups.md.
 - **Frequencies over one unrelated set (decision 0033, JSON schema 19).**
   Singleton, rare and common are defined over the spectrum set (founders
   minus close relatives found by genotype), as the carrier spectrum

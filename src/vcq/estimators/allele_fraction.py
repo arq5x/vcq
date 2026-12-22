@@ -42,6 +42,44 @@ def mixture_fraction(test: np.ndarray, real: np.ndarray, error: np.ndarray, iter
     return f
 
 
+def shapes(c, sex: np.ndarray) -> tuple[np.ndarray, np.ndarray, bool]:
+    """The real and error allele-fraction shapes, and whether the error shape was learned.
+
+    ``real`` is every sample's hets at common sites; ``error`` is male X
+    hets when there are at least :data:`MIN_ERROR_HETS`, else
+    :func:`default_error_shape`. Both are probability vectors over
+    ``c.ab_bins`` bins.
+    """
+    smooth = 0.5  # pseudocount keeps empty bins from producing zeros
+    real = c.common_ab.sum(axis=0) + smooth
+    real = real / real.sum()
+    male_x = c.x_ab[sex == MALE].sum(axis=0)
+    learned = bool(male_x.sum() >= MIN_ERROR_HETS)
+    error = (male_x + smooth) if learned else default_error_shape(c.ab_bins) + 1e-6
+    return real, error / error.sum(), learned
+
+
+def fit(test_rows: np.ndarray, real: np.ndarray, error: np.ndarray, boots: int = 200) -> tuple[float, float, float]:
+    """Error fraction of singleton hets and its 95% interval (bootstrap over rows).
+
+    Parameters
+    ----------
+    test_rows
+        Singleton-het allele-fraction histograms, one row per sample, shape
+        ``(samples, bins)``.
+    real, error
+        Probability vectors from :func:`shapes`.
+    """
+    f = mixture_fraction(test_rows.sum(axis=0), real, error)
+    rng = np.random.default_rng(0)
+    draws = [
+        mixture_fraction(test_rows[rng.integers(len(test_rows), size=len(test_rows))].sum(axis=0), real, error)
+        for _ in range(boots)
+    ]
+    low, high = np.nanpercentile(draws, [2.5, 97.5])
+    return f, float(low), float(high)
+
+
 @register
 class AlleleFractionMixture:
     name = "allele_fraction"
@@ -57,23 +95,8 @@ class AlleleFractionMixture:
         if test_rows.sum() < 100 or c.common_ab.sum() < 1000:
             return Skipped(self.name, "too few heterozygous genotypes with depth")
 
-        bins = c.ab_bins
-        smooth = 0.5  # pseudocount keeps empty bins from producing zeros
-        real = c.common_ab.sum(axis=0) + smooth
-        real = real / real.sum()
-        male_x = c.x_ab[ctx.pedigree.sex == MALE].sum(axis=0)
-        learned = male_x.sum() >= MIN_ERROR_HETS
-        error = (male_x + smooth) if learned else default_error_shape(bins) + 1e-6
-        error = error / error.sum()
-
-        f = mixture_fraction(test_rows.sum(axis=0), real, error)
-        rng = np.random.default_rng(0)
-        boots = [
-            mixture_fraction(test_rows[rng.integers(len(test_rows), size=len(test_rows))].sum(axis=0),
-                             real, error)
-            for _ in range(200)
-        ]
-        f_low, f_high = np.nanpercentile(boots, [2.5, 97.5])
+        real, error, learned = shapes(c, ctx.pedigree.sex)
+        f, f_low, f_high = fit(test_rows, real, error)
         het_singletons_per_mb = float(test_rows.sum(axis=1).mean() / ctx.autosome_mb)
         test = test_rows.sum(axis=0)
         return [

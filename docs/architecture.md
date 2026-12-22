@@ -73,6 +73,12 @@ report/           JSON -> one self-contained HTML file
    recall, spectrum, not measured, cohort, red flags (decision 0029).
    `RunResult.summary` and the report's Summary tab render the headline;
    `report.build_html` embeds the JSON in the template.
+9. `groups.group_table` splits what can be split by sample for the cohort
+   and for each group of a `--groups` file (`groups.read_groups`): median
+   per-sample metrics, allele balance and Ti/Tv over the group's unrelated
+   members, transmission by het parent (`Counters.tx_parent`), and the
+   variant spectra (`Counters.spectrum_calls`, `spectrum_single`) into
+   `RunResult.groups` (decision 0034).
 
 `scan.territory` builds the run's `Territory` (genome contigs or padded capture
 targets) before the scan. The planner, the reader (off-target records are

@@ -64,6 +64,7 @@ On your own data:
 | `vcq.html`      | Interactive report; opens offline                 |
 | `estimates.tsv` | Every estimator, with intervals                   |
 | `samples.tsv`   | Per-sample metrics and outlier flags              |
+| `groups.tsv`    | The cohort and each group of `--groups`: metrics, estimates, spectra |
 | `regions.bed`   | Windows with likely dropout or excess calls       |
 | `controls.tsv`  | Each positive control and how it was called       |
 | `difficult_*.tsv` | Calls in each difficult region, interval and sample |

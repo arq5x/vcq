@@ -44,6 +44,30 @@ VARIANT_CLASSES = (SNV, INS, DEL, MNV)
 TX_SNV, TX_INDEL, TX_SHARED = "snv", "indel", "shared_position"
 TX_CLASSES = (TX_SNV, TX_INDEL, TX_SHARED)
 
+#: Variant spectrum classes: the six pyrimidine-centred substitutions (a
+#: G>T call is counted as C>A, its reverse complement), insertions,
+#: deletions, and everything else (MNVs, symbolic or non-ACGT alleles).
+SUBSTITUTIONS = ("C>A", "C>G", "C>T", "T>A", "T>C", "T>G")
+SPECTRUM_CLASSES = (*SUBSTITUTIONS, "ins", "del", "other")
+_COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
+_SPECTRUM_INDEX: dict[tuple[str, str], int] = {}
+for _i, _name in enumerate(SUBSTITUTIONS):
+    _r, _a = _name.split(">")
+    _SPECTRUM_INDEX[(_r, _a)] = _SPECTRUM_INDEX[(_COMPLEMENT[_r], _COMPLEMENT[_a])] = _i
+
+
+def spectrum_class(ref: str, alt: str) -> int:
+    """Index of a biallelic variant in :data:`SPECTRUM_CLASSES`.
+
+    Alleles are compared as written (upper-cased), as :func:`variant_class`
+    does: an insertion has the longer ALT, a deletion the longer REF.
+    """
+    if len(ref) == 1 and len(alt) == 1:
+        return _SPECTRUM_INDEX.get((ref.upper(), alt.upper()), 8)
+    if len(ref) == len(alt) or alt.startswith("<") or alt == "*":
+        return 8
+    return 6 if len(alt) > len(ref) else 7
+
 
 def variant_class(ref: str, alt: str) -> str:
     """Classify one biallelic site from its allele lengths.
@@ -250,6 +274,17 @@ class Counters:
         unknown: filled only for merged input, where the main four read
         unknown genotypes as hom-ref. The two sets bound the transmission
         estimator (docs/decisions/0009-merged-input-bounds.md).
+    spectrum_calls, spectrum_single
+        Per sample and :data:`SPECTRUM_CLASSES`, shape ``(samples, 9)``:
+        autosomal non-reference genotypes, and singletons of the unrelated
+        set in their carrier (as ``single``).
+    tx_parent
+        Transmission by the het parent and spectrum class, shape
+        ``(n_trios, 2, 9, 4)``: axis 1 is the father (0) or the mother (1),
+        the het parent; the last axis is ``rare_inf, rare_tx, common_inf,
+        common_tx`` as in the main four. Summed over axes 1 and 2 it equals
+        them, so a group of parents (for example a sequencing batch) can
+        be read on its own.
     tx_by_class
         The main four transmission counts split by :data:`TX_CLASSES`, shape
         ``(n_trios, 3, 4)``: the last axis is ``rare_inf, rare_tx,
@@ -318,6 +353,9 @@ class Counters:
     inherited_inf: np.ndarray = field(init=False)
     inherited_tx: np.ndarray = field(init=False)
     tx_by_class: np.ndarray = field(init=False)
+    tx_parent: np.ndarray = field(init=False)
+    spectrum_calls: np.ndarray = field(init=False)
+    spectrum_single: np.ndarray = field(init=False)
     private_inf: np.ndarray = field(init=False)
     private_shared: np.ndarray = field(init=False)
     rare_shared_inf: np.ndarray = field(init=False)
@@ -353,7 +391,8 @@ class Counters:
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
         "inherited_inf", "inherited_tx",
     )
-    _PER_TRIO_CLASS = ("tx_by_class",)
+    _PER_TRIO_CLASS = ("tx_by_class", "tx_parent")
+    _PER_SAMPLE_SPECTRUM = ("spectrum_calls", "spectrum_single")
     _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
     def __post_init__(self) -> None:
@@ -366,15 +405,18 @@ class Counters:
             setattr(self, name, np.zeros((self.n_samples, self.ab_bins), dtype=np.int64))
         for name in self._PER_TRIO:
             setattr(self, name, np.zeros(self.n_trios, dtype=np.int64))
-        for name in self._PER_TRIO_CLASS:
-            setattr(self, name, np.zeros((self.n_trios, len(TX_CLASSES), 4), dtype=np.int64))
+        self.tx_by_class = np.zeros((self.n_trios, len(TX_CLASSES), 4), dtype=np.int64)
+        self.tx_parent = np.zeros((self.n_trios, 2, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
+        for name in self._PER_SAMPLE_SPECTRUM:
+            setattr(self, name, np.zeros((self.n_samples, len(SPECTRUM_CLASSES)), dtype=np.int64))
         for name in self._PER_PAIR:
             setattr(self, name, np.zeros((self.n_pairs, 2), dtype=np.int64))
 
     # ------------------------------------------------------------------ merge
     def merge(self, other: "Counters") -> "Counters":
         """Add ``other`` into this object and return it."""
-        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO + self._PER_TRIO_CLASS + self._PER_PAIR:
+        for name in (self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO + self._PER_TRIO_CLASS
+                     + self._PER_SAMPLE_SPECTRUM + self._PER_PAIR):
             getattr(self, name).__iadd__(getattr(other, name))
         for store, theirs in (
             (self.chrom_nonref, other.chrom_nonref),
@@ -676,6 +718,8 @@ class Accumulator:
 
         c.het += het
         c.homalt += g == HOM_ALT
+        sc = spectrum_class(site.ref, site.alt)
+        c.spectrum_calls[:, sc] += nonref
         if novel:
             # Autosomal only, as the bundle's expected novel_per_mb is.
             c.novel += nonref
@@ -723,6 +767,7 @@ class Accumulator:
         if cls == SINGLETON:
             s = int(self.unrelated_idx[np.argmax(fg > 0)])
             c.single[s] += 1
+            c.spectrum_single[s, sc] += 1
             if site.is_snv:
                 if site.is_transition:
                     c.single_ti[s] += 1
@@ -744,11 +789,13 @@ class Accumulator:
                 # counted apart (decision 0033).
                 carrier = (self.father == s) | (self.mother == s)
                 self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1], where=carrier)
+                self._by_parent(g, c.tx_parent[:, :, sc], 0, carrier)
                 self._transmission(g, c.inherited_inf, c.inherited_tx, where=~carrier)
                 if self.merged:
                     self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u, where=carrier)
             else:
                 self._transmission(g, c.common_inf, c.common_tx, by_class[:, 2], by_class[:, 3])
+                self._by_parent(g, c.tx_parent[:, :, sc], 2, None)
                 if self.merged:
                     self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
         return found
@@ -795,6 +842,21 @@ class Accumulator:
             c.rare_shared[p, d] += shared[rare]
             c.rare_alt[p, d] += alt
             c.rare_alt_sq[p, d] += alt * alt
+
+    def _by_parent(self, g: np.ndarray, out: np.ndarray, first: int, where: np.ndarray | None) -> None:
+        """Add informative hets and transmissions to ``out`` (shape ``(n_trios, 2, 4)``) by het parent.
+
+        ``first`` is 0 for singletons (columns 0, 1) or 2 for common
+        variants (columns 2, 3). A trio has at most one informative side.
+        """
+        gf, gm, gc = g[self.father], g[self.mother], g[self.child]
+        called = gc >= 0
+        for side, (het_parent, other) in enumerate(((gf, gm), (gm, gf))):
+            informative = (het_parent == HET) & (other == HOM_REF) & called
+            if where is not None:
+                informative &= where
+            out[:, side, first] += informative
+            out[:, side, first + 1] += informative & (gc > 0)
 
     def _transmission(self, g: np.ndarray, *outs: np.ndarray, where: np.ndarray | None = None) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,

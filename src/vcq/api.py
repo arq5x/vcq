@@ -30,6 +30,7 @@ from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.difficult_table import difficult_table
 from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
 from vcq.expectations.base import ExpectationProvider, check_bundle, check_difficult, load_provider
+from vcq.groups import group_table, read_groups
 from vcq.novel import classify, summarize
 from vcq.progress import SILENT, Progress
 from vcq.results import RunResult
@@ -96,6 +97,7 @@ def run(
     reference: str | None = None,
     difficult: list[str] | None = None,
     split: bool = True,
+    groups: str | None = None,
     progress: Progress = SILENT,
 ) -> RunResult:
     """Assess one multi-sample VCF.
@@ -175,6 +177,12 @@ def run(
         rate, table and window then covers the territory minus them, and a
         positive control inside one is reported as ``difficult region``.
         ``False`` runs over the whole territory, as before the split.
+    groups
+        Optional groups TSV: a ``sample`` column and one column per way of
+        grouping the samples (for example sequencing centre, generation,
+        sex). Each group gets the per-sample metrics, allele balance, Ti/Tv,
+        transmission and the variant spectrum beside the cohort's
+        (``RunResult.groups``; :mod:`vcq.groups`, docs/groups.md).
     progress
         Where to show the run's steps and the scan's progress; silent by
         default. The CLI passes a :class:`vcq.progress.Progress` on stderr.
@@ -260,6 +268,8 @@ def run(
         scanned = regions.restricted(regions.union().covering(chroms)) if chroms is not None else regions
         config = replace(config, difficult=scanned)
     samples = reader.sample_names(vcf)
+    # Read before the scan, so a malformed file fails fast.
+    sample_groups = read_groups(groups, samples) if groups else None
     ped = Pedigree.from_ped(pedigree, samples) if pedigree else Pedigree.unrelated(samples)
     # Validate the pedigree before the scan, so trios the genotypes contradict
     # never reach the transmission counters.
@@ -431,21 +441,22 @@ def run(
         )
     else:
         difficult_summary = {"status": difficult_status}
+    sample_rows = _with_expectations(
+        _sample_table(counters, ped, autosome_mb, ancestry, novelty=config.known is not None),
+        counters, lengths, config.genome, provider, ancestry,
+    )
     run_result = RunResult(
         label=label or os.path.basename(vcf).split(".")[0],
         estimates=estimates,
         skipped=skipped,
-        samples=_with_expectations(
-            _sample_table(counters, ped, autosome_mb, ancestry, novelty=config.known is not None),
-            counters, lengths, config.genome, provider, ancestry,
-        ),
+        samples=sample_rows,
         chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry,
                                       gnomad_status=config.known is not None and config.known.has_filtered),
         windows=windows,
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
             "reference": reference if fasta is not None else None,
-            "bundle": bundle, "n_samples": len(samples), "n_founders": ped.n_founders,
+            "bundle": bundle, "groups": groups, "n_samples": len(samples), "n_founders": ped.n_founders,
             "n_trios": int(len(ped.trios)), "n_trios_listed": n_trios_listed,
             "n_spectrum": ped.n_spectrum,
             "n_sites": counters.n_sites,
@@ -479,6 +490,9 @@ def run(
         input=detection.to_dict(),
         difficult=difficult_summary,
         novel=novel,
+        groups=group_table(sample_groups, counters, ped, sample_rows, estimates, autosome_mb)
+        if mode != "sketch" and autosome_mb > 0
+        else {"status": "off", "reason": "sketch mode" if mode == "sketch" else "no autosomal territory"},
         _extra=extra,
     )
     run_result.headline = headline.build(run_result.to_dict())

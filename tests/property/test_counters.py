@@ -124,7 +124,7 @@ def assert_tallies_equal(a: RegionTallies, b: RegionTallies) -> None:
 
 def assert_equal(a: Counters, b: Counters) -> None:
     for name in (Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO
-                 + Counters._PER_TRIO_CLASS + Counters._PER_PAIR):
+                 + Counters._PER_TRIO_CLASS + Counters._PER_SAMPLE_SPECTRUM + Counters._PER_PAIR):
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
     for name in ("chrom_nonref", "chrom_novel", "chrom_gnomad_filtered", "chrom_het", "chrom_homalt",
                  "carrier_hist", "window_counts", "kb_sites"):
@@ -285,6 +285,13 @@ def test_counts_are_consistent(stream):
     by_class = c.tx_by_class.sum(axis=1)
     for i, name in enumerate(("rare_inf", "rare_tx", "common_inf", "common_tx")):
         assert np.array_equal(by_class[:, i], getattr(c, name)), name
+    # So do the transmission counts by het parent and spectrum class.
+    by_parent = c.tx_parent.sum(axis=(1, 2))
+    for i, name in enumerate(("rare_inf", "rare_tx", "common_inf", "common_tx")):
+        assert np.array_equal(by_parent[:, i], getattr(c, name)), name
+    # The spectra count every autosomal non-reference genotype, and every singleton.
+    assert np.array_equal(c.spectrum_calls.sum(axis=1), c.het + c.homalt)
+    assert np.array_equal(c.spectrum_single.sum(axis=1), c.single)
     shared = [s for s in autosomal if s.shares_position]
     if not shared:
         assert c.tx_by_class[:, 2].sum() == 0

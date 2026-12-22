@@ -140,6 +140,14 @@ ruff check src tests && ruff format --check src tests
   whole releases. Versions 2 to 9 still load; vcq writes only 10. Bundles
   are to be downloaded from a bucket, so their size matters.
 
+- `--groups FILE` (decision 0034, schema 20): a TSV with a `sample`
+  column and one column per grouping; the JSON `groups` section and the
+  report's Groups tab give each group's per-sample metric medians, allele
+  balance and Ti/Tv (unrelated members), transmission (by het parent),
+  transmission error by class, and the variant spectrum (six
+  substitutions, ins, del, other) of all calls and singletons beside the
+  cohort's. Spectrum, rarefaction, sharing and controls are not split.
+
 ## What the prototype has not seen
 
 Much real data. Accuracy is validated on `vcq.simulate` output only. Two

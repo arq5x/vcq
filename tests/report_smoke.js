@@ -47,8 +47,8 @@ for (const [i, report] of data.entries()) {
   for (const chrom of new Set((report.windows || []).map(w => w.chrom))) api.focusWindows(chrom);
   api.focusWindows(null);
 }
-// Six tabs, Summary first, and no summary score anywhere in what the views write.
-assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Summary", "Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles"]);
+// Seven tabs, Summary first, and no summary score anywhere in what the views write.
+assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Summary", "Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles", "Groups"]);
 assert.deepStrictEqual(Object.keys(api.TABS), Object.keys(api.TAB_LABELS));
 // Chromosomes sort in karyotype order, with or without "chr".
 assert.deepStrictEqual(["chrX", "chr10", "chr2", "chr1", "chr22", "chrY"].sort(api.byKaryotype), ["chr1", "chr2", "chr10", "chr22", "chrX", "chrY"]);

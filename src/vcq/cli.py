@@ -174,6 +174,10 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                    help="skip the relatedness check, pedigree validation and ancestry projection")
     p.add_argument("--quiet", action="store_true",
                    help="do not show the run's steps and the scan's progress on stderr")
+    p.add_argument("--groups", metavar="TSV",
+                   help="sample groups: tab-separated with a 'sample' column and one column per way of "
+                        "grouping (for example center, generation, sex); results are reported for the "
+                        "cohort and for every group")
     p.add_argument("--controls",
                    help="positive controls: tab-separated with header columns sample, chrom, pos, "
                         "ref, alt (variants known to be real in that sample); enables direct recall")
@@ -349,7 +353,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                      peddy=args.peddy, input_type=args.input_type,
                      assay=args.assay, targets=args.targets, padding=args.padding,
                      reference=args.reference, difficult=args.difficult, split=_split(args),
-                     progress=progress)
+                     groups=args.groups, progress=progress)
         with progress.step("write report"):
             result.write(args.out)
         print(result.summary())

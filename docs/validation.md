@@ -525,6 +525,47 @@ t_singleton 0.4849; inherited 437,558, t_inherited 0.4742, lower than the
 carriers', so the error fraction against inherited singletons reads 0.
 Other estimates did not change.
 
+## Real-data WGS run: results by group (decision 0034)
+
+The same callset, genome-wide, with `--groups` (sequencing centre,
+generation, sex, kindred from the cohort's sample sheet), 1,649 s with 8
+threads. Estimates are false calls per sample per Mb, 95% intervals;
+transmission is by the het parent's group.
+
+| Centre | Samples | Unrelated | Allele balance | Ti/Tv | Transmission |
+|---|---|---|---|---|---|
+| cohort | 980 | 217 | 0.012 (0.008–0.018) | 0.000 | 0.127 (0.086–0.168) |
+| WashU | 602 | 136 | 0.012 (0.009–0.017) | 0.000 | 0.188 (0.122–0.269) |
+| CIDR | 299 | 65 | 0.000 (0.000–0.004) | 0.000 | 0.055 (0.003–0.106) |
+| UofU_2025 | 72 | 15 | 0.231 (0.097–0.374) | 0.176 (0.129–0.223) | 0.211 (0.022–0.378) |
+| CIDR_failed | 7 | 1 | 0.000 | 4.33 (4.13–4.53) | – |
+
+Transmission error fraction by class of change (het parent's centre):
+
+| Centre | C>A | C>G | C>T | T>A | T>C | T>G | ins | del |
+|---|---|---|---|---|---|---|---|---|
+| cohort | 0.014 | 0.009 | 0.010 | 0.014 | 0.012 | 0.013 | 0.036 | 0.014 |
+| WashU | 0.018 | 0.015 | 0.016 | 0.023 | 0.016 | 0.020 | 0.046 | 0.020 |
+| CIDR | 0.004 | 0.002 | 0.004 | 0.007 | 0.006 | 0.006 | 0.017 | 0.004 |
+| UofU_2025 | 0.050 | 0.013 | 0.008 | 0.010 | 0.017 | 0.016 | 0.089 | 0.028 |
+
+- vcq now finds the 2025 batch's C>A and insertion excess on its own; the
+  side analysis on chr1–4 had C>A 0.050. Its 15 unrelated members'
+  singletons are also more C>A (9.1% against 8.5%) and less C>T, and
+  allele balance and Ti/Tv both read high there, though transmission's
+  interval is wide (14 carrier parents).
+- WashU is uniformly higher than CIDR in every class. Generation 1 (all
+  WashU) reads like WashU (0.196), generation 3 like a mix (0.073):
+  generation and centre cannot be separated.
+- The one unrelated CIDR_failed sample has singletons with a transition
+  fraction of 0.53 and 10% each of insertions and deletions; Ti/Tv reads
+  4.3 false calls per Mb for it.
+- Spectra of all calls are the same in every group to three decimals:
+  common genotypes dominate them. Differences appear only in singletons.
+- Kindreds are small: of 42 with an estimate, the highest (1459, 0.098
+  error fraction from two unrelated members) has an interval from 0 to
+  2.3.
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

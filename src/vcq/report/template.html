@@ -342,6 +342,22 @@
     </div>
     </div>
   </section>
+  <section id="tab-groups">
+    <p class="eyebrow">Groups</p>
+    <h2>Does call quality differ between groups of samples?</h2>
+    <p class="lead">Each column of the groups file (<code>--groups</code>) is one way of dividing the samples, such as sequencing centre, generation or sex. Each group is shown beside the whole cohort. Allele balance and Ti/Tv count the group's members of the unrelated set; transmission counts the trios whose het parent is in the group. The frequency-spectrum estimators describe the whole cohort and are not split.</p>
+    <div id="groups_note"></div>
+    <div class="controls" id="groups_controls"><label>grouping <select id="gcol"></select></label><label>spectrum of <select id="gkind"><option value="calls">all calls</option><option value="singletons">singletons</option></select></label></div>
+    <div class="plot" id="group_estimates" style="min-height:360px"></div>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="group_metrics"></table></div>
+    <p class="eyebrow">Variant spectrum</p>
+    <h2>Which kinds of change does each group call?</h2>
+    <p class="lead">The six single-base substitutions, written from the pyrimidine (a G&gt;T call is counted as C&gt;A), with insertions, deletions and other changes, as shares of each group's calls. A damage or chemistry artifact in one batch shows up as an excess of one class, such as C&gt;A from oxidised guanine, in that batch's private calls.</p>
+    <div class="plot" id="spectrum_cohort" style="min-height:340px"></div>
+    <div class="plot" id="group_spectrum" style="min-height:340px"></div>
+    <h2>Transmission error by class of change</h2>
+    <div class="plot" id="group_tx_class" style="min-height:340px"></div>
+  </section>
 </main>
 
 <script>/*__PLOTLY__*/</script>
@@ -667,6 +683,32 @@ const DOCS = {
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
+  group_estimates: {title: 'False calls per sample, by group',
+    how: 'For the chosen grouping, each group\'s estimate from allele balance, Ti/Tv and transmission, in false non-reference calls per sample per Mb, with a 95% interval (bootstrap over samples or trio parents; Ti/Tv binomial). The cohort row repeats the run\'s own estimates. Each estimate uses only the group\'s own data: allele balance and Ti/Tv the singletons of its members of the unrelated set, transmission the singletons a parent in the group passed on, or did not, to a child. A group with too few events has no point.',
+    read: 'Groups whose intervals sit clearly to the right of the cohort have more false calls. When the three methods move together the difference is real; when only one moves, it is that method\'s blind spot or bias (allele balance misses balanced errors, Ti/Tv depends on the reference fraction). Groups that overlap in members (generation and centre, for example) should be read together, not as independent evidence.',
+    limits: 'Small groups have wide intervals. Groupings that correlate with each other cannot be separated here.',
+    src: 'docs/groups.md'},
+  group_metrics: {title: 'Per-sample metrics, by group',
+    how: 'One row per group of the chosen grouping, the cohort first: samples, members of the unrelated set, the median of each per-sample metric (non-reference calls per Mb, het/hom, Ti/Tv, missing genotypes, mean het allele fraction, gnomAD-absent calls per Mb), singletons per unrelated sample per Mb, and the three estimates with their intervals.',
+    read: 'Medians that differ between groups point to differences in depth, chemistry or calling between batches, or to ancestry. A group with many more singletons per sample but the same false-call estimates has real private variation (for example a different ancestry); more singletons and higher estimates point to errors.',
+    limits: 'Medians hide spread within a group; the Sample Summary tab has every sample.',
+    src: 'docs/groups.md'},
+  spectrum_cohort: {title: 'Variant spectrum of the cohort',
+    how: 'The share of each class among every autosomal non-reference genotype (all calls) and among singletons of the unrelated set, counted in their carrier. Substitutions are written from the pyrimidine, so C>A also counts G>T. "other" holds MNVs and alleles that are not one of A, C, G, T.',
+    read: 'Real human variation is dominated by C>T and T>C transitions (about two thirds of SNVs). Singletons should look like all calls, with a little more C>T at CpG sites. Singletons much richer in C>A, C>G or T>A than all calls point to an artifact in the private calls.',
+    limits: 'Counts genotypes, so a common variant counts once per carrier. Not left-aligned: an indel written two ways is counted twice.',
+    src: 'docs/groups.md'},
+  group_spectrum: {title: 'Variant spectrum by group, against the cohort',
+    how: 'One row per group of the chosen grouping and one column per class: log2 of the group\'s share of that class over the cohort\'s share, for all calls or for singletons (the selector above). Hover gives the shares themselves.',
+    read: 'White is the cohort\'s spectrum. A red cell is a class the group calls more often than the cohort does; with singletons, a red C>A or indel cell in one batch is the signature of DNA damage or a chemistry artifact in that batch. Whole rows that tint the same way usually reflect a few large groups pulling the cohort.',
+    limits: 'Small groups have noisy shares; hover shows how many calls each row counts. Ancestry also shifts spectra slightly.',
+    src: 'docs/groups.md'},
+  group_tx_class: {title: 'Transmission error by group and class of change',
+    how: 'For each group (by het parent) and class: 1 minus the rate at which singletons are passed to a child over the rate for common variants, the transmission error fraction of that class. Cells with fewer than 50 informative singletons are left blank.',
+    read: 'A real singleton is passed on as often as a common variant, so the error fraction is the share of a parent\'s private calls that are false. A batch with a high value in one class (C>A, say) and normal values elsewhere has an artifact of that kind; a batch that is high everywhere has a general excess of false calls, or segregating private haplotypes in a few parents.',
+    theory: 'As for the trio plot on the Error Profiles tab, per class and group.',
+    limits: 'Needs trios. Groups of parents only: children are not grouped. Rare classes have wide sampling error.',
+    src: 'docs/groups.md'},
   trio_class_table: {title: 'Transmission by class of site',
     how: 'All trios pooled. snv: biallelic SNVs; indel: other biallelic variants; shared position: alleles whose record shares its position with another record, in practice a multi-allelic record split by bcftools norm -m-. For each class: informative parental singletons and the share the child inherited, informative common variants and the share inherited, and the error fraction 1 − t_singleton / t_common.',
     read: 'The estimate above pools every class. When the shared-position class has a much higher error fraction than the others, the excess is mostly genotype errors at repeats: parent and child carry the same site called at different lengths. Allele balance does not see these, so it reads lower.',
@@ -1578,7 +1620,88 @@ function methods(id, rows, val, lo, hi, show, title, unit, xaxis = {}, lead = nu
     margin: {l: 230, r: 18, t: 44, b: 60}, height: Math.max(300, 150 + 46 * names.length)}));
 }
 
-// Six tabs, Summary first. Each draws every view it holds, so a selection made
+// Results for the cohort and each group of a --groups file (schema 20).
+const GROUP_ESTIMATORS = [['allele_fraction', 'allele balance', C.petrol, 'circle'], ['titv', 'Ti/Tv', C.teal, 'square'], ['transmission', 'transmission', C.rust, 'diamond']];
+function groupsTab() {
+  const g = R().groups, ids = ['group_estimates', 'spectrum_cohort', 'group_spectrum', 'group_tx_class'];
+  if (!g || !g.cohort) {
+    $('groups_note').innerHTML = '<p>This report predates group results; rerun vcq to get them.</p>';
+    $('groups_controls').classList.toggle('is-hidden', true);
+    ids.forEach(id => empty(id, '')); table('group_metrics', []); return;
+  }
+  const cols = g.columns || [], classes = g.classes;
+  $('groups_controls').classList.toggle('is-hidden', !cols.length);
+  const sel = $('gcol');
+  if (cols.length && !cols.some(c => c.name === sel.value)) {
+    sel.innerHTML = cols.map(c => `<option>${escHTML(c.name)}</option>`).join(''); sel.value = cols[0].name;
+  }
+  sel.onchange = render; $('gkind').onchange = render;
+  const col = cols.find(c => c.name === sel.value), kind = $('gkind').value || 'calls';
+  const nv = g.not_in_vcf || {count: 0};
+  $('groups_note').innerHTML = g.status !== 'on' ? `<p>No groups file was given (<code>--groups</code>), so only the whole cohort is shown.</p>`
+    : `<p>${count(g.n_listed)} samples listed in ${escHTML(String(g.source).split('/').pop())}; ${cols.length} grouping${cols.length === 1 ? '' : 's'}${nv.count ? `; ${count(nv.count)} listed samples are not in the VCF` : ''}${col && col.n_unassigned ? `; ${count(col.n_unassigned)} samples have no ${escHTML(col.name)}` : ''}.</p>`;
+  const rows = [g.cohort, ...(col ? col.groups : [])];
+  const label = s => s === g.cohort ? 'cohort' : `${s.group} (${count(s.n_samples)})`;
+  const names = rows.map(label);
+  // Estimates with intervals: one trace per estimator, groups down the y axis.
+  const traces = GROUP_ESTIMATORS.map(([key, name, color, symbol]) => {
+    const have = rows.filter(s => s[key] && s[key].value != null);
+    return {type: 'scatter', mode: 'markers', name, x: have.map(s => s[key].value), y: have.map(label),
+      error_x: {type: 'data', symmetric: false, array: have.map(s => s[key].high - s[key].value), arrayminus: have.map(s => s[key].value - s[key].low), color, thickness: 1.5, width: 4},
+      marker: {size: 10, color, symbol, line: {width: 1, color: '#FFFFFF'}},
+      text: have.map(s => `<b>${escHTML(label(s))}</b> · ${name}: ${fmtRate(s[key].value)} (${fmtRate(s[key].low)} to ${fmtRate(s[key].high)})<br>error fraction ${fmt(s[key].error_fraction, 3)} · n = ${count(s[key].n)}`),
+      hoverinfo: 'text', cliponaxis: false};
+  }).filter(t => t.x.length);
+  if (traces.length) draw('group_estimates', traces, base(col ? `False calls per sample per Mb, by ${col.name}` : 'False calls per sample per Mb, whole cohort', {
+    xaxis: {title: axisTitle('false non-reference calls per sample per Mb'), rangemode: 'tozero'},
+    yaxis: {autorange: 'reversed', type: 'category', categoryorder: 'array', categoryarray: names, gridcolor: C.grid, showline: false, ticks: ''},
+    margin: {l: 200, r: 18, t: 44, b: 60}, height: Math.max(320, 150 + 30 * names.length)}));
+  else empty('group_estimates', 'None of allele balance, Ti/Tv or transmission could run.');
+  const est3 = (s, key) => s[key] && s[key].value != null ? +s[key].value.toFixed(3) : null;
+  table('group_metrics', rows.map(s => ({group: s === g.cohort ? 'cohort' : s.group, samples: s.n_samples, unrelated: s.n_unrelated,
+    'calls per Mb': s.metrics.nonref_per_mb, 'het/hom': s.metrics.het_hom_ratio, 'Ti/Tv': s.metrics.titv, missing: s.metrics.missing,
+    'het allele fraction': s.metrics.mean_het_allele_fraction, 'gnomAD-absent per Mb': s.metrics.novel_per_mb,
+    'singletons per Mb': s.singletons_per_mb == null ? null : +s.singletons_per_mb.toFixed(3),
+    'allele balance': est3(s, 'allele_fraction'), 'Ti/Tv estimate': est3(s, 'titv'), transmission: est3(s, 'transmission')})),
+    null, null, {rowKey: 'group'});
+  // The cohort's spectrum: all calls beside singletons.
+  const c = g.cohort;
+  draw('spectrum_cohort', [['spectrum_calls', 'all calls', C.petrol, c.n_calls], ['spectrum_singletons', 'singletons', C.rust, c.n_singletons]]
+    .filter(([k]) => c[k]).map(([k, name, color, n]) => ({type: 'bar', name: `${name} (${count(n)})`, x: classes, y: c[k], marker: {color},
+      hovertemplate: `${name}: %{x} %{y:.1%}<extra></extra>`})),
+    base('Variant spectrum of every sample', {barmode: 'group', yaxis: {title: axisTitle('share of calls'), tickformat: '.0%'}, xaxis: {title: axisTitle('class of change')}}));
+  // Each group against the cohort, log2 of the ratio of shares.
+  const key = `spectrum_${kind}`, ref = c[key], members = col ? col.groups.filter(s => s[key]) : [];
+  if (!col || !members.length || !ref) empty('group_spectrum', col ? 'No group has calls of this kind.' : '');
+  else {
+    const z = members.map(s => s[key].map((f, i) => ref[i] > 0 && f > 0 ? Math.log2(f / ref[i]) : null));
+    const lim = Math.max(0.25, ...z.flat().filter(v => v != null).map(Math.abs));
+    draw('group_spectrum', [{type: 'heatmap', x: classes, y: members.map(label), z, zmin: -lim, zmax: lim, colorscale: DIVERGING,
+      colorbar: {title: {text: 'log2 vs cohort', side: 'right'}, thickness: 12},
+      text: members.map(s => s[key].map((f, i) => `${escHTML(label(s))} · ${classes[i]}<br>${fmt(100 * f, 2)}% of ${count(kind === 'calls' ? s.n_calls : s.n_singletons)} ${kind === 'calls' ? 'calls' : 'singletons'}<br>cohort ${fmt(100 * ref[i], 2)}%`)),
+      hoverinfo: 'text'}],
+      base(`${kind === 'calls' ? 'All calls' : 'Singletons'} by ${col.name}: share of each class against the cohort's`, {showlegend: false,
+        yaxis: {autorange: 'reversed', type: 'category', showline: false, ticks: ''}, xaxis: {title: axisTitle('class of change'), showline: false},
+        margin: {l: 200, r: 18, t: 44, b: 48}, height: Math.max(300, 120 + 24 * members.length)}));
+  }
+  // Transmission error by class: the het parent's group.
+  const txRows = rows.filter(s => (s.transmission_by_class || []).some(r => r.singleton_informative >= 50));
+  if (!txRows.length) empty('group_tx_class', 'Needs trios with informative singletons.');
+  else {
+    const cell = r => r.singleton_informative >= 50 && r.error_fraction != null ? r.error_fraction : null;
+    draw('group_tx_class', [{type: 'heatmap', x: classes, y: txRows.map(label), z: txRows.map(s => s.transmission_by_class.map(cell)),
+      zmin: 0, zmax: Math.max(0.02, ...txRows.flatMap(s => s.transmission_by_class.map(cell)).filter(v => v != null)),
+      colorscale: [[0, C.neutral], [1, C.crimson]], colorbar: {title: {text: 'error fraction', side: 'right'}, thickness: 12},
+      text: txRows.map(s => s.transmission_by_class.map(r => `${escHTML(label(s))} · ${r.class}<br>${count(r.singleton_informative)} informative singletons` +
+        (r.error_fraction == null ? '' : `<br>t singleton ${fmt(r.t_singleton, 3)}, t common ${fmt(r.t_common, 3)}<br>error fraction ${fmt(r.error_fraction, 3)}`))),
+      hoverinfo: 'text'}],
+      base(col ? `Transmission error fraction by class, het parent's ${col.name}` : 'Transmission error fraction by class', {showlegend: false,
+        yaxis: {autorange: 'reversed', type: 'category', showline: false, ticks: ''}, xaxis: {title: axisTitle('class of change'), showline: false},
+        margin: {l: 200, r: 18, t: 44, b: 48}, height: Math.max(300, 120 + 24 * txRows.length)}));
+  }
+}
+
+// Seven tabs, Summary first. Each draws every view it holds, so a selection made
 // in one view shows in the others when the tab is redrawn.
 const TABS = {
   summary,
@@ -1588,9 +1711,10 @@ const TABS = {
   relatedness() { relatedness(); sharing(); },
   'error-profiles'() { overview(); controls(); transmission();
     $('direct_block').classList.toggle('is-hidden', !est(R(), 'controls') && !est(R(), 'transmission', 'fp_per_mb')); },
+  groups: groupsTab,
 };
 const TAB_LABELS = {summary: 'Summary', 'genome-summary': 'Genome summary', 'sample-summary': 'Sample Summary', 'popgen-summary': 'Popgen Summary',
-  relatedness: 'Relatedness', 'error-profiles': 'Error Profiles'};
+  relatedness: 'Relatedness', 'error-profiles': 'Error Profiles', groups: 'Groups'};
 // Deep links made for older tab names still land on the tab that now holds the view.
 const TAB_ALIASES = {overview: 'error-profiles', controls: 'error-profiles', transmission: 'error-profiles', errors: 'error-profiles',
   samples: 'sample-summary', ancestry: 'sample-summary', relatives: 'relatedness', sharing: 'relatedness',

@@ -111,7 +111,14 @@ from vcq.scan.difficult import CATEGORIES
 #: transmission counts a singleton only in its carrier parent, and its
 #: details gain ``n_inherited``, ``t_inherited`` and
 #: ``error_fraction_vs_inherited``.
-SCHEMA_VERSION = 19
+#: 20: ``groups``, the cohort and every group of a ``--groups`` file
+#: (:func:`vcq.groups.group_table`): per group the sample count, the
+#: unrelated members, median per-sample metrics, allele balance, Ti/Tv and
+#: transmission (by the het parent's group), transmission by spectrum class,
+#: and the variant spectrum of all calls and of singletons; ``status`` is
+#: ``"off"`` without a file (the cohort row is still there). ``meta.groups``
+#: is the file. ``groups.tsv`` is written beside the report.
+SCHEMA_VERSION = 20
 
 
 @dataclass
@@ -161,6 +168,9 @@ class RunResult:
     headline
         The run's answer in plain words (:func:`vcq.headline.build`), built
         from the rest of this result. Added in schema 17.
+    groups
+        Results for the cohort and for each group of samples
+        (:func:`vcq.groups.group_table`). Added in schema 20.
     """
 
     label: str
@@ -179,6 +189,7 @@ class RunResult:
     difficult: dict | None = None
     novel: dict | None = None
     headline: dict | None = None
+    groups: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -207,6 +218,7 @@ class RunResult:
             "difficult": self.difficult,
             "novel": self.novel,
             "headline": self.headline,
+            "groups": self.groups,
         }
 
     # --------------------------------------------------------------- output
@@ -227,6 +239,10 @@ class RunResult:
         self.to_json(os.path.join(out_dir, "report.json"))
         _write_tsv(os.path.join(out_dir, "estimates.tsv"), self.estimates_table)
         _write_tsv(os.path.join(out_dir, "samples.tsv"), self.samples)
+        if self.groups is not None and "cohort" in self.groups:
+            from vcq.groups import flat_rows
+
+            _write_tsv(os.path.join(out_dir, "groups.tsv"), flat_rows(self.groups))
         with open(os.path.join(out_dir, "regions.bed"), "w") as out:
             for w in self.windows:
                 # At gnomAD PASS variants when the bundle allows it (decision 0025).

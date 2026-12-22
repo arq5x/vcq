@@ -61,3 +61,13 @@ def test_records_at_one_position_are_marked_as_sharing_it(tmp_path):
     sites = [s for s in iter_sites(path) if s is not None]
     assert [(s.chrom, s.pos, s.alt) for s in sites] == [(c, p, a) for c, p, _, a in spots]
     assert [s.shares_position for s in sites] == [False, True, True, True, False, False, True, True]
+
+
+def test_spectrum_classes_fold_reverse_complements():
+    from vcq.scan.counters import SPECTRUM_CLASSES, spectrum_class
+
+    name = lambda r, a: SPECTRUM_CLASSES[spectrum_class(r, a)]  # noqa: E731
+    assert name("C", "A") == name("G", "T") == "C>A"
+    assert name("T", "C") == name("a", "g") == "T>C"
+    assert name("A", "AT") == "ins" and name("AT", "A") == "del"
+    assert name("AC", "GT") == name("N", "A") == name("A", "*") == name("A", "<DEL>") == "other"
