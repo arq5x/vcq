@@ -118,7 +118,11 @@ from vcq.scan.difficult import CATEGORIES
 #: and the variant spectrum of all calls and of singletons; ``status`` is
 #: ``"off"`` without a file (the cohort row is still there). ``meta.groups``
 #: is the file. ``groups.tsv`` is written beside the report.
-SCHEMA_VERSION = 20
+#: 21: ``groups`` gains, per column, ``labels`` (each sample's group) and
+#: ``tests`` (differences between groups with p and Benjamini-Hochberg q
+#: values, decision 0035); spectrum shares gain ``_low``/``_high`` and
+#: ``transmission_by_class`` rows ``low``/``high``; ``group_tests.tsv``.
+SCHEMA_VERSION = 21
 
 
 @dataclass
@@ -240,9 +244,11 @@ class RunResult:
         _write_tsv(os.path.join(out_dir, "estimates.tsv"), self.estimates_table)
         _write_tsv(os.path.join(out_dir, "samples.tsv"), self.samples)
         if self.groups is not None and "cohort" in self.groups:
-            from vcq.groups import flat_rows
+            from vcq.groups import flat_rows, test_rows
 
             _write_tsv(os.path.join(out_dir, "groups.tsv"), flat_rows(self.groups))
+            if self.groups.get("columns"):
+                _write_tsv(os.path.join(out_dir, "group_tests.tsv"), test_rows(self.groups))
         with open(os.path.join(out_dir, "regions.bed"), "w") as out:
             for w in self.windows:
                 # At gnomAD PASS variants when the bundle allows it (decision 0025).

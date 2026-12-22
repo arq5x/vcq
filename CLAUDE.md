@@ -147,6 +147,9 @@ ruff check src tests && ruff format --check src tests
   transmission error by class, and the variant spectrum (six
   substitutions, ins, del, other) of all calls and singletons beside the
   cohort's. Spectrum, rarefaction, sharing and controls are not split.
+  Each grouping is tested (decision 0035, schema 21): Kruskal-Wallis and
+  Mann-Whitney U on per-sample values, bootstrap Wald and z tests on
+  error fractions, Benjamini-Hochberg within the grouping.
 
 ## What the prototype has not seen
 

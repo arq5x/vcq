@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Tests of differences between groups (decision 0035, JSON schema 21).**
+  For each grouping, per-sample metrics and per-sample spectrum shares are
+  compared with Kruskal-Wallis and Mann-Whitney U, and allele balance,
+  Ti/Tv and transmission error fractions (overall and by class) with
+  bootstrap Wald and z tests; q-values are Benjamini-Hochberg within each
+  grouping. The Groups tab now leads with a box plot of a chosen per-sample
+  metric, adds a table of tests, and draws every spectrum as bars: the
+  cohort beside a chosen group or every group, with bootstrap intervals and
+  a * on classes that differ. `group_tests.tsv` is written beside the
+  report.
 - **Results by group, and variant spectra (decision 0034, JSON schema
   20).** `--groups FILE` takes a TSV with a `sample` column and one column
   per way of grouping the samples (sequencing centre, generation, sex,

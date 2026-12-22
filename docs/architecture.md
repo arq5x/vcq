@@ -78,7 +78,8 @@ report/           JSON -> one self-contained HTML file
    per-sample metrics, allele balance and Ti/Tv over the group's unrelated
    members, transmission by het parent (`Counters.tx_parent`), and the
    variant spectra (`Counters.spectrum_calls`, `spectrum_single`) into
-   `RunResult.groups` (decision 0034).
+   `RunResult.groups` (decision 0034), with tests of differences between
+   groups from `stats/group_tests.py` (decision 0035).
 
 `scan.territory` builds the run's `Territory` (genome contigs or padded capture
 targets) before the scan. The planner, the reader (off-target records are

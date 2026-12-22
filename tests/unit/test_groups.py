@@ -85,6 +85,20 @@ def test_cohort_row_repeats_the_run_and_groups_partition_it(grouped):
     assert sum(g["n_samples"] for g in half["groups"]) == len(samples) and half["n_unassigned"] == 0
     assert sum(g["n_calls"] for g in half["groups"]) == cohort["n_calls"]
     assert sum(g["n_singletons"] for g in half["groups"]) == cohort["n_singletons"]
+    assert half["labels"] == ["first" if i < len(samples) // 2 else "second" for i in range(len(samples))]
+    metrics = {t["metric"] for t in half["tests"]}
+    assert {"nonref_per_mb", "singletons_per_mb", "singletons:C>T", "calls:T>C"} <= metrics
+    for t in half["tests"]:
+        assert 0 <= t["p"] <= 1 and t["q"] >= t["p"] - 1e-12 and t["significant"] == (t["q"] < 0.05)
+        assert {g["group"] for g in t["groups"]} <= {"first", "second"}
+    for g in half["groups"] + [cohort]:
+        if g["spectrum_singletons"]:
+            assert all(
+                lo <= v <= hi
+                for lo, v, hi in zip(
+                    g["spectrum_singletons_low"], g["spectrum_singletons"], g["spectrum_singletons_high"]
+                )
+            )
     third = next(c for c in section["columns"] if c["name"] == "third")
     assert third["n_unassigned"] == len(range(0, len(samples), 3))
     for g in half["groups"] + [cohort]:
@@ -96,6 +110,8 @@ def test_groups_tsv_and_report_render(grouped):
     result, _, out = grouped
     rows = list(csv.DictReader(open(out / "run" / "groups.tsv"), delimiter="\t"))
     assert rows[0]["column"] == "cohort" and {r["column"] for r in rows} == {"cohort", "half", "third"}
+    tests = list(csv.DictReader(open(out / "run" / "group_tests.tsv"), delimiter="\t"))
+    assert tests and {r["column"] for r in tests} == {"half", "third"}
     assert result.to_dict()["meta"]["groups"].endswith("groups.tsv")
     root = os.path.dirname(os.path.dirname(__file__))
     template = os.path.join(os.path.dirname(root), "src", "vcq", "report", "template.html")

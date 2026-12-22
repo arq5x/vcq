@@ -10,8 +10,9 @@ For every group the run reports the per-sample metrics (medians), the
 estimators that count each sample's own calls (allele balance and Ti/Tv
 over the group's members of the unrelated set, transmission over the
 trios whose het parent is in the group), and the variant spectrum of all
-calls and of singletons. The cohort row is the run's own estimates, so the
-groups can be read against it. Estimators built on the whole cohort's
+calls and of singletons, and tests whether groups differ (decision 0035).
+The cohort row is the run's own estimates, so the groups can be read
+against it. Estimators built on the whole cohort's
 frequency spectrum (spectrum, rarefaction, sharing) are not split.
 """
 
@@ -22,9 +23,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vcq.estimators.allele_fraction import fit, shapes
+from vcq.estimators.allele_fraction import mixture_fraction, shapes
 from vcq.estimators.titv import ERROR_TI_FRACTION, MIN_SNVS, error_fraction
 from vcq.scan.counters import SPECTRUM_CLASSES, SUBSTITUTIONS, Counters
+from vcq.stats.group_tests import bh, bootstrap, per_sample
 
 #: Values that leave a sample out of a column's groups.
 UNASSIGNED = {"", "na", "n/a", ".", "none", "null"}
@@ -32,9 +34,22 @@ UNASSIGNED = {"", "na", "n/a", ".", "none", "null"}
 #: Per-sample metrics summarised (median) for each group.
 METRICS = ("nonref_per_mb", "het_hom_ratio", "titv", "missing", "mean_het_allele_fraction", "novel_per_mb")
 
-#: Minimum singleton events for a group's transmission estimate, and
-#: minimum singleton hets for its allele-balance estimate.
-MIN_TRANSMISSION, MIN_HETS = 200, 100
+METRIC_LABELS = {
+    "nonref_per_mb": "non-reference calls per Mb",
+    "het_hom_ratio": "het/hom ratio",
+    "titv": "Ti/Tv (all calls)",
+    "missing": "missing genotypes",
+    "mean_het_allele_fraction": "mean het allele fraction",
+    "novel_per_mb": "gnomAD-absent calls per Mb",
+}
+
+#: Minimum singleton events for a group's transmission estimate, minimum
+#: singleton hets for its allele-balance estimate, and minimum informative
+#: singletons for a class's transmission error.
+MIN_TRANSMISSION, MIN_HETS, MIN_CLASS = 200, 100, 50
+
+#: False discovery rate at which a test is called significant.
+ALPHA = 0.05
 
 #: Bootstrap draws for group intervals.
 BOOTS = 200
@@ -116,9 +131,8 @@ def read_groups(path: str, samples: list[str] | tuple[str, ...]) -> Groups:
     return Groups(path, used, {k: labels[k].astype(str) for k in used}, n, tuple(not_in_vcf))
 
 
-def _fractions(counts: np.ndarray) -> list[float] | None:
-    total = counts.sum()
-    return None if total == 0 else [round(float(x / total), 5) for x in counts]
+def _interval(value: float, low: float, high: float, n: int, **extra) -> dict:
+    return {"value": float(value), "low": float(low), "high": float(high), "n": int(n), **extra}
 
 
 def _median(rows: list[dict], key: str) -> float | None:
@@ -126,125 +140,223 @@ def _median(rows: list[dict], key: str) -> float | None:
     return round(float(np.median(values)), 4) if values else None
 
 
-def _interval(value: float, low: float, high: float, n: int, **extra) -> dict:
-    return {"value": float(value), "low": float(low), "high": float(high), "n": int(n), **extra}
+def _draws(n: int) -> np.ndarray:
+    """Bootstrap indices, shape ``(BOOTS, n)``, the same for every call (seed 0)."""
+    return np.random.default_rng(0).integers(n, size=(BOOTS, n))
 
 
-def _allele_balance(c: Counters, members: np.ndarray, real, error, autosome_mb: float) -> dict | None:
+def _shares(rows: np.ndarray) -> tuple[list[float], list[float], list[float]] | None:
+    """Class shares of summed ``rows`` (samples x classes) and their bootstrap 95% interval over samples."""
+    total = rows.sum()
+    if total == 0:
+        return None
+    share = rows.sum(axis=0) / total
+    boot = rows[_draws(len(rows))].sum(axis=1)
+    boot = boot / np.maximum(boot.sum(axis=1, keepdims=True), 1)
+    low, high = np.percentile(boot, [2.5, 97.5], axis=0)
+    r = lambda x: [round(float(v), 5) for v in x]  # noqa: E731
+    return r(share), r(low), r(high)
+
+
+@dataclass(frozen=True)
+class _Fit:
+    """One group's error fractions with bootstrap draws, for intervals and tests."""
+
+    value: float
+    draws: np.ndarray
+    n: int
+
+
+def _allele_balance(c: Counters, members: np.ndarray, real, error) -> _Fit | None:
     rows = c.single_ab[members]
     if len(rows) == 0 or rows.sum() < MIN_HETS:
         return None
-    f, low, high = fit(rows, real, error, BOOTS)
-    scale = float(rows.sum(axis=1).mean() / autosome_mb)
-    return _interval(f * scale, low * scale, high * scale, rows.sum(), error_fraction=float(f))
+    boot = rows[_draws(len(rows))].sum(axis=1)
+    draws = np.array([mixture_fraction(b, real, error) for b in boot])
+    return _Fit(mixture_fraction(rows.sum(axis=0), real, error), draws, int(rows.sum()))
 
 
-def _titv(c: Counters, members: np.ndarray, p_ref: float | None, scale: float) -> dict | None:
+def _titv(c: Counters, members: np.ndarray, p_ref: float | None) -> _Fit | None:
     if p_ref is None or p_ref - ERROR_TI_FRACTION <= 0.05:
         return None
-    ti, tv = int(c.single_ti[members].sum()), int(c.single_tv[members].sum())
-    n = ti + tv
+    ti, tv = c.single_ti[members], c.single_tv[members]
+    n = int(ti.sum() + tv.sum())
     if n < MIN_SNVS:
         return None
-    p = ti / n
-    f = error_fraction(p, p_ref)
-    se = np.sqrt(p * (1 - p) / n) / (p_ref - ERROR_TI_FRACTION)
-    clip = lambda x: float(min(1.0, max(0.0, x)))  # noqa: E731
-    return _interval(
-        clip(f) * scale,
-        clip(f - 1.96 * se) * scale,
-        clip(f + 1.96 * se) * scale,
-        n,
-        error_fraction=clip(f),
-        ti_fraction_singleton=float(p),
-    )
+    idx = _draws(len(ti))
+    bt, bv = ti[idx].sum(axis=1), tv[idx].sum(axis=1)
+    clip = lambda f: np.clip(f, 0.0, 1.0)  # noqa: E731
+    draws = clip(error_fraction(bt / np.maximum(bt + bv, 1), p_ref))
+    return _Fit(float(clip(error_fraction(ti.sum() / n, p_ref))), draws, n)
 
 
-def _transmission_units(c: Counters, trios: np.ndarray, member: np.ndarray) -> np.ndarray:
-    """``tx_parent`` rows whose het parent is a member: shape ``(units, 9, 4)``."""
-    if c.n_trios == 0:
-        return np.zeros((0, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
-    father, mother = trios[:, 1], trios[:, 2]
-    parts = [c.tx_parent[member[father], 0], c.tx_parent[member[mother], 1]]
-    return np.concatenate(parts)
+def _per_parent(c: Counters, trios: np.ndarray) -> np.ndarray:
+    """``tx_parent`` summed per het parent, shape ``(samples, 9, 4)``: bootstrap units are parents."""
+    out = np.zeros((c.n_samples, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
+    if len(trios):
+        np.add.at(out, trios[:, 1], c.tx_parent[:, 0])
+        np.add.at(out, trios[:, 2], c.tx_parent[:, 1])
+    return out
 
 
-def _rates(units: np.ndarray) -> tuple[float, float, float]:
-    total = units.sum(axis=(0, 1)) if units.ndim == 3 else units.sum(axis=0)
-    t_single = total[1] / total[0] if total[0] else np.nan
-    t_common = total[3] / total[2] if total[2] else np.nan
-    f = 1 - min(1.0, t_single / t_common) if t_common and not np.isnan(t_single) else np.nan
-    return float(f), float(t_single), float(t_common)
+def _error(totals: np.ndarray) -> np.ndarray:
+    """1 - t_singleton / t_common from ``(..., 4)`` counts; ``nan`` where undefined."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_single = totals[..., 1] / totals[..., 0]
+        t_common = totals[..., 3] / totals[..., 2]
+        return 1 - np.minimum(1.0, t_single / t_common)
 
 
-def _transmission(units: np.ndarray, scale: float) -> dict | None:
-    if len(units) == 0 or units[..., 0].sum() < MIN_TRANSMISSION or units[..., 2].sum() < MIN_TRANSMISSION:
-        return None
-    f, t_single, t_common = _rates(units)
-    rng = np.random.default_rng(0)
-    draws = [_rates(units[rng.integers(len(units), size=len(units))])[0] for _ in range(BOOTS)]
-    low, high = np.nanpercentile(draws, [2.5, 97.5])
-    return _interval(
-        f * scale,
-        low * scale,
-        high * scale,
-        units[..., 0].sum(),
-        error_fraction=f,
-        t_singleton=t_single,
-        t_common=t_common,
-    )
-
-
-def _by_class(units: np.ndarray) -> list[dict]:
-    rows = []
+def _transmission(units: np.ndarray) -> tuple[_Fit | None, list[dict], list[_Fit | None]]:
+    """Overall and per-class transmission error from parent units ``(parents, 9, 4)``."""
+    if len(units) == 0:
+        return None, [], []
+    boot = units[_draws(len(units))].sum(axis=1)  # (BOOTS, 9, 4)
+    by_class = units.sum(axis=0)
+    overall = None
+    total = by_class.sum(axis=0)
+    if total[0] >= MIN_TRANSMISSION and total[2] >= MIN_TRANSMISSION:
+        overall = _Fit(float(_error(total)), _error(boot.sum(axis=1)), int(total[0]))
+    rows, fits = [], []
+    class_draws = _error(boot)
     for k, name in enumerate(SPECTRUM_CLASSES):
-        rare_inf, rare_tx, common_inf, common_tx = (int(x) for x in units[:, k].sum(axis=0)) if len(units) else (0,) * 4
-        t_single = rare_tx / rare_inf if rare_inf else None
-        t_common = common_tx / common_inf if common_inf else None
-        error = 1 - min(1.0, t_single / t_common) if t_single is not None and t_common else None
+        rare_inf, rare_tx, common_inf, common_tx = (int(x) for x in by_class[k])
+        f = float(_error(by_class[k])) if rare_inf and common_inf else None
+        enough = f is not None and rare_inf >= MIN_CLASS
+        low, high = np.nanpercentile(class_draws[:, k], [2.5, 97.5]) if enough else (None, None)
         rows.append(
             {
                 "class": name,
                 "singleton_informative": rare_inf,
-                "t_singleton": t_single,
-                "t_common": t_common,
-                "error_fraction": error,
+                "t_singleton": rare_tx / rare_inf if rare_inf else None,
+                "t_common": common_tx / common_inf if common_inf else None,
+                "error_fraction": f,
+                "low": None if low is None else float(low),
+                "high": None if high is None else float(high),
             }
         )
-    return rows
+        fits.append(_Fit(f, class_draws[:, k], rare_inf) if enough else None)
+    return overall, rows, fits
 
 
-def _summary(
-    name: str,
-    member: np.ndarray,
-    c: Counters,
-    unrelated: np.ndarray,
-    trios: np.ndarray,
-    sample_rows: list[dict],
-    autosome_mb: float,
-    shape,
-    p_ref: float | None,
-) -> dict:
-    members_u = member & unrelated
-    real, error, _ = shape
-    scale = float(c.single[members_u].mean() / autosome_mb) if members_u.any() and autosome_mb > 0 else None
-    units = _transmission_units(c, trios, member)
-    rows = [r for r, m in zip(sample_rows, member) if m]
+def _per_mb(fit: _Fit | None, scale: float | None, **extra) -> dict | None:
+    if fit is None or scale is None:
+        return None
+    low, high = np.nanpercentile(fit.draws, [2.5, 97.5])
+    return _interval(fit.value * scale, low * scale, high * scale, fit.n, error_fraction=float(fit.value), **extra)
+
+
+@dataclass(frozen=True)
+class _Data:
+    """What every group's summary reads, computed once."""
+
+    c: Counters
+    unrelated: np.ndarray
+    parents: np.ndarray
+    sample_rows: list[dict]
+    autosome_mb: float
+    real: np.ndarray
+    error: np.ndarray
+    p_ref: float | None
+
+
+def _fits(d: _Data, member: np.ndarray) -> dict:
+    members_u = member & d.unrelated
+    tx, tx_rows, tx_class = _transmission(d.parents[member & (d.parents.sum(axis=(1, 2)) > 0)])
     return {
+        "allele_fraction": _allele_balance(d.c, members_u, d.real, d.error),
+        "titv": _titv(d.c, members_u, d.p_ref),
+        "transmission": tx,
+        "transmission_rows": tx_rows,
+        "transmission_class": tx_class,
+    }
+
+
+def _summary(d: _Data, name: str, member: np.ndarray, fits: dict) -> dict:
+    c = d.c
+    members_u = member & d.unrelated
+    scale = float(c.single[members_u].mean() / d.autosome_mb) if members_u.any() else None
+    rows = [r for r, m in zip(d.sample_rows, member) if m]
+    out = {
         "group": name,
         "n_samples": int(member.sum()),
         "n_unrelated": int(members_u.sum()),
         "metrics": {key: _median(rows, key) for key in METRICS},
         "singletons_per_mb": scale,
-        "allele_fraction": _allele_balance(c, members_u, real, error, autosome_mb) if autosome_mb > 0 else None,
-        "titv": _titv(c, members_u, p_ref, scale) if scale is not None else None,
-        "transmission": _transmission(units, scale) if scale is not None else None,
-        "transmission_by_class": _by_class(units) if len(units) else [],
+        "allele_fraction": _per_mb(fits["allele_fraction"], scale),
+        "titv": _per_mb(fits["titv"], scale),
+        "transmission": _per_mb(fits["transmission"], scale),
+        "transmission_by_class": fits["transmission_rows"],
         "n_calls": int(c.spectrum_calls[member].sum()),
-        "spectrum_calls": _fractions(c.spectrum_calls[member].sum(axis=0)),
         "n_singletons": int(c.spectrum_single[members_u].sum()),
-        "spectrum_singletons": _fractions(c.spectrum_single[members_u].sum(axis=0)),
     }
+    for kind, counts in (("calls", c.spectrum_calls[member]), ("singletons", c.spectrum_single[members_u])):
+        shares = _shares(counts) if len(counts) else None
+        out[f"spectrum_{kind}"], out[f"spectrum_{kind}_low"], out[f"spectrum_{kind}_high"] = shares or (None,) * 3
+    return out
+
+
+def _sample_values(d: _Data) -> list[tuple[str, str, str, np.ndarray]]:
+    """Per-sample quantities to test: ``(key, label, over, values)``, ``nan`` where a sample has none."""
+    out = []
+    for key in METRICS:
+        v = np.array(
+            [r.get(key) if isinstance(r.get(key), (int, float)) else np.nan for r in d.sample_rows], dtype=float
+        )
+        if np.isfinite(v).any():
+            out.append((key, METRIC_LABELS[key], "all members", v))
+    single = np.where(d.unrelated, d.c.single / d.autosome_mb, np.nan)
+    out.append(("singletons_per_mb", "singletons per Mb", "unrelated members", single))
+    for kind, counts, mask, over in (
+        ("calls", d.c.spectrum_calls, np.ones(d.c.n_samples, bool), "all members"),
+        ("singletons", d.c.spectrum_single, d.unrelated, "unrelated members"),
+    ):
+        total = counts.sum(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = counts / total[:, None]
+        share[~mask | (total == 0)] = np.nan
+        for k, name in enumerate(SPECTRUM_CLASSES):
+            if counts[mask, k].sum():
+                out.append((f"{kind}:{name}", f"share of {name} among {kind}", over, share[:, k]))
+    return out
+
+
+def _compare(fits: dict[str, _Fit | None], rests: dict[str, _Fit | None]) -> dict | None:
+    """:func:`vcq.stats.group_tests.bootstrap` over the groups (and rests) that have an estimate."""
+    as_tuples = lambda m: {g: (f.value, f.draws, f.n) for g, f in m.items() if f is not None}  # noqa: E731
+    return bootstrap(as_tuples(fits), as_tuples(rests))
+
+
+def _tests(d: _Data, labels: np.ndarray, names: list[str], fits: dict, rests: dict) -> list[dict]:
+    """Every test of one grouping, with q-values over the grouping (two families: across groups, group vs rest)."""
+    tests = []
+    for key, label, over, values in _sample_values(d):
+        t = per_sample(values, labels, names)
+        if t is not None:
+            tests.append({"metric": key, "label": label, "over": over, **t})
+    estimates = (
+        ("allele_fraction", "allele balance error fraction", "unrelated members"),
+        ("titv", "Ti/Tv error fraction", "unrelated members"),
+        ("transmission", "transmission error fraction", "het parents"),
+    )
+    for key, label, over in estimates:
+        t = _compare({g: fits[g][key] for g in names}, {g: rests[g][key] for g in rests})
+        if t is not None:
+            tests.append({"metric": key, "label": label, "over": over, **t})
+    for k, name in enumerate(SPECTRUM_CLASSES):
+        at = lambda fs: {g: f["transmission_class"][k] for g, f in fs.items() if f["transmission_class"]}  # noqa: E731
+        t = _compare(at({g: fits[g] for g in names}), at(rests))
+        if t is not None:
+            label = f"transmission error, {name}"
+            tests.append({"metric": f"transmission:{name}", "label": label, "over": "het parents", **t})
+    for t, q in zip(tests, bh([t["p"] for t in tests])):
+        t["q"] = q
+        t["significant"] = q is not None and q < ALPHA
+    pairs = [g for t in tests for g in t["groups"]]
+    for g, q in zip(pairs, bh([g["p"] for g in pairs])):
+        g["q"] = q
+        g["significant"] = q is not None and q < ALPHA
+    return sorted(tests, key=lambda t: t["p"])
 
 
 def _cohort_estimates(estimates: list) -> dict:
@@ -297,34 +409,45 @@ def group_table(
     Returns
     -------
     dict
-        ``status``, ``classes`` (spectrum class names), ``cohort`` (one
-        summary), and with a groups file ``source``, ``n_listed``,
-        ``not_in_vcf`` (count and the first 20) and ``columns``: per column
-        its ``name``, ``n_unassigned`` and ``groups`` (one summary each,
-        largest first). A summary has ``group``, ``n_samples``,
+        ``status``, ``classes`` (spectrum class names), ``metric_labels``,
+        ``cohort`` (one summary), and with a groups file ``source``,
+        ``n_listed``, ``not_in_vcf`` (count and the first 20) and
+        ``columns``: per column its ``name``, ``n_unassigned``, ``labels``
+        (each sample's group, ``""`` for none, in VCF order), ``groups``
+        (one summary each, largest first) and ``tests`` (see
+        docs/groups.md). A summary has ``group``, ``n_samples``,
         ``n_unrelated``, ``metrics`` (medians of :data:`METRICS`),
-        ``singletons_per_mb``, ``allele_fraction``, ``titv`` and
+        ``singletons_per_mb``; ``allele_fraction``, ``titv`` and
         ``transmission`` (``value``, ``low``, ``high`` in false calls per
         sample per Mb, ``n``, ``error_fraction``; ``None`` when too few
-        events), ``transmission_by_class`` (per spectrum class),
-        ``n_calls``, ``spectrum_calls``, ``n_singletons`` and
-        ``spectrum_singletons`` (fractions over :data:`SPECTRUM_CLASSES`).
+        events); ``transmission_by_class`` (per spectrum class, with a 95%
+        interval on the error fraction); ``n_calls``, ``n_singletons``;
+        and ``spectrum_calls``, ``spectrum_singletons`` (shares of
+        :data:`SPECTRUM_CLASSES`) each with ``_low`` and ``_high``
+        (bootstrap over samples).
     """
     n = counters.n_samples
-    unrelated = np.asarray(pedigree.spectrum_mask, dtype=bool)
-    trios = np.asarray(pedigree.trios, dtype=np.int64).reshape(-1, 3)
-    shape = shapes(counters, pedigree.sex)
-    p_ref = _titv_reference(estimates)
+    real, error, _ = shapes(counters, pedigree.sex)
+    d = _Data(
+        c=counters,
+        unrelated=np.asarray(pedigree.spectrum_mask, dtype=bool),
+        parents=_per_parent(counters, np.asarray(pedigree.trios, dtype=np.int64).reshape(-1, 3)),
+        sample_rows=sample_rows,
+        autosome_mb=autosome_mb,
+        real=real,
+        error=error,
+        p_ref=_titv_reference(estimates),
+    )
     everyone = np.ones(n, dtype=bool)
-    cohort = _summary("cohort", everyone, counters, unrelated, trios, sample_rows, autosome_mb, shape, p_ref)
-    official = _cohort_estimates(estimates)
-    for key in ("allele_fraction", "titv", "transmission"):
-        if key in official:
-            cohort[key] = {**(cohort[key] or {}), **official[key]}
+    cohort = _summary(d, "cohort", everyone, _fits(d, everyone))
+    for key, official in _cohort_estimates(estimates).items():
+        cohort[key] = {**(cohort[key] or {}), **official}
     out = {
         "status": "on" if groups is not None else "off",
         "classes": list(SPECTRUM_CLASSES),
         "substitutions": list(SUBSTITUTIONS),
+        "metric_labels": dict(METRIC_LABELS),
+        "alpha": ALPHA,
         "cohort": cohort,
     }
     if groups is None:
@@ -334,15 +457,17 @@ def group_table(
     for name in groups.columns:
         labels = groups.labels[name]
         values, sizes = np.unique(labels[labels != ""], return_counts=True)
-        order = sorted(zip(values, sizes), key=lambda x: (-x[1], x[0]))
+        names = [str(v) for v, _ in sorted(zip(values, sizes), key=lambda x: (-x[1], x[0]))]
+        assigned = labels != ""
+        fits = {g: _fits(d, labels == g) for g in names}
+        rests = {g: _fits(d, assigned & (labels != g)) for g in names} if len(names) > 1 else {}
         columns.append(
             {
                 "name": name,
-                "n_unassigned": int((labels == "").sum()),
-                "groups": [
-                    _summary(str(v), labels == v, counters, unrelated, trios, sample_rows, autosome_mb, shape, p_ref)
-                    for v, _ in order
-                ],
+                "n_unassigned": int((~assigned).sum()),
+                "labels": labels.tolist(),
+                "groups": [_summary(d, g, labels == g, fits[g]) for g in names],
+                "tests": _tests(d, labels, names, fits, rests) if len(names) > 1 else [],
             }
         )
     out.update(
@@ -373,4 +498,30 @@ def flat_rows(section: dict) -> list[dict]:
     rows = [row("cohort", section["cohort"])]
     for column in section.get("columns", []):
         rows += [row(column["name"], s) for s in column["groups"]]
+    return rows
+
+
+def test_rows(section: dict) -> list[dict]:
+    """One row per test and group for ``group_tests.tsv``."""
+    rows = []
+    for column in section.get("columns", []):
+        for t in column["tests"]:
+            for g in t["groups"]:
+                rows.append(
+                    {
+                        "column": column["name"],
+                        "metric": t["metric"],
+                        "over": t["over"],
+                        "test": t["test"],
+                        "p_across_groups": t["p"],
+                        "q_across_groups": t["q"],
+                        "group": g["group"],
+                        "n": g["n"],
+                        "value": g["value"],
+                        "rest": g["rest"],
+                        "difference": g["difference"],
+                        "p_vs_rest": g["p"],
+                        "q_vs_rest": g["q"],
+                    }
+                )
     return rows
