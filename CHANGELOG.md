@@ -8,14 +8,19 @@
   `core.npz` (the frequency grid as integer counts and `float32` mean
   frequencies, and the large sums) and `sites/<contig>.sites` (every
   gnomAD variant by position, with a 16-bit allele-and-status word,
-  compressed with zstd in 1 Mb blocks). Occupancy is read from those
-  positions, so the `.occupancy.npz` file is gone. On the Agilent V8 exome
-  bundle: 73 MB against 281 MB. On gnomAD v4.1 genomes chr22: 15 MB for
-  9.77 million variants, which scales to about 0.7 GB for a whole genome
-  (about 7 GB in version 9). A run with the version 10 exome bundle gave the same report as
+  compressed with zstd in 1 Mb blocks; variants other than SNVs carry a
+  second 16-bit word, so their alleles are told apart by a 30-bit hash).
+  Occupancy is read from those positions, so the `.occupancy.npz` file is
+  gone. On the Agilent V8 exome bundle, with a first 14-bit draft: 73 MB
+  against 281 MB. On gnomAD v4.1 genomes chr22 with 30-bit codes: 18 MB
+  for 9.77 million variants (sites 1.44 bytes a variant), which scales to
+  about 0.9 GB for a whole genome (about 7 GB in version 9). A run with the version 10 exome bundle gave the same report as
   version 9 on the 2,921-sample exome callset, except one absent indel
   whose allele code matched a gnomAD indel at the same position (88,030
-  novel sites against 88,031) and estimates moved in about the 8th digit.
+  novel sites against 88,031) and estimates moved in about the 8th digit;
+  the allele code was then widened from 14 to 30 bits, after which the
+  chr22 genome bundle merged none of its 9,769,004 variants (14 bits
+  merged 341).
   Versions 2 to 9 still load; vcq writes only version 10. A `--out` ending
   in `.json` is refused. New dependency `zstandard`, on Python below 3.14
   only.

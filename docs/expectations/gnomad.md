@@ -241,11 +241,12 @@ A bundle is a folder (docs/decisions/0031):
 
 Each variant in a `.sites` file is the gap from the previous position and
 a 16-bit word: SNVs between A, C, G and T are coded exactly, other
-variants by a 14-bit hash of their alleles (two at one position share a
-code about once in 16,368 pairs), and two bits give the status (PASS,
+variants by a 30-bit hash of their alleles (14 bits in the word, 16 in a
+second word stored for non-SNVs only; two at one position share a code
+about once in a billion pairs), and two bits give the status (PASS,
 filtered, or read in the margin for occupancy only). The file is split
 into 1 Mb blocks compressed with zstd separately, so a lookup decodes one
-block. On gnomAD v4.1 genome records this takes about 1.1 to 1.25 bytes a
+block. On gnomAD v4.1 genome records this takes about 1.4 bytes a
 variant, against 8.5 for the version 4 to 9 hashed keys; occupancy needs
 no file of its own.
 

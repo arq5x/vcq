@@ -421,7 +421,11 @@ counted it as known. That sample's `novel_per_mb` went from 3.662 to
 3.634, and two rounded `ratio_pass` values changed in the last digit.
 Widening the allele code to 30 bits would make such matches about 65,000
 times rarer. It would cost 0.23 bytes a variant (1.19 against 1.42 on
-2.31 million gnomAD v4.1 genome records).
+2.31 million gnomAD v4.1 genome records). The code was widened to 30 bits
+afterwards. Rebuilt from the same gnomAD v4.1 genomes chr22 file, the
+bundle recorded all 9,769,004 variants as distinct (14 bits had merged
+341), and `sites/` grew from 11 MB to 13.7 MB (1.44 bytes a variant). The
+exome comparison above was not repeated with 30-bit codes.
 
 ## Next validation steps
 

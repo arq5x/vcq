@@ -128,7 +128,8 @@ ruff check src tests && ruff format --check src tests
 - gnomAD bundle version 10 (decision 0031, proposed) is a folder:
   `bundle.json`, `core.npz`, and `sites/<contig>.sites`, every variant by
   position with a 16-bit allele-and-status word, zstd in 1 Mb blocks
-  (`expectations/variant_index.py`), about 1.2 bytes a variant against 8.5.
+  (`expectations/variant_index.py`), about 1.4 bytes a variant against 8.5
+  (30-bit allele hash for non-SNVs).
   Occupancy comes from those positions. Builds run in parallel
   (`BundleAccumulator`, `--threads`); `scripts/gnomad_bundle/` builds
   whole releases. Versions 2 to 9 still load; vcq writes only 10. Bundles

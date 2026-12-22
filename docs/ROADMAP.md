@@ -73,7 +73,7 @@ tested, and documented in this repository.
    now compact folders (version 10, decision 0031, proposed: 73 MB for the
    V8 exome against 281 MB) built in parallel, and
    `scripts/gnomad_bundle/` builds whole releases; a gnomAD genomes chr22
-   bundle is 15 MB. Still to do: build the whole-genome bundle on a
+   bundle is 18 MB. Still to do: build the whole-genome bundle on a
    cluster, a `vcq bundle fetch` that downloads and checks a named bundle,
    and hosting. Then ship whole-genome and whole-exome bundles (who builds what,
    genomes versus exomes: decision 0017, proposed), supervised

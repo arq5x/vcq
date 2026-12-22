@@ -38,7 +38,25 @@ def test_snv_codes_are_exact_and_indel_codes_stay_out_of_their_range():
     assert codes == set(range(16))
     assert allele_code("a", "g") == allele_code("A", "G")
     for ref, alt in (("A", "AT"), ("AT", "A"), ("N", "A"), ("ACGT", "A")):
-        assert 16 <= allele_code(ref, alt) < 1 << 14
+        code = allele_code(ref, alt)
+        assert 16 <= code & ((1 << 14) - 1) and code < 1 << 30
+
+
+def test_indels_whose_first_words_match_are_told_apart_by_the_second():
+    # Version 10 as first proposed kept only 14 bits, and called such pairs the same variant.
+    low = (1 << 14) - 1
+    seen, pair = {}, None
+    for n in range(1, 200_000):
+        alt = "A" + "".join("ACGT"[(n >> (2 * k)) & 3] for k in range(9))
+        code = allele_code("A", alt)
+        if code & low in seen and seen[code & low][1] != code:
+            pair = (seen[code & low][0], alt)
+            break
+        seen[code & low] = (alt, code)
+    assert pair is not None
+    index = _index([("chr1", 100, "A", pair[0], PASS)])
+    assert index.status("chr1", 100, "A", pair[0]) == PASS
+    assert index.status("chr1", 100, "A", pair[1]) == ABSENT
 
 
 variants = st.lists(

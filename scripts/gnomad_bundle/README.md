@@ -35,7 +35,7 @@ What to expect, from gnomAD v4.1 genomes:
 | Records | chr22: 9.77 million | about 580 million |
 | Slim VCFs | chr22: 377 MB | about 22 GB |
 | Extraction, 8 parallel reads | chr22: 2 min 37 s (on one home link) | link-bound; hours |
-| Bundle | not yet built | about 0.75 GB, mostly `sites/` |
+| Bundle | not yet built | about 0.9 GB, mostly `sites/` (projected from chr22: 18 MB) |
 
 The extraction holds no full gnomAD file on disk: bcftools streams each
 chunk over HTTPS. A full genome build needs room for the slim VCFs (about

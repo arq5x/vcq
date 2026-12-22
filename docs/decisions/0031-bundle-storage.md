@@ -32,7 +32,7 @@ together):
 | `chrom pos ref alt filter` text, bgzip | 3.42 | yes |
 | Binary fuse filter, 1 in 65,536 false matches | 2.38 | no |
 | Binary fuse filter, 1 in 256 false matches | 1.25 | no |
-| Position gaps and a 16-bit allele and status word per contig, shuffled, zstd | about 1.1 to 1.25 | see below |
+| Position gaps and a 16-bit allele and status word per contig, shuffled, zstd | about 1.1 to 1.25 (14-bit allele hash); 1.44 with a second word for non-SNVs (30-bit hash, adopted) | see below |
 | Order-0 entropy of those two columns | 0.95 | |
 
 The positional encoding is smaller than any probabilistic filter and
@@ -63,9 +63,10 @@ zstd-19 1.24, 348.
    - `sites/<contig>.sites`: every variant the panel holds on that contig
      (`vcq.expectations.variant_index`). Per variant, the gap from the
      previous position and a 16-bit word: an SNV between A, C, G and T is
-     coded exactly (`4 * ref + alt`); any other variant by a 14-bit hash of
-     its alleles; two status bits say PASS, filtered, or read in an exome's
-     200 bp margin for occupancy only. Each 1 Mb block is byte-shuffled and
+     coded exactly (`4 * ref + alt`); any other variant by a 30-bit hash of
+     its alleles, 14 bits in the word and 16 in a second word stored for
+     non-SNVs only; two status bits say PASS, filtered, or read in an
+     exome's 200 bp margin for occupancy only. Each 1 Mb block is byte-shuffled and
      compressed with zstd (level 19) separately, so a lookup decodes one
      block; a contig file starts with a JSON table of its blocks.
 2. **Occupancy comes from the positions**, with the version 9 rule (10 bp
@@ -84,13 +85,16 @@ zstd-19 1.24, 348.
 
 ## Consequences
 
-- A whole-genome bundle should take about 0.75 GB to download instead of
+- A whole-genome bundle should take about 0.9 GB to download instead of
   about 7 GB (projected; not yet built). An exome bundle shrinks by
   about the same factor.
-- Two non-SNV variants at one position share a code about once in 16,368
-  pairs; a cohort indel absent from gnomAD is then counted as known.
-  Version 9's 64-bit hashes collided far less often, but over the whole
-  genome rather than per position.
+- Two non-SNV variants at one position share a code about once in a
+  billion pairs; a cohort indel absent from gnomAD is then counted as
+  known. A first draft used 14 bits (one pair in 16,368): on the exome
+  comparison 182 gnomAD indels merged with a neighbour and one absent
+  cohort indel was read as known (docs/validation.md). Widening to 30 bits
+  costs about 0.23 bytes a variant (1.42 against 1.19 on 2.31 million
+  gnomAD v4.1 genome records), about 130 MB on a genome bundle.
 - `--out` for `vcq bundle gnomad` names a folder; a name ending in `.json`
   is refused. The JSON report schema does not change.
 - A run reads only the blocks its variants fall in, a few at a time per
