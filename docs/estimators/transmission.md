@@ -79,6 +79,11 @@ but left-aligned to different positions are not recognised.
 - A missed het in the "hom-ref" parent lets the child inherit from that
   parent instead, inflating `t_common` slightly.
 - Sample swaps or wrong pedigrees destroy it; validate the pedigree first.
+  Trios the genotypes contradict are dropped (decision 0014), and so are
+  trios with a member too thin to check (fewer than 5,000 usable
+  relatedness sites; decision 0032). A failed sample as a parent reads as
+  hom-ref at many real variants, so its child's hets look inherited from
+  the other parent: common transmission near 0.65.
 - Counts singleton errors only; recurrent artifacts are missed.
 - Merged input: see above. Read as joint (`--input-type joint`), a `./.`
   merge has no hom-ref parents and the estimator is skipped.

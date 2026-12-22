@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Trios that cannot be checked are left out of transmission (decision
+  0032).** A trio whose child-parent pair has too few usable relatedness
+  sites to judge (under 5,000, as for a failed library) is now excluded,
+  as contradicted trios already were, with the reason in
+  `excluded_trios`. Unjudged pairs say why (`not judged: 609 usable
+  sites, 5,000 needed`). Nothing changes when relatedness is not checked.
+  On the 980-sample WGS pedigree callset two failed founders were parents
+  in ten trios that transmitted common variants at about 0.65.
 - **Transmission by class of site** (JSON schema 18). The transmission
   estimate's details gain `by_class`: both rates and the error fraction
   for biallelic SNVs, biallelic indels, and alleles that share their

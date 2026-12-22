@@ -476,6 +476,21 @@ those ten trios out of the pooled rates (from the per-trio details,
 `t_common` averaged over trios) gives about 0.086 false calls per Mb
 instead of 0.161.
 
+Rerun genome-wide on 2026-12-21 with decision 0032 (trios with a
+parent-child pair too thin to judge are excluded; `out/wgs-pedigrees/
+report-0032/`, same input and pedigree, no bundle): exactly those ten
+trios were excluded (609 to 758 usable sites each), leaving 733.
+Transmission read 0.0856 false calls per Mb (0.060 to 0.114), 228 per
+sample (160 to 305), against 0.161 and 428 before; allele balance was
+unchanged at 30 (19 to 50). The estimates still disagree. By class of
+site, as called (multi-allelic records skipped):
+
+| Class | Informative singletons | t_singleton | t_common | Error fraction |
+| --- | --- | --- | --- | --- |
+| Biallelic SNV | 34,408,879 | 0.497 | 0.501 | 0.006 |
+| Biallelic indel | 3,432,055 | 0.490 | 0.503 | 0.026 |
+| Shared position | 17,247 | 0.407 | 0.496 | 0.179 |
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

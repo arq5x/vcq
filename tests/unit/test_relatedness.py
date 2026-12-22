@@ -135,6 +135,34 @@ def test_trio_with_a_contradicted_parent_is_excluded(family):
     assert np.array_equal(cleaned.founders, family.founders)
 
 
+def test_trio_with_a_parent_too_thin_to_check_is_excluded(family):
+    # A sample with few confident genotypes (a failed library) leaves too few
+    # usable sites to judge its pairs; its trios would read as over-transmitting.
+    check = PedigreeCheck(
+        status="ok",
+        pairs=tuple(
+            judge_pairs(
+                [
+                    pair("kid1", "dad1", 0.5, 0.5, parents=True),
+                    pair("mom1", "kid1", 0.5, 0.5, parents=True),
+                    pair("dad2", "kid2", -0.4, 0.5, parents=True, n=609),
+                    pair("kid2", "mom2", 0.5, 0.5, parents=True),
+                    pair("dad2", "dad1", -0.3, 0.0, n=609),  # thin, but not a parent-child pair
+                ]
+            )
+        ),
+    )
+    thin = [p for p in check.pairs if not p["informative"]]
+    assert all(p["relationship"] == "not judged" and not p["contradicts"] for p in thin)
+    assert thin[0]["reason"] == "not judged: 609 usable sites, 5,000 needed"
+    cleaned, record = apply_check(family, check)
+    assert cleaned.trios.tolist() == [[2, 0, 1]]
+    [excluded] = record["excluded_trios"]
+    assert excluded["child"] == "kid2"
+    assert excluded["reason"] == "kid2-dad2: not judged: 609 usable sites, 5,000 needed"
+    assert check.contradicted_pairs == {}
+
+
 def test_contradiction_outside_trios_excludes_nothing(family):
     check = PedigreeCheck(status="ok", pairs=tuple(judge_pairs([pair("dad1", "dad2", 0.5, 0.0)])))
     cleaned, record = apply_check(family, check)

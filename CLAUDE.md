@@ -69,7 +69,9 @@ ruff check src tests && ruff format --check src tests
   0011). Both read the same ~24,000 reference sites in one pass. A
   supplied pedigree is checked as a file (decision 0030: issues are red
   flags; parent links, not family IDs, define families) and against the
-  genotypes, and contradicted trios are dropped;
+  genotypes, and contradicted trios are dropped, as are trios with a
+  parent-child pair too thin to judge (under 5,000 usable sites, a failed
+  sample; decision 0032);
   cryptic relatives are reported but stay founders. `--no-peddy` turns both checks off. peddy is a core dependency
   for its reference panel only. Samples that look contaminated (excess
   heterozygosity and relatedness to most of their ancestry group) are
