@@ -77,6 +77,10 @@ out=$(cd "$out" && pwd)
 # One chunk: records whose POS lies in [start, end], so a record spanning a
 # chunk boundary is read once. Retried, because long HTTPS reads drop.
 chunk_one() {
+  # xargs runs this in a fresh bash, which does not inherit pipefail: without
+  # it a dropped read ends bcftools view early, annotate still exits 0, and a
+  # truncated chunk is kept as finished.
+  set -o pipefail
   local c=$1 start=$2 end=$3 i=$4
   local part=$out/tmp/chr$c.$i.bcf
   [ -s "$part.done" ] && return 0
