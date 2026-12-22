@@ -96,7 +96,7 @@ def sites(draw):
     depth = np.array(draw(st.lists(st.integers(0, 40), min_size=N, max_size=N)), dtype=np.int32)
     alt = (depth * draw(st.floats(0, 1))).astype(np.int32)
     return Site(chrom, draw(st.integers(1, 5000)), "A", draw(st.sampled_from("CGT")), True,
-                draw(st.booleans()), gt, depth - alt, alt)
+                draw(st.booleans()), gt, depth - alt, alt, draw(st.booleans()))
 
 
 def counters_of(stream, config=CONFIG, ped=PED, controls=CONTROLS) -> Counters:
@@ -123,7 +123,8 @@ def assert_tallies_equal(a: RegionTallies, b: RegionTallies) -> None:
 
 
 def assert_equal(a: Counters, b: Counters) -> None:
-    for name in Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO + Counters._PER_PAIR:
+    for name in (Counters._PER_SAMPLE + Counters._PER_SAMPLE_AB + Counters._PER_TRIO
+                 + Counters._PER_TRIO_CLASS + Counters._PER_PAIR):
         assert np.array_equal(getattr(a, name), getattr(b, name)), name
     for name in ("chrom_nonref", "chrom_novel", "chrom_gnomad_filtered", "chrom_het", "chrom_homalt",
                  "carrier_hist", "window_counts", "kb_sites"):
@@ -251,6 +252,13 @@ def test_counts_are_consistent(stream):
     assert (c.homref + c.het + c.homalt + c.missing).sum() == N * len(autosomal)
     assert (c.homref_nodepth <= c.homref).all()
     assert c.rare_inf_u.sum() == c.common_inf_u.sum() == 0  # bounded counters are merged-only
+    # The transmission classes split the main counts exactly.
+    by_class = c.tx_by_class.sum(axis=1)
+    for i, name in enumerate(("rare_inf", "rare_tx", "common_inf", "common_tx")):
+        assert np.array_equal(by_class[:, i], getattr(c, name)), name
+    shared = [s for s in autosomal if s.shares_position]
+    if not shared:
+        assert c.tx_by_class[:, 2].sum() == 0
 
 
 @settings(max_examples=40, deadline=None)

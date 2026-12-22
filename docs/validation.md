@@ -427,6 +427,55 @@ bundle recorded all 9,769,004 variants as distinct (14 bits had merged
 341), and `sites/` grew from 11 MB to 13.7 MB (1.44 bytes a variant). The
 exome comparison above was not repeated with 30-bit codes.
 
+## Real-data WGS run: transmission by class of site
+
+The 980-sample WGS pedigree callset (743 trios, 221 founders), chr22
+only, with a version 10 gnomAD genomes chr22 bundle (30-bit allele codes)
+and nfe weights. No truth set. Run on 2026-12-21 twice: as called (18,626
+multi-allelic records skipped) and after `bcftools norm -m- -f hg38.fa`
+(`out/genome-v10/`). chr22 holds too few reference sites to check
+relatedness or ancestry, so nothing was pruned beyond the founders.
+
+| | As called | Normalised |
+| --- | --- | --- |
+| Calls per sample | 46,397 | 54,739 |
+| Sites against the gnomAD expectation | 22% fewer | 4% fewer |
+| Allele balance, false calls per sample | 0.48 (0.17 to 0.94) | 2 (1 to 3) |
+| Transmission, false calls per sample | 12 (0 to 31) | 21 (3 to 41) |
+
+Most of the site deficit as called was the skipped multi-allelic
+records. Transmission by class of site, normalised (`by_class`, schema
+18):
+
+| Class | Informative singletons | t_singleton | t_common | Error fraction |
+| --- | --- | --- | --- | --- |
+| Biallelic SNV | 510,575 | 0.486 | 0.502 | 0.031 |
+| Biallelic indel | 55,993 | 0.469 | 0.504 | 0.068 |
+| Shared position | 52,000 | 0.397 | 0.511 | 0.223 |
+| All | 618,568 | | | 0.052 |
+
+A side analysis outside vcq (`out/genome-v10/tx_by_origin.py` and
+`tx_sibling_alleles.py`, which use bcftools' `--old-rec-tag` to know each
+allele's original record) asked why split alleles are not transmitted.
+Among split indels in trios where neither parent carried another allele
+of the original record, 0.423 were transmitted; counting a child who
+carried an allele of the same record that neither parent had as having
+inherited the site brought it to 0.469 (split SNVs: 0.440 to 0.481). So
+most of the excess is a parent or child called at the wrong length of a
+real repeat, which allele balance cannot see.
+
+The genome-wide run of the same callset (`out/wgs-pedigrees/`, as called,
+no bundle) read transmission as 0.161 false calls per Mb (about 428 per
+sample), against 0.011 per Mb for allele balance. Ten trios there have
+`t_common` near 0.65; each has as a parent one of two samples (400050,
+150070) with about 15% of the cohort's non-reference calls per Mb, a mean
+het allele fraction of 0.84 and three times the median missing
+genotypes. Each had 609 to 758 usable relatedness sites, under the 5,000
+needed, so its pairs were not judged and its trios were kept. Leaving
+those ten trios out of the pooled rates (from the per-trio details,
+`t_common` averaged over trios) gives about 0.086 false calls per Mb
+instead of 0.161.
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

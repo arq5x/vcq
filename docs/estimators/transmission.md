@@ -40,6 +40,36 @@ reading is absent and the range is open on that side. Scoring then relies
 on the other estimators for that side
 (docs/decisions/0009-merged-input-bounds.md).
 
+## By class of site
+
+The details carry `by_class`: both rates and the error fraction for three
+classes of site, pooled over trios.
+
+- `snv`: biallelic SNVs.
+- `indel`: other biallelic variants.
+- `shared_position`: alleles whose record shares its position with
+  another record. In practice these are multi-allelic records split by
+  `bcftools norm -m-`, often several lengths of one repeat.
+
+The headline estimate still pools every class. A parent and child who
+carry the same repeat called at different lengths count as an
+untransmitted singleton in the `shared_position` class, so that class can
+lift the estimate on its own while allele balance, which sees balanced
+reads, does not move. On chr22 of a 980-sample WGS pedigree callset,
+normalised, singletons in this class were transmitted at 0.397 against
+0.486 for biallelic SNVs and 0.469 for biallelic indels (error fractions
+0.22, 0.03 and 0.07). In trios where neither parent carried another
+allele at the site, counting a child's other, non-parental allele at the
+same site as inherited brought the split indels from 0.42 to 0.47
+(docs/validation.md). Read a
+high pooled estimate with a high `shared_position` error fraction as
+genotype errors at repeats, mostly at real sites, rather than false
+sites.
+
+Unsplit multi-allelic records are skipped, so this class is empty unless
+the VCF was normalised first. Records split from one multi-allelic record
+but left-aligned to different positions are not recognised.
+
 ## When it fails
 
 - No trios: skipped.

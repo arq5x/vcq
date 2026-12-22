@@ -38,6 +38,12 @@ SHARING_RARE_FRACTION = 0.20
 SNV, INS, DEL, MNV = "snv", "ins", "del", "mnv"
 VARIANT_CLASSES = (SNV, INS, DEL, MNV)
 
+#: Transmission classes: biallelic SNVs, biallelic other variants, and
+#: alleles that share their position with another record (a split
+#: multi-allelic record, often lengths of one repeat).
+TX_SNV, TX_INDEL, TX_SHARED = "snv", "indel", "shared_position"
+TX_CLASSES = (TX_SNV, TX_INDEL, TX_SHARED)
+
 
 def variant_class(ref: str, alt: str) -> str:
     """Classify one biallelic site from its allele lengths.
@@ -236,6 +242,10 @@ class Counters:
         unknown: filled only for merged input, where the main four read
         unknown genotypes as hom-ref. The two sets bound the transmission
         estimator (docs/decisions/0009-merged-input-bounds.md).
+    tx_by_class
+        The main four transmission counts split by :data:`TX_CLASSES`, shape
+        ``(n_trios, 3, 4)``: the last axis is ``rare_inf, rare_tx,
+        common_inf, common_tx``. Summed over the class axis it equals them.
     control_obs
         Control number to ``(genotype, ad_ref, ad_alt)`` at its site.
     control_nearby
@@ -297,6 +307,7 @@ class Counters:
     rare_tx_u: np.ndarray = field(init=False)
     common_inf_u: np.ndarray = field(init=False)
     common_tx_u: np.ndarray = field(init=False)
+    tx_by_class: np.ndarray = field(init=False)
     private_inf: np.ndarray = field(init=False)
     private_shared: np.ndarray = field(init=False)
     rare_shared_inf: np.ndarray = field(init=False)
@@ -331,6 +342,7 @@ class Counters:
         "rare_inf", "rare_tx", "common_inf", "common_tx",
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
     )
+    _PER_TRIO_CLASS = ("tx_by_class",)
     _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
     def __post_init__(self) -> None:
@@ -343,13 +355,15 @@ class Counters:
             setattr(self, name, np.zeros((self.n_samples, self.ab_bins), dtype=np.int64))
         for name in self._PER_TRIO:
             setattr(self, name, np.zeros(self.n_trios, dtype=np.int64))
+        for name in self._PER_TRIO_CLASS:
+            setattr(self, name, np.zeros((self.n_trios, len(TX_CLASSES), 4), dtype=np.int64))
         for name in self._PER_PAIR:
             setattr(self, name, np.zeros((self.n_pairs, 2), dtype=np.int64))
 
     # ------------------------------------------------------------------ merge
     def merge(self, other: "Counters") -> "Counters":
         """Add ``other`` into this object and return it."""
-        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO + self._PER_PAIR:
+        for name in self._PER_SAMPLE + self._PER_SAMPLE_AB + self._PER_TRIO + self._PER_TRIO_CLASS + self._PER_PAIR:
             getattr(self, name).__iadd__(getattr(other, name))
         for store, theirs in (
             (self.chrom_nonref, other.chrom_nonref),
@@ -708,12 +722,14 @@ class Accumulator:
             np.add.at(c.common_ab, (idx, bins), 1)
 
         if c.n_trios and cls != RARE:
+            k = TX_CLASSES.index(TX_SHARED if site.shares_position else (TX_SNV if site.is_snv else TX_INDEL))
+            by_class = c.tx_by_class[:, k]
             if cls == SINGLETON:
-                self._transmission(g, c.rare_inf, c.rare_tx)
+                self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1])
                 if self.merged:
                     self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u)
             else:
-                self._transmission(g, c.common_inf, c.common_tx)
+                self._transmission(g, c.common_inf, c.common_tx, by_class[:, 2], by_class[:, 3])
                 if self.merged:
                     self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
         return found
@@ -761,10 +777,16 @@ class Accumulator:
             c.rare_alt[p, d] += alt
             c.rare_alt_sq[p, d] += alt * alt
 
-    def _transmission(self, g: np.ndarray, informative_out: np.ndarray, transmitted_out: np.ndarray) -> None:
+    def _transmission(self, g: np.ndarray, *outs: np.ndarray) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,
-        child called) and how many the child inherited, per trio."""
+        child called) and how many the child inherited, per trio.
+
+        ``outs`` are pairs of per-trio arrays (informative, transmitted),
+        each pair added to; views into ``tx_by_class`` work.
+        """
         gf, gm, gc = g[self.father], g[self.mother], g[self.child]
         informative = (((gf == HET) & (gm == HOM_REF)) | ((gm == HET) & (gf == HOM_REF))) & (gc >= 0)
-        informative_out += informative
-        transmitted_out += informative & (gc > 0)
+        transmitted = informative & (gc > 0)
+        for informative_out, transmitted_out in zip(outs[::2], outs[1::2]):
+            informative_out += informative
+            transmitted_out += transmitted

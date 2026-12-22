@@ -46,3 +46,18 @@ def test_only_contigs_with_records_are_listed(tmp_path):
     _write_vcf(path, ["a", "b", "c"], {"chr1": 1000, "chr2": 1000, "chr3": 1000, "chrUn_x": 500}, rows, with_ad=False)
     assert contigs_with_records(path, ["chr1", "chr2", "chr3", "chrUn_x"]) == ["chr1", "chr3"]
     assert contigs_with_records(path, ["chr2"]) == []
+
+
+def test_records_at_one_position_are_marked_as_sharing_it(tmp_path):
+    from vcq.scan.reader import iter_sites
+    from vcq.simulate import _write_vcf
+
+    g = np.array([0, 1, 2], dtype=np.int8)
+    spots = [("chr1", 100, "A", "G"), ("chr1", 200, "A", "AT"), ("chr1", 200, "A", "ATT"), ("chr1", 200, "A", "C"),
+             ("chr1", 300, "A", "G"), ("chr2", 300, "A", "G"), ("chr2", 400, "A", "G"), ("chr2", 400, "A", "T")]
+    rows = [(c, p, r, a, g, None, None) for c, p, r, a in spots]
+    path = str(tmp_path / "x.vcf.gz")
+    _write_vcf(path, ["a", "b", "c"], {"chr1": 1000, "chr2": 1000}, rows, with_ad=False)
+    sites = [s for s in iter_sites(path) if s is not None]
+    assert [(s.chrom, s.pos, s.alt) for s in sites] == [(c, p, a) for c, p, _, a in spots]
+    assert [s.shares_position for s in sites] == [False, True, True, True, False, False, True, True]

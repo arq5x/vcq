@@ -13,6 +13,13 @@ and may be a missed call. The estimate is then made twice: reading unknown
 genotypes as hom-ref, and keeping them unknown (which needs a confidently
 hom-ref parent and a called child). The two bound the answer. See
 docs/estimators/transmission.md and docs/decisions/0009-merged-input-bounds.md.
+
+The details also give both rates for three classes of site
+(``by_class``): biallelic SNVs, biallelic indels, and alleles that share
+their position with another record (split multi-allelic records). In the
+last class a parent and child often carry the same repeat called at
+different lengths; each such pair counts as an untransmitted singleton, so
+that class can raise the estimate on its own.
 """
 
 from __future__ import annotations
@@ -29,6 +36,7 @@ from vcq.estimators.base import (
     Skipped,
     register,
 )
+from vcq.scan.counters import TX_CLASSES
 
 MIN_COMMON, MIN_RARE = 200, 50
 
@@ -88,6 +96,8 @@ class Transmission:
             "per_trio_singleton": np.round(rare_tx / np.maximum(1, rare_inf), 4).tolist(),
             "per_trio_n_singleton": rare_inf.tolist(),
         }
+        if missing_as != MISSING_AS_UNKNOWN:
+            details["by_class"] = by_class(ctx.counters.tx_by_class)
         note = ("Model-free, but needs trios. A missed het in the 'hom-ref' parent "
                 "slightly inflates the common transmission rate.")
         if missing_as == MISSING_AS_REF:
@@ -101,3 +111,41 @@ class Transmission:
             Estimate(self.name, Quantity.SENSITIVITY, sens, float(s_low), float(s_high),
                      int(common_inf.sum()), self.demography, note, missing_as=missing_as),
         ]
+
+
+def by_class(counts: np.ndarray) -> list[dict]:
+    """Pooled transmission rates per class of site.
+
+    Parameters
+    ----------
+    counts
+        ``Counters.tx_by_class``, shape ``(n_trios, 3, 4)``: per trio and
+        class, informative and transmitted singletons, then informative and
+        transmitted common variants.
+
+    Returns
+    -------
+    list of dict
+        One row per class in :data:`~vcq.scan.counters.TX_CLASSES`:
+        ``class``, ``singleton_informative``, ``t_singleton``,
+        ``common_informative``, ``t_common`` and ``error_fraction``
+        (``1 - t_singleton / t_common``, at least 0; ``None`` where a rate
+        has no informative sites).
+    """
+    rows = []
+    for k, name in enumerate(TX_CLASSES):
+        rare_inf, rare_tx, common_inf, common_tx = (int(x) for x in counts[:, k].sum(axis=0))
+        t_single = rare_tx / rare_inf if rare_inf else None
+        t_common = common_tx / common_inf if common_inf else None
+        error = None
+        if t_single is not None and t_common:
+            error = 1 - min(1.0, t_single / t_common)
+        rows.append({
+            "class": name,
+            "singleton_informative": rare_inf,
+            "t_singleton": t_single,
+            "common_informative": common_inf,
+            "t_common": t_common,
+            "error_fraction": error,
+        })
+    return rows

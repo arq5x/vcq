@@ -100,7 +100,12 @@ from vcq.scan.difficult import CATEGORIES
 #: its ``titv_common`` and ``ti_fraction_common`` may be ``null`` when the
 #: reference is gnomAD; ``pedigree_check.ped_issues`` lists problems in the
 #: PED file itself (``key``, ``count``, ``examples``, ``text``; decision 0030).
-SCHEMA_VERSION = 17
+#: 18 (additive): the transmission estimate's details gain ``by_class``,
+#: pooled rates for biallelic SNVs, biallelic indels and alleles that share
+#: their position with another record (``class``, ``singleton_informative``,
+#: ``t_singleton``, ``common_informative``, ``t_common``, ``error_fraction``;
+#: absent from the ``missing_as: "unknown"`` reading of merged input).
+SCHEMA_VERSION = 18
 
 
 @dataclass

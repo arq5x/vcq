@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Transmission by class of site** (JSON schema 18). The transmission
+  estimate's details gain `by_class`: both rates and the error fraction
+  for biallelic SNVs, biallelic indels, and alleles that share their
+  position with another record (split multi-allelic records, often
+  repeats). The reader marks such sites (`Site.shares_position`) and the
+  counters split the trio counts (`Counters.tx_by_class`); the report
+  shows a table under the trio plot. The pooled estimate is unchanged. On
+  normalised chr22 of a 980-sample WGS pedigree callset the error
+  fraction was 0.03 for SNVs, 0.07 for indels and 0.22 for shared
+  positions, mostly repeat-length disagreements at real sites
+  (docs/validation.md).
 - **gnomAD bundles are folders of compact files (bundle version 10,
   decision 0031, proposed).** `vcq bundle gnomad --out` now names a folder:
   `bundle.json` (metadata, and every other file with its size and SHA-256),

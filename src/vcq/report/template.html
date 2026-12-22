@@ -336,6 +336,9 @@
     <h2>Do parental variants reach the children?</h2>
     <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
     <div class="plot" id="trio" style="min-height:420px"></div>
+    <h2>Which kinds of site are not transmitted?</h2>
+    <p class="lead">The same rates by class of site, all trios pooled. Alleles that share their position with another record (split multi-allelic records, often repeats) can carry most of the deficit.</p>
+    <div class="scroll"><table id="trio_class_table"></table></div>
     </div>
     </div>
   </section>
@@ -663,6 +666,12 @@ const DOCS = {
     read: 'Real variants are inherited half the time, so x ≈ 0.5 × sensitivity. Points below the diagonal transmit fewer singletons than common variants: the deficit is the share of parental singletons that are errors (precision of singletons = t_singleton / t_common).',
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
+    src: 'docs/estimators/transmission.md'},
+  trio_class_table: {title: 'Transmission by class of site',
+    how: 'All trios pooled. snv: biallelic SNVs; indel: other biallelic variants; shared position: alleles whose record shares its position with another record, in practice a multi-allelic record split by bcftools norm -m-. For each class: informative parental singletons and the share the child inherited, informative common variants and the share inherited, and the error fraction 1 − t_singleton / t_common.',
+    read: 'The estimate above pools every class. When the shared-position class has a much higher error fraction than the others, the excess is mostly genotype errors at repeats: parent and child carry the same site called at different lengths. Allele balance does not see these, so it reads lower.',
+    theory: 'As for the trio plot, per class.',
+    limits: 'Empty unless the VCF was normalised: unsplit multi-allelic records are skipped. Alleles of one record left-aligned to different positions are not recognised as sharing a position.',
     src: 'docs/estimators/transmission.md'},
   difficult_rows: {title: 'Difficult regions beside the rest of the analysed region',
     how: 'One row for the rest of the analysed region (everything outside the difficult regions), then one per category (segmental duplications, false duplications, centromeres, telomeres, the PAR, and any --difficult BED category), then one per named locus. Mb is the region\'s bases in the run\'s analysed region (autosomes and PAR; non-PAR X is left out, as males carry one copy). Calls per person per Mb are the cohort\'s non-reference genotype calls there, per sample. With a gnomAD bundle of version 8 the ratio is observed over gnomAD\'s expected non-reference genotypes per person over the same bases ("ratio vs gnomAD"); otherwise it is the region\'s calls per person per Mb over the rest of the analysed region\'s ("ratio vs rest of the analysed region", or "rest of the exome"), and the rest\'s own row is 1 by definition. With a gnomAD bundle that records its filtered variants, the shares of calls at gnomAD-filtered variants and at variants gnomAD lacks are shown, and the buttons above choose whether ratios count all calls or calls at gnomAD PASS variants only (decision 0025). Ti/Tv, het/hom and the median allele fraction of hets (from an allele-fraction histogram, at bin centres) are the region\'s own. Click a row for its detail below; under each region\'s name is the page in the vcq repository that describes it.',
@@ -1296,8 +1305,13 @@ function transmission() {
   const r = R(), t = est(r, 'transmission', 'fp_per_mb');
   // No trios, no panel: the estimator's absence is listed with the others that could not run.
   $('trio_block').classList.toggle('is-hidden', !t);
-  if (!t) return empty('trio', '');
+  if (!t) { table('trio_class_table', []); return empty('trio', ''); }
   const d = t.details, n = d.per_trio_common.length;
+  const names = {snv: 'SNV', indel: 'indel', shared_position: 'shared position'};
+  table('trio_class_table', (d.by_class || []).filter(c => c.singleton_informative || c.common_informative).map(c => ({
+    'class': names[c.class] || c.class, 'informative singletons': c.singleton_informative, 't_singleton': c.t_singleton == null ? null : +c.t_singleton.toFixed(3),
+    'informative common': c.common_informative, 't_common': c.t_common == null ? null : +c.t_common.toFixed(3),
+    'error fraction': c.error_fraction == null ? null : +c.error_fraction.toFixed(3)})), null, null, {rowKey: 'class'});
   draw('trio', [{type: 'scatter', mode: 'markers', x: d.per_trio_common, y: d.per_trio_singleton, name: 'trio',
       text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: C.petrol, opacity: 0.75, line: {width: 0.5, color: '#FFFFFF'}}},
     {type: 'scatter', mode: 'markers', x: [d.t_common], y: [d.t_singleton], name: 'all trios pooled', marker: {size: 16, color: C.rust, symbol: 'diamond', line: {width: 1.5, color: '#FFFFFF'}}}],
