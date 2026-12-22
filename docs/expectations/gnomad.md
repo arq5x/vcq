@@ -44,8 +44,8 @@ bundle to get them.
 
 gnomAD's expectation counts PASS sites only, so calls the cohort makes at
 variants gnomAD filtered, or does not hold, read as excess. A version 6
-bundle also keeps the keys of its filtered variants (`<bundle>.filtered.npy`,
-`GnomadProvider.filtered`), and the chromosome table then reports, per
+bundle also records which of its variants gnomAD filtered (version 6 to 9: `<bundle>.filtered.npy`; version 10: a status in `sites/`;
+`GnomadProvider.variant_lookup()`), and the chromosome table then reports, per
 chromosome, the share of the cohort's non-reference calls at gnomAD PASS,
 filtered and absent variants (`gnomad_status`). On a real 2,924-sample
 exome callset, the hot chromosomes (chr7, chr15, chr21) were 0.96 to 1.01
@@ -97,7 +97,7 @@ carriers, PASS or filtered, in 10 bp bins (`OCCUPANCY_BIN`), over the territory 
 each side (`OCCUPANCY_MARGIN`; `vcq bundle gnomad` reads the sites files
 that far past each span). The widening is for occupancy only: a site in the
 margin enters no sum, spectrum cell or variant key. The occupied bins are
-saved next to the JSON as `<bundle>.occupancy.npz` (one sorted `uint32`
+saved next to the JSON as `<bundle>.occupancy.npz` (version 9; version 10 reads occupancy from the positions in `sites/`, with the same bins) (one sorted `uint32`
 array of bin indexes per contig, bin `(pos - 1) // 10`); keep it with the
 other files. `GnomadProvider.gnomad_within(chrom, pos, d)` says whether an
 occupied bin overlaps `[pos - d, pos + d]`, so a site near a target's edge
@@ -121,7 +121,7 @@ neighbourhood.
 A version 4 bundle also records which variants gnomAD holds in its territory:
 every biallelic site read, as a 64-bit key of `chrom:pos:ref:alt`
 (`chr` ignored), in a sorted array saved next to the JSON as
-`<bundle>.variants.npy`. Keep the two files together; loading a bundle whose
+`<bundle>.variants.npy` (version 4 to 9; version 10 stores positions in `sites/`, see "Files"). Keep the two files together; loading a bundle whose
 key file is missing is an error. About 8 bytes per variant.
 
 `vcq bundle gnomad` (and `gnomad_sites(..., filtered=True)`) also records
@@ -189,13 +189,15 @@ pre-processing steps):
 
 ```bash
 vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
-    --assay exome --targets capture.bed --padding 50 --out gnomad.exome.bundle.json
+    --assay exome --targets capture.bed --padding 50 --threads 8 --out gnomad.exome.bundle/
 ```
 
 It reads each file's contigs from its index, keeps the analysed contigs
 (1-22, X) that some file covers, and reads PASS sites inside the territory
-only. `vcq.api.gnomad_bundle` does the same from Python. The building
-blocks, for other layouts:
+only, in parts of about 20 Mb, one per worker (`--threads`), merged in
+genomic order. `vcq.api.gnomad_bundle` does the same from Python, and
+`scripts/gnomad_bundle/` fetches, slims and builds a whole release. The
+building blocks, for other layouts:
 
 ```python
 from vcq.config import BUILDS
@@ -211,19 +213,46 @@ sites = gnomad_sites("gnomad.sites.chr20.vcf.bgz", ["afr", "eas", "nfe", "sas"],
 # Name every group that ancestry may ask for; the weights here are only the
 # fallback for runs without ancestry.
 exp = build_provider(sites, weights={"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, territory=territory)
-exp.save("chr20.gnomad.json")
+exp.save("chr20.gnomad.bundle")  # a folder
 ```
 
 For the v4 joint release pass `field_format="{stat}_joint_{group}"`; the
 all-of-gnomAD totals are then read from `AC_joint`, `AN_joint` and
 `nhomalt_joint`. `gnomad_sites` stops with an error if a file lacks the
 total fields it expects (pass `with_total=False` to build without novelty).
-`exp.save(path)` writes `path`, `path.variants.npy`, (version 6) `path.filtered.npy`
-and (version 9) `path.occupancy.npz`. For occupancy past the territory, read
-sites over its spans widened by `OCCUPANCY_MARGIN` and pass
-`margin=OCCUPANCY_MARGIN` to `build_provider`, as `vcq bundle gnomad` does;
-with the default `margin=0` occupancy covers the territory only. The current
-bundle version is 9 (`BUNDLE_VERSION`).
+`exp.save(path)` writes the folder `path` (see "Files" below). For
+occupancy past the territory, read sites over its spans widened by
+`OCCUPANCY_MARGIN` and pass `margin=OCCUPANCY_MARGIN` to `build_provider`,
+as `vcq bundle gnomad` does; with the default `margin=0` occupancy covers
+the territory only. To build from parts in parallel, fill one
+`BundleAccumulator` per part, `merge` them in genomic order and `finish`;
+every field is a sum, so the result equals one pass. The current bundle
+version is 10 (`BUNDLE_VERSION`).
+
+## Files (version 10)
+
+A bundle is a folder (docs/decisions/0031):
+
+| File | Holds |
+| --- | --- |
+| `bundle.json` | metadata, groups, the small per-group sums, and `meta.files`: every other file with its size and SHA-256 |
+| `core.npz` | the grid (integer site, transition and transversion counts per cell; `float32` mean carrier frequencies) and the per-window, per-interval and per-bin sums |
+| `sites/<contig>.sites` | every variant gnomAD holds on the contig, by position (`vcq.expectations.variant_index`) |
+
+Each variant in a `.sites` file is the gap from the previous position and
+a 16-bit word: SNVs between A, C, G and T are coded exactly, other
+variants by a 14-bit hash of their alleles (two at one position share a
+code about once in 16,368 pairs), and two bits give the status (PASS,
+filtered, or read in the margin for occupancy only). The file is split
+into 1 Mb blocks compressed with zstd separately, so a lookup decodes one
+block. On gnomAD v4.1 genome records this takes about 1.1 to 1.25 bytes a
+variant, against 8.5 for the version 4 to 9 hashed keys; occupancy needs
+no file of its own.
+
+`--bundle` takes the folder or its `bundle.json`. A run checks each file's
+size and stops on a truncated one. Bundles of versions 2 to 9 (a JSON
+file, with `.npy` and `.npz` files beside it from version 4) still load;
+the sections above say which version added what.
 
 ## Exomes
 

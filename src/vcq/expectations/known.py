@@ -18,10 +18,22 @@ from __future__ import annotations
 import hashlib
 from array import array
 from collections.abc import Iterable
+from typing import Protocol
 
 import numpy as np
 
 from vcq.config import core_name
+
+
+class VariantLookup(Protocol):
+    """What a scan asks of a bundle's variants (:class:`KeyLookup`, or a version 10 ``VariantIndex``)."""
+
+    #: Whether :meth:`status` can return 2 (the bundle records gnomAD's filtered variants).
+    has_filtered: bool
+
+    def status(self, chrom: str, pos: int, ref: str, alt: str) -> int:
+        """0 if the panel lacks the variant, 1 if it holds it as PASS, 2 if gnomAD filtered it."""
+        ...
 
 
 def variant_key(chrom: str, pos: int, ref: str, alt: str) -> int:
@@ -110,3 +122,30 @@ class KnownVariants:
             self.keys, self.path = loaded.keys, loaded.path
         else:
             self.keys, self.path = state["keys"], None
+
+
+class KeyLookup:
+    """The :class:`vcq.expectations.variant_index.VariantIndex` lookup over version 4-9 key files.
+
+    Parameters
+    ----------
+    known
+        Every variant the panel holds.
+    filtered
+        The subset that failed gnomAD's filters; ``None`` before version 6.
+    """
+
+    def __init__(self, known: KnownVariants, filtered: KnownVariants | None = None):
+        self.known = known
+        self.filtered = filtered
+        self.has_filtered = filtered is not None
+
+    def status(self, chrom: str, pos: int, ref: str, alt: str) -> int:
+        """1 (PASS) or 2 (filtered) for a variant the panel holds, else 0, as ``VariantIndex.status``."""
+        key = variant_key(chrom, pos, ref, alt)
+        if not self.known.contains_key(key):
+            return 0
+        return 2 if self.filtered is not None and self.filtered.contains_key(key) else 1
+
+    def __len__(self) -> int:
+        return len(self.known)

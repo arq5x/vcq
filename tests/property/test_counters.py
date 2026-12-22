@@ -14,7 +14,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from vcq.config import SIMULATED, RunConfig
-from vcq.expectations.known import KnownVariants
+from vcq.expectations.known import KeyLookup, KnownVariants
+from vcq.expectations.variant_index import FILTERED, PASS, IndexBuilder, VariantIndex
 from vcq.scan.counters import CONTROL_FLANK, Accumulator, ControlSet, Counters
 from vcq.scan.difficult import DifficultRegions, Region
 from vcq.scan.reader import Site
@@ -43,13 +44,22 @@ RELATED = replace(
 CONFIG = RunConfig(genome=SIMULATED, window=1000, ab_bins=10)
 MERGED = replace(CONFIG, input_type="merged")
 #: gnomAD holds every variant at an even position, with either chr naming.
-KNOWN = replace(CONFIG, known=KnownVariants.from_variants(
+KNOWN = replace(CONFIG, known=KeyLookup(KnownVariants.from_variants(
     (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(2, 5001, 2) for alt in "CGT"
-))
-#: ... of which gnomAD filtered those at multiples of four (bundle version 6).
-KNOWN_FILTERED = replace(KNOWN, known_filtered=KnownVariants.from_variants(
-    (chrom, pos, "A", alt) for chrom in ("1", "chr2", "X") for pos in range(4, 5001, 4) for alt in "CGT"
-))
+)))
+
+
+def _filtered_index() -> VariantIndex:
+    """The same variants, of which gnomAD filtered those at multiples of four (bundle version 10)."""
+    builder = IndexBuilder()
+    for chrom in ("1", "chr2", "X"):
+        for pos in range(2, 5001, 2):
+            for alt in "CGT":
+                builder.add(chrom, pos, "A", alt, FILTERED if pos % 4 == 0 else PASS)
+    return builder.finish()
+
+
+KNOWN_FILTERED = replace(CONFIG, known=_filtered_index())
 #: Controls on each contig, spread so some sites fall in two controls' windows.
 CONTROLS = ControlSet.from_rows(
     [{"sample": f"s{i % N}", "chrom": chrom, "pos": pos, "ref": "A", "alt": "C"}

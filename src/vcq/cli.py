@@ -64,21 +64,27 @@ no file covers are left out of the bundle, and it should then be used
 with --chroms limited to the contigs it covers.
 
 The same --assay, --targets and --padding must be given to the runs that
-use the bundle. Pre-processing steps and a complete example are in the
-README ('Build a gnomAD exome bundle')."""
+use the bundle. The bundle is a folder (bundle.json, core.npz, sites/);
+keep its files together. --threads reads parts of the sites in parallel.
+Pre-processing steps and a complete example are in the README ('Build a
+gnomAD exome bundle'); scripts/gnomad_bundle/ builds whole releases."""
 
 GNOMAD_EPILOG = """\
 examples:
   # exome bundle from a local subset of gnomAD v4.1 exomes (see README)
   vcq bundle gnomad --sites gnomad.exomes.targets.chr*.vcf.bgz \\
-      --assay exome --targets capture.bed --padding 50 --out gnomad.exome.bundle.json
+      --assay exome --targets capture.bed --padding 50 --threads 8 --out gnomad.exome.bundle/
   vcq run cohort.norm.bcf --assay exome --targets capture.bed \\
-      --bundle gnomad.exome.bundle.json --out report/
+      --bundle gnomad.exome.bundle/ --out report/
+
+  # genome bundle from slimmed gnomAD v4.1 genomes (scripts/gnomad_bundle/extract.sh)
+  vcq bundle gnomad --sites gnomad.genomes.v4.1.slim.chr*.vcf.bgz --threads 16 \\
+      --out gnomad.genomes.GRCh38.bundle/
 
   # from the v4.1 joint (exomes + genomes) file
   vcq bundle gnomad --sites gnomad.joint.v4.1.sites.chr22.vcf.bgz \\
       --field-format '{stat}_joint_{group}' --assay exome --targets capture.bed \\
-      --out joint.chr22.bundle.json"""
+      --out joint.chr22.bundle/"""
 
 
 def _add_difficult(p: argparse.ArgumentParser) -> None:
@@ -177,7 +183,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                         "split or merged) by comparing haplotypes, and sets aside controls whose REF "
                         "disagrees with it")
     p.add_argument("--bundle", help="expectations bundle (JSON) from 'vcq bundle build', or a gnomAD "
-                                    "bundle; enables spectrum and rarefaction, and with a gnomAD bundle "
+                                    "bundle (its folder); enables spectrum and rarefaction, and with a gnomAD bundle "
                                     "that records variants, per-sample novelty. Must match --assay, "
                                     "--targets and --padding")
     p.add_argument("--threads", type=int, default=1,
@@ -281,8 +287,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "'{stat}_joint_{group}' (v4 joint file)")
     p.add_argument("--min-people", type=int, default=100,
                    help="skip sites where any group has fewer genotyped people (default 100)")
+    p.add_argument("--threads", type=int, default=1,
+                   help="worker processes; each reads about 20 Mb of the sites at a time (default 1)")
     p.add_argument("--out", required=True,
-                   help="output bundle file (JSON); the variant keys go beside it as OUT.variants.npy")
+                   help="output bundle folder (created): bundle.json, core.npz and sites/, kept together")
 
     p = sub.add_parser("regions", help="list the difficult regions vcq sets aside",
                        description="List the difficult regions (shipped for the build, plus --difficult BEDs) "
@@ -364,13 +372,13 @@ def _dispatch(args: argparse.Namespace) -> int:
         provider = gnomad_bundle(args.sites, build=args.build, assay=args.assay, targets=args.targets,
                                  padding=args.padding, groups=groups, field_format=args.field_format,
                                  min_people=args.min_people, weights=weights,
-                                 difficult=args.difficult, split=_split(args))
+                                 difficult=args.difficult, split=_split(args), threads=args.threads)
         provider.save(args.out)
         meta = provider.meta
         print(f"bundle written: {args.out}")
         print(f"  {meta.get('n_sites', 0):,} PASS sites in the spectrum, {meta.get('n_skipped', 0):,} skipped "
               f"(a group under --min-people)")
-        print(f"  {len(provider.known or []):,} variants recorded as known, "
+        print(f"  {provider.n_known():,} variants recorded as known, "
               f"{meta.get('n_filtered', 0):,} of them non-PASS")
         if meta.get("n_hemizygous_x"):
             print(f"  {meta['n_hemizygous_x']:,} PASS sites on X outside the PAR known only "

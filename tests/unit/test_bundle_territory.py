@@ -7,6 +7,7 @@ import warnings
 
 import numpy as np
 import pytest
+from legacy_bundles import save_legacy
 
 from vcq.config import BUILDS, SIMULATED, RunConfig, UsageError
 from vcq.expectations.base import check_bundle, territory_meta
@@ -105,7 +106,7 @@ def test_old_bundle_versions_load(tmp_path):
     sites = [{"a": (1, 2000, 0)}] * 3
     new = build_provider(sites, {"a": 1.0}, territory=_genome())
     path = tmp_path / "g.json"
-    new.save(str(path))
+    save_legacy(new, str(path), 9)
     data = json.loads(path.read_text())
     data["meta"]["bundle_version"] = 2
     for key in ("assay", "territory_fingerprint", "territory_autosome_mb", "padding", "targets"):

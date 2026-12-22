@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import warnings
-from dataclasses import replace
 
 import numpy as np
 import pytest
+from legacy_bundles import save_legacy, variants_of
 
 import vcq
 import vcq.api
@@ -68,17 +68,14 @@ def gnomad(tiny, beds):
     panel = _gnomad_like(tiny["modes"]["balanced"]["vcf"])
     paths = {}
     for name, regions in (("split", _regions(bed)), ("other", _regions(other)), ("unsplit", None)):
-        paths[name] = str(tmp / f"gnomad_{name}.json")
+        paths[name] = str(tmp / f"gnomad_{name}")
         build_provider(panel, {"nfe": 1.0}, territory=TERRITORY, difficult=regions).save(paths[name])
+    known, filtered = variants_of(panel)
     old = build_provider(panel, {"nfe": 1.0}, territory=TERRITORY)
-    old.meta["bundle_version"] = 7
     old.meta.pop("difficult")
-    paths["old"] = str(tmp / "gnomad_old.json")
-    old.save(paths["old"])
-    v9 = build_provider(panel, {"nfe": 1.0}, territory=TERRITORY)
-    v8 = replace(v9, occupancy=None, cells_ti_per_mb=None, cells_tv_per_mb=None, meta={**v9.meta, "bundle_version": 8})
-    paths["v8"] = str(tmp / "gnomad_v8.json")
-    v8.save(paths["v8"])
+    paths["old"] = save_legacy(old, str(tmp / "gnomad_old.json"), 7, known, filtered)
+    v8 = build_provider(panel, {"nfe": 1.0}, territory=TERRITORY)
+    paths["v8"] = save_legacy(v8, str(tmp / "gnomad_v8.json"), 8, known, filtered)
     return paths
 
 
@@ -263,7 +260,7 @@ def test_difficult_table_reads_one_against_gnomad(split_run):
 def test_chroms_run_maps_intervals_onto_the_whole_genome_bundle(tiny, beds, gnomad, tmp_path):
     bed = _write(tmp_path, "two.bed", "chr1\t100000\t150000\tsegdup\nchr2\t400000\t600000\tsegdup\n")
     vcf = tiny["modes"]["balanced"]["vcf"]
-    path = str(tmp_path / "two.json")
+    path = str(tmp_path / "two")
     build_provider(_gnomad_like(vcf), {"nfe": 1.0}, territory=TERRITORY, difficult=_regions(bed)).save(path)
     r = _run(tiny, bundle=path, difficult=[bed], chroms=["chr2"])
     segdup = r.difficult["rows"][1]

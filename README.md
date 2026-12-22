@@ -268,11 +268,18 @@ regions before the 250 bp widening; the timing above was too.
 
 ```bash
 vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr*.vcf.bgz \
-    --assay exome --targets $BED --padding 50 --out gnomad.exome.bundle.json
+    --assay exome --targets $BED --padding 50 --threads 8 --out gnomad.exome.bundle/
 ```
 
-This writes `gnomad.exome.bundle.json` beside its `.variants.npy`,
-`.filtered.npy` and `.occupancy.npz` files. Keep them together. The bundle sets the same difficult regions
+This writes the folder `gnomad.exome.bundle/`: `bundle.json` (metadata,
+and every other file with its size and checksum), `core.npz` (the
+expected frequency spectrum and sums) and `sites/` (every gnomAD variant
+in the territory, one file per chromosome). Keep them together and pass
+the folder to `--bundle`. `--threads` reads the sites in parallel. The
+bundle format is described in
+[decision 0031](docs/decisions/0031-bundle-storage.md); bundles built by
+earlier versions of vcq (a `.json` file with `.npy` files beside it) still
+load. The bundle sets the same difficult regions
 aside as a run does; pass the same `--difficult` or `--no-difficult`
 options to both. A run refuses a bundle that split differently, and runs
 with the split off (with a warning) on a bundle built before the split.
@@ -305,7 +312,7 @@ wrong reference was given.
 
 ```bash
 vcq run cohort.norm.bcf --assay exome --targets $BED --padding 50 \
-    --bundle gnomad.exome.bundle.json --threads 8 --out report/
+    --bundle gnomad.exome.bundle/ --threads 8 --out report/
 ```
 
 ### A complete example on chr22
@@ -341,7 +348,7 @@ tabix -p vcf gnomad.exomes.v4.1.targets.chr22.vcf.bgz
 # 3. the bundle (35 s). --weights: see below
 vcq bundle gnomad --sites gnomad.exomes.v4.1.targets.chr22.vcf.bgz \
     --assay exome --targets $BED --padding 50 \
-    --weights afr=130,eas=106,nfe=2492,sas=11 --out gnomad.exome.chr22.bundle.json
+    --weights afr=130,eas=106,nfe=2492,sas=11 --out gnomad.exome.chr22.bundle/
 
 # 4. the cohort's chr22, split and left-aligned (7 s; the chr22 FASTA is
 #    hgdownload.soe.ucsc.edu/goldenPath/hg38/chromosomes/chr22.fa.gz, gunzipped
@@ -351,12 +358,12 @@ bcftools index cohort.chr22.norm.bcf
 
 # 5. the run (2 min, one process)
 vcq run cohort.chr22.norm.bcf --assay exome --targets $BED --padding 50 \
-    --chroms chr22 --bundle gnomad.exome.chr22.bundle.json --out report/
+    --chroms chr22 --bundle gnomad.exome.chr22.bundle/ --out report/
 ```
 
 `vcq bundle gnomad` reports what it read:
 
-    bundle written: gnomad.exome.chr22.bundle.json
+    bundle written: gnomad.exome.chr22.bundle/
       930,168 PASS sites in the spectrum, 336 skipped (a group under --min-people)
       1,029,384 variants recorded as known, 98,880 of them non-PASS
       1.52 Mb of autosomal territory on chr22
@@ -391,6 +398,23 @@ also has its genotype evidence and a likely cause in `class`:
 within 200 bp) or `unexplained`; `report.json`'s `novel` counts them, and
 the summary says how many recurrent absent calls per sample no estimate
 counts (decision 0027; the thresholds are provisional).
+
+## Build a gnomAD genome bundle
+
+A genome bundle reads the whole gnomAD v4.1 genomes release (about 580
+million records, estimated from chr22), which is a job for a cluster
+node, not a laptop. `scripts/gnomad_bundle/` does every step:
+
+```bash
+scripts/gnomad_bundle/build.sh --release genomes --out work/ --threads 16
+```
+
+It streams each chromosome from Google Cloud, keeps only the counts vcq
+reads (chr22 slims to 377 MB, and took under 3 minutes with 8 parallel
+reads), then runs `vcq bundle gnomad --threads`. `slurm.sh` wraps it for a
+SLURM cluster, and the same script builds an exome bundle with
+`--release exomes --targets capture.bed`. See
+[scripts/gnomad_bundle/README.md](scripts/gnomad_bundle/README.md).
 
 ## How it works
 

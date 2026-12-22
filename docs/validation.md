@@ -388,6 +388,41 @@ A partial run on chr3-10, 13 and 22 (14.6 Mb) the day before, with a
 bundle built from those chromosomes, agreed: `titv` 0.015 per Mb, 189 sites
 with more than 100 carriers (98 blind spots, 58 artifact-shaped).
 
+## gnomAD bundle version 10 against version 9 (exome)
+
+Decision 0031 changes how a bundle is stored, not what it holds. Checked
+on 2026-12-21 on the run above: the same callset, targets, controls and
+`--reference`, and the same gnomAD v4.1 exome subsets. The version 9
+bundle was the one above; the version 10 bundle was built from the same
+files with `--threads 8`. Main's code (0a66b69) ran with the version 9
+bundle, this change with version 10, each with 4 threads
+(`out/exome-v10/compare.sh`; reports compared field by field with
+`diff_reports.py`).
+
+| | Version 9 | Version 10 |
+| --- | --- | --- |
+| Bundle on disk | 281 MB (JSON 60, variants 195, filtered 14, occupancy 13) | 73 MB (`bundle.json` 0.7, `core.npz` 6.7, `sites/` 66) |
+| Build | 1,343 s, one process | 299 s wall, 1,510 s CPU, 8 workers |
+| Known variants | 25,526,922 | 25,526,740 |
+| Run | 191 s | 193 s |
+| Novel sites | 88,031 | 88,030 |
+
+The report was otherwise the same. Estimates moved only after about the
+8th significant digit (spectrum 0.4903634826 against 0.4903634879
+fp_per_mb), from storing mean carrier frequencies as `float32`. The 182
+fewer known variants are pairs of different indels at one position whose
+14-bit allele codes coincide. On chr1 and chr22 of the subsets (7.86
+million records with the occupancy margin) there were 145 such pairs, all
+indels at repeats (for example `A>AGTGTGTGCGTGCGTGTGTGT` and
+`A>AGTGTGTGTGTGCGTGCGTGTGTGT` at chr1:206593506). One cohort variant
+was affected: chr9:69221117 `C>CAGCCGGGACCGG`, one carrier, absent from
+gnomAD but sharing its code with a gnomAD indel there, so version 10
+counted it as known. That sample's `novel_per_mb` went from 3.662 to
+3.634, and two rounded `ratio_pass` values changed in the last digit.
+Widening the allele code to 30 bits would make such matches about 65,000
+times rarer. It would cost 0.23 bytes a variant (1.19 against 1.42 on
+2.31 million gnomAD v4.1 genome records).
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

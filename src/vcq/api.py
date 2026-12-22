@@ -250,9 +250,10 @@ def run(
                 stacklevel=2,
             )
             regions, difficult_status = None, "off: bundle predates the split"
-        if getattr(provider, "known", None) is not None:
+        lookup = provider.variant_lookup() if hasattr(provider, "variant_lookup") else None
+        if lookup is not None:
             # The scan marks each variant as in the bundle's panel or novel.
-            config = replace(config, known=provider.known, known_filtered=getattr(provider, "filtered", None))
+            config = replace(config, known=lookup)
     if regions is not None:
         # The scan sees the regions on the run's contigs; the bundle fingerprint
         # stays the whole set's, so a whole-genome bundle still matches.
@@ -439,7 +440,7 @@ def run(
             counters, lengths, config.genome, provider, ancestry,
         ),
         chromosomes=_chromosome_table(counters, ped, lengths, config.genome, provider, ancestry,
-                                      gnomad_status=config.known_filtered is not None),
+                                      gnomad_status=config.known is not None and config.known.has_filtered),
         windows=windows,
         meta={
             "vcf": vcf, "build": build, "pedigree": pedigree, "controls": controls,
@@ -821,6 +822,10 @@ def check_assay(assay: str, targets: str | None, padding: int, mode: str) -> Non
 GNOMAD_GROUPS = ("afr", "eas", "nfe", "sas")
 
 
+#: Length in bp of the parts of the panel a bundle build reads in each worker.
+BUNDLE_CHUNK = 20_000_000
+
+
 def gnomad_bundle(
     sites: list[str],
     build: str = "GRCh38",
@@ -833,6 +838,8 @@ def gnomad_bundle(
     weights: dict[str, float] | None = None,
     difficult: list[str] | None = None,
     split: bool = True,
+    threads: int = 1,
+    chunk: int = BUNDLE_CHUNK,
 ):
     """Build a gnomAD expectations bundle from one or more sites VCFs.
 
@@ -868,6 +875,12 @@ def gnomad_bundle(
         (shipped for GRCh37/GRCh38, plus ``difficult`` BEDs) and stores its
         main slice's sums, with per-region sums beside them. A run accepts
         the bundle only with the same regions (docs/decisions/0026).
+    threads
+        Worker processes. The sites are read in parts of about ``chunk`` bp,
+        each in a worker, and merged in genomic order; the bundle is the
+        same as with one process.
+    chunk
+        Length in bp of the parts read by each worker.
 
     Returns
     -------
@@ -881,7 +894,7 @@ def gnomad_bundle(
         Bad assay options, a contig found in two files, or no file holding
         a record on any analysed contig.
     """
-    from vcq.expectations.gnomad import OCCUPANCY_MARGIN, build_provider
+    from vcq.expectations.gnomad import OCCUPANCY_MARGIN
 
     check_assay(assay, targets, padding, "full")
     if build not in BUILDS:
@@ -929,21 +942,65 @@ def gnomad_bundle(
             spans.append((name, 1, length))
         territory = Territory.from_regions(spans, genome)
 
-    def all_sites():
-        for path in sites:
-            mine = [name for core, (p, name) in owner.items() if p == path]
-            # Widened for occupancy only; build_provider keeps the margin's sites out of everything else.
-            spans = [f"{c}:{s}-{e}" for c, s, e in _widened(territory.spans(mine), OCCUPANCY_MARGIN)]
-            if spans:
-                yield from reader.gnomad_sites(path, list(groups), regions=spans, field_format=field_format,
-                                               filtered=True)
+    parts = []
+    for name in names:
+        path = owner[core_name(name)][0]
+        # Widened for occupancy only; the accumulator keeps the margin's sites out of everything else.
+        widened = _widened(territory.spans([name]), OCCUPANCY_MARGIN)
+        parts += [(path, piece) for piece in _chunks(widened, chunk)]
+    shared = (list(groups), territory, min_people, regions, OCCUPANCY_MARGIN, field_format)
+    jobs = [(shared, path, piece) for path, piece in parts]
+    if threads > 1 and len(jobs) > 1:
+        from multiprocessing import Pool
 
-    provider = build_provider(all_sites(), weights=weights or {g: 1.0 for g in groups}, territory=territory,
-                              min_people=min_people, difficult=regions, margin=OCCUPANCY_MARGIN,
-                              source="gnomAD sites: " + ", ".join(os.path.basename(p) for p in sites))
+        with Pool(min(threads, len(jobs))) as pool:
+            filled = pool.imap(_fill_bundle_part, jobs)
+            total = next(filled)
+            for part in filled:  # in genomic order, as merge asks
+                total.merge(part)
+    else:
+        total = _fill_bundle_part(jobs[0])
+        for job in jobs[1:]:
+            total.merge(_fill_bundle_part(job))
+    provider = total.finish(weights or {g: 1.0 for g in groups},
+                            source="gnomAD sites: " + ", ".join(os.path.basename(p) for p in sites))
     provider.meta["contigs"] = names
     provider.meta["missing_contigs"] = [c for c in wanted if c not in owner]
     return provider
+
+
+def _chunks(spans: list[Region], size: int) -> list[list[str]]:
+    """``spans`` (one contig, sorted) grouped into region lists of about ``size`` bp each.
+
+    A span longer than ``size`` is cut into pieces; a record is read from
+    the piece its POS lies in, so none is read twice.
+    """
+    out: list[list[str]] = []
+    current: list[str] = []
+    filled = 0
+    for chrom, start, end in spans:
+        while start <= end:
+            stop = min(end, start + size - filled - 1)
+            current.append(f"{chrom}:{start}-{stop}")
+            filled += stop - start + 1
+            start = stop + 1
+            if filled >= size:
+                out.append(current)
+                current, filled = [], 0
+    if current:
+        out.append(current)
+    return out
+
+
+def _fill_bundle_part(job: tuple):
+    """One part of a gnomAD bundle build: the sites of ``regions`` in ``path``."""
+    from vcq.expectations.gnomad import BundleAccumulator
+
+    (groups, territory, min_people, regions, margin, field_format), path, pieces = job
+    acc = BundleAccumulator(groups, territory, min_people, regions, margin)
+    for site in reader.gnomad_sites(path, groups, regions=pieces, field_format=field_format, filtered=True):
+        acc.add(site)
+    return acc
 
 
 def _widened(spans: list[Region], margin: int) -> list[Region]:
@@ -1230,7 +1287,7 @@ def _novel_classes(
 
     gnomad = isinstance(provider, GnomadProvider)
     rows = classify(sites, provider.gnomad_within if gnomad else None, targets)
-    return rows, summarize(rows, n_samples, neighbourhood_checked=gnomad and provider.occupancy is not None)
+    return rows, summarize(rows, n_samples, neighbourhood_checked=gnomad and provider.has_occupancy)
 
 
 def _novelty(
@@ -1279,7 +1336,7 @@ def _novelty(
         "n_novel_sites": len(c.novel_sites),
         "n_novel_sites_difficult": len(difficult.novel_sites) if difficult is not None else 0,
         "n_novel_calls": int(c.novel.sum()),
-        "n_known_variants": len(provider.known),
+        "n_known_variants": provider.n_known(),
     }
 
 
@@ -1536,7 +1593,7 @@ def _window_table(
     main bases, left out below ``MIN_WINDOW_TARGET_BP`` of them, and rows
     gain ``main_bp``; an exome's ``target_bp`` is its main target bases.
 
-    With ``known_filtered`` in ``config``, rows also give the share of the
+    When ``config.known`` records gnomAD's filtered variants, rows also give the share of the
     window's calls at variants gnomAD filtered (``filtered``) and at
     variants it lacks (``absent``). Against gnomAD, they then also give
     ``ratio_pass`` and ``flag_pass``: the same with those calls left out,
@@ -1571,7 +1628,7 @@ def _window_table(
         density = counts / np.array([target_bp[k] for k in keys], dtype=float) if per_base else counts
         median = float(np.median(density)) if len(density) else 0.0
         ratio = density / median if median else np.zeros(len(keys))
-    status = config.known_filtered is not None
+    status = config.known is not None and config.known.has_filtered
     rows = []
     for i, key in enumerate(keys):
         chrom, idx = key

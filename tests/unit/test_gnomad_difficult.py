@@ -52,7 +52,7 @@ def test_main_sums_leave_out_difficult_sites(regions):
     outside = [s for s in sites if not _in(regions, s)]
     # The same bundle built from main sites only, over main bases.
     ref = build_provider(outside, {"afr": 0.5, "nfe": 0.5}, main)
-    assert split.meta["bundle_version"] == BUNDLE_VERSION == 9
+    assert split.meta["bundle_version"] == BUNDLE_VERSION == 10
     assert split.meta["callable_mb"] == pytest.approx(main.autosome_mb) == pytest.approx(2.0 - 0.3)
     assert split.meta["territory_autosome_mb"] == pytest.approx(main.autosome_mb)
     assert split.meta["n_sites"] == ref.meta["n_sites"]
@@ -64,8 +64,8 @@ def test_main_sums_leave_out_difficult_sites(regions):
     assert split.nonref_per_mb_by_contig() == pytest.approx(ref.nonref_per_mb_by_contig())
     assert split.novel_per_mb == pytest.approx(ref.novel_per_mb)
     # Difficult sites stay known, so novelty and gnomAD status work everywhere.
-    assert len(split.known) == len(sites)
-    assert len(split.filtered) == 1
+    assert split.n_known() == len(sites)
+    assert split.index.counts()["filtered"] == 1
     assert split.meta["difficult"]["fingerprint"] == regions.bundle_fingerprint()
     assert split.meta["difficult"]["sources"] == list(regions.sources)
 
@@ -108,7 +108,7 @@ def test_region_sums_per_person(regions, tmp_path):
     assert expected["bins"] == pytest.approx(bins)
     assert provider.nonref_by_region("afr")["regions"]["segdup"] == pytest.approx(afr_segdup)
     # Saved and loaded, the same.
-    path = str(tmp_path / "g.json")
+    path = str(tmp_path / "g")
     provider.save(path)
     loaded = GnomadProvider.load(path)
     for part in ("regions", "intervals", "bins"):

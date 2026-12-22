@@ -128,7 +128,11 @@ population looks like ask an `ExpectationProvider`. Two providers exist:
 carrier histogram by hypergeometric subsampling, and `expectations.gnomad`
 projects gnomAD's per-group AC, AN and nhomalt to the cohort's size and
 ancestry mix (docs/expectations/gnomad.md). `expectations.base.load_provider`
-opens either kind of bundle. `stats.sfs_fit` holds the shape, scale and
+opens either kind of bundle. A gnomAD bundle's variants live in
+`expectations.variant_index` (by position, one zstd block decoded at a
+time, docs/decisions/0031); the scan asks it, through
+`RunConfig.known`, whether each variant is in gnomAD and whether gnomAD
+filtered it. `stats.sfs_fit` holds the shape, scale and
 error fits of a carrier spectrum against an expectation, as pure functions.
 
 ## Where to change things

@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from vcq.config import RunConfig
-from vcq.expectations.known import variant_key
 from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
 from vcq.scan.sketch import Pedigree, families
 from vcq.scan.tallies import RegionTallies, bin_width, flat_index, lookup
@@ -195,9 +194,9 @@ class Counters:
         Contig to per-sample non-reference genotype counts.
     chrom_novel, chrom_gnomad_filtered
         Contig to per-sample non-reference genotype counts at variants
-        absent from ``RunConfig.known``, and at variants in
-        ``RunConfig.known_filtered`` (gnomAD failed them). Empty without
-        those sets (docs/decisions/0022).
+        absent from ``RunConfig.known``, and at variants it says gnomAD
+        filtered (``has_filtered``). Empty without those sets
+        (docs/decisions/0022).
     chrom_het, chrom_homalt
         Contig to per-sample het and hom-alt counts on the autosomes (for a
         delete-one-contig jackknife of each sample's heterozygosity).
@@ -214,7 +213,7 @@ class Counters:
         ``(contig, window)`` to ``[sites, non-reference genotypes, those at
         variants gnomAD filtered, those at variants gnomAD lacks]`` summed
         over all samples; the genotype count is what exposes dropout. The
-        last two stay zero without ``RunConfig.known_filtered`` and
+        last two stay zero without ``RunConfig.known.has_filtered`` and
         ``RunConfig.known`` (docs/decisions/0023).
     kb_sites
         ``(contig, Mb)`` (``pos // 1_000_000``) to an int64 array of 1,000 site
@@ -614,10 +613,9 @@ class Accumulator:
         known = self.config.known
         novel = gnomad_filtered = False
         if known is not None:
-            vkey = variant_key(site.chrom, site.pos, site.ref, site.alt)
-            novel = not known.contains_key(vkey)
-            filtered = self.config.known_filtered
-            gnomad_filtered = not novel and filtered is not None and filtered.contains_key(vkey)
+            in_panel = known.status(site.chrom, site.pos, site.ref, site.alt)
+            novel = in_panel == 0
+            gnomad_filtered = in_panel == 2
             status = c.chrom_novel if novel else (c.chrom_gnomad_filtered if gnomad_filtered else None)
             if status is not None:
                 if site.chrom not in status:

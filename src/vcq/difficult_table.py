@@ -123,7 +123,7 @@ def difficult_table(
     provider
         Expectations bundle or ``None``. A gnomAD bundle with per-region sums
         (``nonref_by_region``) gives the ``gnomAD`` reference; with its
-        filtered variants (``provider.filtered``) the table also gives the
+        filtered variants (``provider.variant_lookup().has_filtered``) the table also gives the
         shares of calls at gnomAD-filtered and absent variants and
         ``ratio_pass``.
     ancestry
@@ -181,7 +181,8 @@ def difficult_table(
     if not sampled and n > 0 and hasattr(provider, "nonref_by_region"):
         mix = provider.nonref_by_region()
     reference = GNOMAD if mix is not None else MAIN_SLICE
-    status = getattr(provider, "filtered", None) is not None
+    lookup = provider.variant_lookup() if hasattr(provider, "variant_lookup") else None
+    status = lookup is not None and lookup.has_filtered
     expected_mix = _sum_by_key(mix["bins"], run_cores) if mix is not None else {}
 
     # The main slice. Its PAR calls (none when the PAR is a difficult category)

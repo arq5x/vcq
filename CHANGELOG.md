@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **gnomAD bundles are folders of compact files (bundle version 10,
+  decision 0031, proposed).** `vcq bundle gnomad --out` now names a folder:
+  `bundle.json` (metadata, and every other file with its size and SHA-256),
+  `core.npz` (the frequency grid as integer counts and `float32` mean
+  frequencies, and the large sums) and `sites/<contig>.sites` (every
+  gnomAD variant by position, with a 16-bit allele-and-status word,
+  compressed with zstd in 1 Mb blocks). Occupancy is read from those
+  positions, so the `.occupancy.npz` file is gone. On the Agilent V8 exome
+  bundle: 73 MB against 281 MB. On gnomAD v4.1 genomes chr22: 15 MB for
+  9.77 million variants, which scales to about 0.7 GB for a whole genome
+  (about 7 GB in version 9). A run with the version 10 exome bundle gave the same report as
+  version 9 on the 2,921-sample exome callset, except one absent indel
+  whose allele code matched a gnomAD indel at the same position (88,030
+  novel sites against 88,031) and estimates moved in about the 8th digit.
+  Versions 2 to 9 still load; vcq writes only version 10. A `--out` ending
+  in `.json` is refused. New dependency `zstandard`, on Python below 3.14
+  only.
+- **`vcq bundle gnomad --threads N`** reads the sites in parts of about
+  20 Mb in parallel and merges them (`BundleAccumulator`; the merge equals
+  one pass). The exome bundle took 299 s with 8 workers, against 1,343 s
+  in one process. `RunConfig.known` is now any lookup with `status()`
+  (a version 10 `VariantIndex`, or `KeyLookup` over version 4-9 keys);
+  `RunConfig.known_filtered` is gone (internal API).
+- **`scripts/gnomad_bundle/`** builds bundles from the public gnomAD
+  release: `extract.sh` streams and slims each chromosome in parallel
+  chunks (chr22 of v4.1 genomes: 2 min 37 s, 377 MB), `build.sh` runs
+  every step, and `slurm.sh` submits it to a cluster.
+
 - **The PED file is checked, and parent links join families** (decision
   0030). Problems in the file itself (a parent under another family ID, a
   parent whose sex contradicts their role, a duplicated ID, a loop, a parent

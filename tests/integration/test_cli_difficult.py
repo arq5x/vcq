@@ -160,7 +160,8 @@ def test_bundle_gnomad_passes_difficult_and_split(monkeypatch, tmp_path, flags, 
 
     class Stub:
         meta = {"contigs": ["1"], "missing_contigs": [], "territory_autosome_mb": 1.0, "has_total": True}
-        known = None
+        def n_known(self):
+            return 0
 
         def save(self, path):
             pass
@@ -170,7 +171,7 @@ def test_bundle_gnomad_passes_difficult_and_split(monkeypatch, tmp_path, flags, 
         return Stub()
 
     monkeypatch.setattr("vcq.api.gnomad_bundle", fake)
-    assert main(["bundle", "gnomad", "--sites", "x.vcf.gz", "--out", str(tmp_path / "o.json"), *flags]) == 0
+    assert main(["bundle", "gnomad", "--sites", "x.vcf.gz", "--out", str(tmp_path / "o"), *flags]) == 0
     assert (seen["difficult"], seen["split"]) == expect
 
 

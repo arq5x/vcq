@@ -128,7 +128,7 @@ class RegionTallies:
         hom-alt genotype calls in each region.
     filtered, absent
         Shape ``(n_regions, n_samples)``: those non-reference calls at
-        variants gnomAD filtered (``RunConfig.known_filtered``) and at
+        variants gnomAD filtered (``RunConfig.known``, ``has_filtered``) and at
         variants gnomAD lacks (``RunConfig.known``); zero without them.
     ti_tv
         Shape ``(n_regions, 2)``: non-reference calls at SNV transitions and
