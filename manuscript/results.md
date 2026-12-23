@@ -39,9 +39,6 @@ weak contrast outside difficult regions.
 
 ## Open
 
-- `sharing` disagrees with `transmission` on all variants and sits at its
-  recall limit on PASS. Suspected, not shown: background sharing within an
-  ancestry group in a five-ancestry cohort.
 - `transmission` finds about 5% of PASS singletons false; `titv` and
   `allele_fraction` find almost none. The excess that is not inherited has
   a low allele fraction (mostly 0.1 to 0.4) and is 58% transitions, between
@@ -49,3 +46,54 @@ weak contrast outside difficult regions.
   errors and real mutations acquired in the cell lines the DNA came from.
 - `allele_fraction` misses that low-fraction excess. It used an assumed
   error shape, because there was no chrX to learn one from.
+
+## One ancestry at a time (PASS)
+
+`one_ancestry.sh`: each superpopulation alone, and MIXED, whole families
+drawn at random from all five, as the control for cohort size.
+
+| cohort | samples | trios | recall, `sharing` | false per Mb, `sharing` | false per Mb, `transmission` | false share of singletons, `transmission` | singletons per Mb |
+|---|---|---|---|---|---|---|---|
+| all | 3,202 | 601 | 100% (at its limit) | 0.31 (0.26 to 0.36) | 0.31 (0.24 to 0.37) | 4.9% | 6.23 |
+| MIXED | 640 | 115 | 100% (at its limit) | 0.59 (0.34 to 0.83) | 0.73 (0.48 to 0.99) | 5.7% | 12.93 |
+| AFR | 893 | 201 | 96.6% | 0.30 (0.19 to 0.41) | 0.84 (0.65 to 1.07) | 9.7% | 8.65 |
+| AMR | 490 | 137 | 95.5% | 0.00 (0.00 to 0.05) | 0.22 (0.00 to 0.72) | 1.8% | 11.99 |
+| EAS | 585 | 72 | 94.8% | 0.13 (0.00 to 0.34) | 0.80 (0.49 to 1.08) | 9.0% | 8.83 |
+| EUR | 633 | 107 | 93.4% | 0.44 (0.20 to 0.67) | 1.07 (0.71 to 1.41) | 13.6% | 7.82 |
+| SAS | 601 | 84 | 94.3% | 0.06 (0.00 to 0.22) | 0.71 (0.51 to 0.91) | 7.9% | 9.00 |
+
+**Mixed ancestry breaks the recall of `sharing`.** It is at its limit in
+both mixed cohorts and below it in all five single ones, so cohort size is
+not the cause. `sharing_background.py` (3 Mb, parent-child pairs) shows how:
+the chance of sharing not by descent is subtracted with the whole cohort's
+allele frequency. Recall is 102% that way and 97.2% with the frequency in
+the pair's own superpopulation; for AFR pairs, 105% and 98.1%.
+
+**It is not the only problem.** In single-ancestry cohorts `sharing` reads
+below `transmission`, clearly so in AFR, EAS, EUR and SAS. Their agreement
+on the full PASS cohort is therefore probably a coincidence. Its recall (93
+to 97%) is also below that of `transmission` (98 to 99%), and a recall that
+reads low hides false calls. Its "rare" sites are assumed real, but without
+the filter, alleles with 33 to 160 carriers outside the family give 76 to
+85% recall in the non-AFR groups, so some are repeated errors or poorly
+called sites.
+
+**The false-call rate depends on cohort size.** `transmission` counts false
+calls among singletons only. MIXED has twice the singletons per Mb of the
+full cohort with about the same false share, so its rate is 2.4 times as
+high for the same calls. `cohort_size.py` (20 Mb) splits MIXED singletons by
+how many unrelated people in the rest of the full cohort carry the allele:
+
+| carriers elsewhere | informative | reach the child |
+|---|---|---|
+| 0 | 32,895 | 0.474 (+-0.005) |
+| 1 | 10,788 | 0.480 (+-0.009) |
+| 2 to 5 | 15,727 | 0.467 (+-0.008) |
+| 6 to 20 | 7,479 | 0.495 (+-0.011) |
+
+Common variants: 0.496. Alleles seen in 1 to 5 other people fall short about
+as much as those seen in none, so many of the uninherited calls recur. The
+full cohort does not count these, because they are not singletons there.
+Rates from cohorts of different sizes cannot be compared directly. New
+mutations in one person's cell line do not explain calls that recur;
+alleles the child has but that were missed there could also contribute.

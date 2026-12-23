@@ -1,14 +1,16 @@
 """Run vcq on one 1000 Genomes chromosome, with ancestry and relatedness from genome-wide sites.
 
-    python manuscript/pilot.py DATA_DIR NAME CALLSET.bcf BUNDLE [--threads N]
+    python manuscript/pilot.py DATA_DIR NAME CALLSET.bcf BUNDLE [--threads N] [--sites SITES.bcf]
 
 vcq reads ancestry and relatedness from ~24,000 sites across the genome and
 skips both when a run is restricted to one chromosome. Here they are read
 from ``DATA_DIR/panel_sites.bcf`` (``fetch_panel_sites.sh``) instead of from
-the callset. Nothing else in vcq is changed. Because this replaces one of
+the callset (``--sites`` names another file, for a subset of the samples).
+Nothing else in vcq is changed. Because this replaces one of
 vcq's inputs, the report's record of the command does not mention it.
 
-Writes the report to ``DATA_DIR/runs/NAME/``.
+Writes the report, and the pedigree and groups of the callset's samples, to
+``DATA_DIR/runs/NAME/``.
 """
 
 from __future__ import annotations
@@ -21,10 +23,13 @@ from vcq import api
 from vcq.scan import reader
 
 
-def write_inputs(data: str) -> tuple[str, str]:
-    """The PED file and the groups table, from the project's own sample tables."""
+def write_inputs(data: str, out_dir: str, samples: list[str]) -> tuple[str, str]:
+    """The PED file and the groups table of ``samples``, from the project's own sample tables."""
+    keep = set(samples)
     rows = [line.split() for line in open(os.path.join(data, "pedigree_info.txt"))][1:]
-    ped, groups = os.path.join(data, "samples.ped"), os.path.join(data, "groups.tsv")
+    rows = [row for row in rows if row[0] in keep]
+    os.makedirs(out_dir, exist_ok=True)
+    ped, groups = os.path.join(out_dir, "samples.ped"), os.path.join(out_dir, "groups.tsv")
     with open(ped, "w") as out:
         for sample, father, mother, sex in rows:
             out.write(f"{sample}\t{sample}\t{father}\t{mother}\t{sex}\t-9\n")
@@ -40,10 +45,12 @@ def write_inputs(data: str) -> tuple[str, str]:
     return ped, groups
 
 
-def run(data: str, name: str, callset: str, bundle: str, threads: int = 8) -> vcq.RunResult:
+def run(data: str, name: str, callset: str, bundle: str, threads: int = 8,
+        sites: str | None = None) -> vcq.RunResult:
     """One vcq run whose ancestry and relatedness come from the genome-wide sites."""
-    ped, groups = write_inputs(data)
-    sites = os.path.join(data, "panel_sites.bcf")
+    out = os.path.join(data, "runs", name)
+    ped, groups = write_inputs(data, out, reader.sample_names(callset))
+    sites = sites or os.path.join(data, "panel_sites.bcf")
     if reader.sample_names(sites) != reader.sample_names(callset):
         raise ValueError("panel_sites.bcf and the callset list different samples, or in another order")
     original = api._relatedness_and_ancestry
@@ -57,7 +64,6 @@ def run(data: str, name: str, callset: str, bundle: str, threads: int = 8) -> vc
                          label=name, chroms=["chr22"])
     finally:
         api._relatedness_and_ancestry = original
-    out = os.path.join(data, "runs", name)
     result.write(out)
     return result
 
@@ -69,6 +75,7 @@ if __name__ == "__main__":
     parser.add_argument("callset")
     parser.add_argument("bundle")
     parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--sites", help="genome-wide panel sites (default DATA_DIR/panel_sites.bcf)")
     a = parser.parse_args()
-    for e in run(a.data, a.name, a.callset, a.bundle, a.threads).estimates:
+    for e in run(a.data, a.name, a.callset, a.bundle, a.threads, a.sites).estimates:
         print(f"{a.name}\t{e.estimator}\t{e.quantity}\t{e.value:.4g}\t{e.low:.4g}\t{e.high:.4g}")
