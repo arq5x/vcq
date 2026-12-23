@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import sys
 
 from vcq import __version__
@@ -327,7 +328,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
+    args.typed = shlex.join(["vcq", *argv])
     try:
         return _dispatch(args)
     except UsageError as err:
@@ -354,6 +357,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                      assay=args.assay, targets=args.targets, padding=args.padding,
                      reference=args.reference, difficult=args.difficult, split=_split(args),
                      groups=args.groups, progress=progress)
+        result.provenance["command"] = args.typed
         with progress.step("write report"):
             result.write(args.out)
         print(result.summary())

@@ -37,7 +37,7 @@ def test_exome_rates_use_target_mb(exome_run, genome_run):
     assert r.meta["n_off_target"] > 0
     assert r.meta["n_sites"] + r.meta["n_off_target"] == genome_run.meta["n_sites"]
     assert r.meta["territory"]["targets"] == "t.bed" and r.meta["territory"]["padding"] == 0
-    assert r.to_dict()["schema_version"] == 21
+    assert r.to_dict()["schema_version"] == 22
     # The genome run of the same file reports its assay and no off-target sites.
     assert genome_run.meta["assay"] == "genome" and genome_run.meta["n_off_target"] == 0
     assert genome_run.meta["territory"]["assay"] == "genome"

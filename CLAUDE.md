@@ -151,6 +151,13 @@ ruff check src tests && ruff format --check src tests
   Mann-Whitney U on per-sample values, bootstrap Wald and z tests on
   error fractions, Benjamini-Hochberg within the grouping.
 
+- Every report records what was run (decision 0036, schema 22,
+  `src/vcq/provenance.py`): version and commit, command, inputs, settings,
+  at the top of the Summary tab. Every plot, table and answer in the report
+  opens in plain words and works an example with numbers, for readers from
+  first-year graduate students to experts; `tests/report_docs.js` enforces
+  it.
+
 ## What the prototype has not seen
 
 Much real data. Accuracy is validated on `vcq.simulate` output only. Two

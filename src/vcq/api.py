@@ -24,7 +24,7 @@ from itertools import islice
 
 import numpy as np
 
-from vcq import __version__, headline
+from vcq import __version__, headline, provenance
 from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.difficult_table import difficult_table
@@ -205,12 +205,14 @@ def run(
         split (with the shipped regions only, such a bundle turns the split
         off with a warning).
     """
+    arguments = dict(locals())  # before any other name is bound
     check_assay(assay, targets, padding, mode)
     if reference and not controls:
         warnings.warn("vcq: --reference is used only with --controls; ignoring it", stacklevel=2)
     # Opened before the scan: a missing index should not cost a full scan.
     fasta = Fasta(reference) if reference and controls else None
     started = time.time()
+    record = provenance.record(run, arguments)
     config = RunConfig(genome=BUILDS[build], threads=threads, window=window, check_pedigree=peddy)
     if chroms is not None:
         chroms = _check_chroms(chroms, reader.contig_names(vcf), config.genome)
@@ -493,6 +495,7 @@ def run(
         groups=group_table(sample_groups, counters, ped, sample_rows, estimates, autosome_mb)
         if mode != "sketch" and autosome_mb > 0
         else {"status": "off", "reason": "sketch mode" if mode == "sketch" else "no autosomal territory"},
+        provenance=record,
         _extra=extra,
     )
     run_result.headline = headline.build(run_result.to_dict())

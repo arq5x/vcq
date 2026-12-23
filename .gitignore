@@ -22,3 +22,5 @@ dist/
 /*.bcf.csi
 /*.html/
 /*.bed
+# pedigrees hold participant data: never commit one from the repository root
+/*.ped

@@ -122,7 +122,11 @@ from vcq.scan.difficult import CATEGORIES
 #: ``tests`` (differences between groups with p and Benjamini-Hochberg q
 #: values, decision 0035); spectrum shares gain ``_low``/``_high`` and
 #: ``transmission_by_class`` rows ``low``/``high``; ``group_tests.tsv``.
-SCHEMA_VERSION = 21
+#: 22: ``provenance``, what was run (:func:`vcq.provenance.record`,
+#: decision 0036): code version and commit, library versions, start time,
+#: directory, command, input files and settings. ``None`` for results built
+#: outside :func:`vcq.run`.
+SCHEMA_VERSION = 22
 
 
 @dataclass
@@ -175,6 +179,9 @@ class RunResult:
     groups
         Results for the cohort and for each group of samples
         (:func:`vcq.groups.group_table`). Added in schema 20.
+    provenance
+        What was run: version, command, inputs and settings
+        (:func:`vcq.provenance.record`). Added in schema 22.
     """
 
     label: str
@@ -194,6 +201,7 @@ class RunResult:
     novel: dict | None = None
     headline: dict | None = None
     groups: dict | None = None
+    provenance: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -223,6 +231,7 @@ class RunResult:
             "novel": self.novel,
             "headline": self.headline,
             "groups": self.groups,
+            "provenance": self.provenance,
         }
 
     # --------------------------------------------------------------- output

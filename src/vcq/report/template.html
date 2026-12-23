@@ -102,6 +102,18 @@
   .answer dd .also { color:var(--muted); font-size:14px; margin-top:2px; }
   .answer dd ul { margin:0; padding-left:1.1em; }
   .is-hidden { display:none; }
+  details > summary { cursor:pointer; color:var(--petrol); font:500 13.5px var(--font); }
+  .terms { margin:0 0 var(--s4); }
+  .terms dl { margin:var(--s3) 0 0; display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:var(--s3) var(--s5); }
+  .terms dt { font-weight:600; font-size:14px; }
+  .terms dd { margin:0; font-size:14px; color:var(--muted); }
+  .est details { margin-top:var(--s3); font-size:13px; line-height:1.5; }
+  .est details p { margin:var(--s2) 0; }
+  .est details i { color:var(--muted); }
+  .est .code { font:400 12px var(--mono, monospace); color:var(--muted); }
+  .run-record pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+  .run-record table { font-size:13.5px; }
+  .run-record td, .run-record th { overflow-wrap:anywhere; }
   @media (max-width:640px) { .answer { grid-template-columns:1fr; } }
 
   /* Findings and notices. */
@@ -161,10 +173,17 @@
          background:var(--bg); border:1px solid var(--line-strong); border-radius:var(--radius); box-shadow:0 10px 30px rgba(20,24,30,.14);
          padding:var(--s3) var(--s4); font-size:13.5px; line-height:1.55; color:var(--ink); text-align:left; }
   .docwrap.tbl .doc { left:0; right:auto; }
+  .docslot > .dochead { justify-content:flex-start; margin:0; }
+  .docslot .info { margin-left:calc(-1 * var(--s2)); }
+  .docslot .doc { left:0; right:auto; letter-spacing:normal; text-transform:none; font-family:var(--font); font-weight:400; }
   .dochead:hover .doc, .dochead:focus-within .doc, .dochead.pinned .doc { display:block; }
   .doc h4 { margin:0 0 var(--s2); font:500 15px var(--display); }
   .doc p { margin:var(--s2) 0; }
   .doc .lbl { font-weight:600; }
+  .doc ul { margin:var(--s1) 0 var(--s3); padding-left:1.2em; }
+  .doc li { margin:var(--s1) 0; }
+  .doc ul.steps { list-style:none; padding-left:0; }
+  .doc i { color:var(--muted); }
   .doc .src { color:var(--muted); font-size:12.5px; border-top:1px solid var(--line); padding-top:var(--s2); margin-top:var(--s3); }
 
   @media (max-width:640px) {
@@ -197,17 +216,39 @@
 <div class="flagwrap" id="redflags"></div>
 <nav aria-label="Report sections"><div class="in" id="nav" role="tablist"></div></nav>
 <main>
+  <details class="terms"><summary>Key terms used in this report</summary>
+    <dl>
+      <div><dt>Variant, genotype</dt><dd>A variant is a place where a genome differs from the reference sequence. Each person has two copies of each chromosome (males have one X). Their genotype says how many copies carry the variant.</dd></div>
+      <div><dt>Het, hom-alt, non-reference call</dt><dd>Heterozygous (het): one copy carries the variant. Homozygous alternate (hom-alt): both do. A non-reference call is either one.</dd></div>
+      <div><dt>False positive, false call</dt><dd>A call that is not real: the sample does not have that variant.</dd></div>
+      <div><dt>Sensitivity, recall</dt><dd>The share of real non-reference genotypes that were called. 98% means 2 in 100 were missed.</dd></div>
+      <div><dt>Per Mb</dt><dd>Per megabase, one million bases of DNA. Rates per Mb can be compared between a genome and an exome.</dd></div>
+      <div><dt>Singleton</dt><dd>A variant found in only one of the unrelated people. Most random errors look like singletons.</dd></div>
+      <div><dt>Unrelated set</dt><dd>The samples left after removing children and other close relatives. Variant frequencies are counted in it.</dd></div>
+      <div><dt>Trio</dt><dd>A child and both parents.</dd></div>
+      <div><dt>95% interval</dt><dd>The range that would contain the true value about 95 times in 100 if only chance were at work. It does not cover a wrong assumption.</dd></div>
+      <div><dt>SNV, indel</dt><dd>A single-letter change; an insertion or deletion of letters.</dd></div>
+      <div><dt>Ti/Tv</dt><dd>Transitions (A↔G, C↔T) divided by transversions (all other single-letter changes): about 2.0 to 2.1 for real variants across the genome, 0.5 for random errors.</dd></div>
+      <div><dt>Allele fraction, allele balance</dt><dd>The share of sequencing reads that show the variant: about half at a real het.</dd></div>
+      <div><dt>gnomAD, reference panel, bundle</dt><dd>gnomAD is a public catalogue of variants from a very large number of people. vcq reads what it needs from it as a file called a bundle, and uses it to predict what a cohort of this size and ancestry should look like. PASS variants met gnomAD's own quality checks; filtered ones did not.</dd></div>
+      <div><dt>Frequency spectrum</dt><dd>How many variants are carried by one person, by two, by three, and so on.</dd></div>
+      <div><dt>Model-free, model-dependent</dt><dd>A model-free method relies only on facts such as inheritance. A model-dependent one also assumes that the cohort resembles a reference population.</dd></div>
+    </dl>
+  </details>
 
   <section id="tab-summary">
+    <h2>What was run?</h2>
+    <div class="run-record" id="run_record"></div>
     <h2>How accurate is this callset?</h2>
     <p class="lead" id="summary_cohort"></p>
+    <div class="docslot" id="summary_cohort_doc"></div>
     <div id="summary_note"></div>
     <dl class="answers" id="summary_answers">
-      <div class="answer" id="summary_precision_row"><dt>False calls per sample</dt><dd id="summary_precision"></dd></div>
-      <div class="answer" id="summary_recall_row"><dt>Missed calls</dt><dd id="summary_recall"></dd></div>
-      <div class="answer" id="summary_spectrum_row"><dt>Frequency spectrum</dt><dd id="summary_spectrum"></dd></div>
-      <div class="answer" id="summary_not_measured_row"><dt>Not measured</dt><dd id="summary_not_measured"></dd></div>
-      <div class="answer" id="summary_flags_row"><dt>Red flags</dt><dd id="summary_flags"></dd></div>
+      <div class="answer" id="summary_precision_row"><dt id="summary_precision_doc">False calls per sample</dt><dd id="summary_precision"></dd></div>
+      <div class="answer" id="summary_recall_row"><dt id="summary_recall_doc">Missed calls</dt><dd id="summary_recall"></dd></div>
+      <div class="answer" id="summary_spectrum_row"><dt id="summary_spectrum_doc">Frequency spectrum</dt><dd id="summary_spectrum"></dd></div>
+      <div class="answer" id="summary_not_measured_row"><dt id="summary_not_measured_doc">Not measured</dt><dd id="summary_not_measured"></dd></div>
+      <div class="answer" id="summary_flags_row"><dt id="summary_flags_doc">Red flags</dt><dd id="summary_flags"></dd></div>
     </dl>
     <div id="summary_views">
       <div id="summary_spectrum_block">
@@ -315,13 +356,15 @@
   </section>
 
   <section id="tab-error-profiles">
+    <h2>How often is this callset wrong, and how do we know?</h2>
+    <p class="lead">Nobody knows which calls are wrong, so vcq asks several independent questions whose answers differ for real variants and for errors: do children inherit them, do relatives share them, do the sequencing reads look right? Each card is one such method. Open a card to see how its number was calculated.</p>
     <div id="cards"></div>
     <ul class="notes" id="verdicts"></ul>
-    <h2>Do the estimators agree?</h2>
-    <p class="lead">Each row is an independent estimator with its 95% interval. Overlapping intervals mean methods with different assumptions reach the same answer; a lone outlier points to an assumption that fails on this callset.</p>
+    <h2>Do the methods agree?</h2>
+    <p class="lead">Each row is one method, with a bar for its 95% interval. When the bars overlap, methods that rest on different evidence give the same answer, which is the best support an answer can have. When one sits apart, something it assumes may not hold for this callset.</p>
     <div class="grid2"><div class="plot" id="agree_fp"></div><div class="plot" id="agree_sens"></div></div>
     <h2>Every estimate</h2>
-    <p class="lead">Each estimator says in its note what it assumed and when not to trust it.</p>
+    <p class="lead">fp_per_mb is false calls per sample per million bases; sensitivity is the share of real genotypes that were called. The note says what each method assumed and when not to trust it.</p>
     <div class="scroll"><table id="est_table"></table></div>
     <div id="skipped"></div>
     <div id="direct_block">
@@ -334,7 +377,7 @@
     </div>
     <div id="trio_block">
     <h2>Do parental variants reach the children?</h2>
-    <p class="lead">Each point is a trio. Common variants should transmit about half the time (less if the child's calls are incomplete). Singletons private to one parent transmit less often when some of them are errors.</p>
+    <p class="lead">A parent passes on each of their two gene copies half the time. So a real variant that one parent carries once should reach the child about half the time, less if some of the child's calls are missing. A false call in a parent never does, so singletons reach the child less often than common variants when some of them are errors. Each point is a trio (a child and both parents).</p>
     <div class="plot" id="trio" style="min-height:420px"></div>
     <h2>Which kinds of site are not transmitted?</h2>
     <p class="lead">The same rates by class of site, all trios pooled. Alleles that share their position with another record (split multi-allelic records, often repeats) can carry most of the deficit.</p>
@@ -392,6 +435,8 @@ const fmtRate = x => x == null || Number.isNaN(x) ? '–' : Math.abs(x) < 0.1 &&
 const R = () => DATA[cur];
 const est = (r, name, q) => r.estimates.find(e => e.estimator === name && (!q || e.quantity === q));
 // An estimate built on singletons from a callset that has lost them (decision 0019).
+const nameCase = t => t.startsWith('gnomAD') ? t : t[0].toUpperCase() + t.slice(1);  // gnomAD keeps its small g
+const plainName = e => e.label ? nameCase(e.label) : e.estimator;
 const caveated = e => !!(e.details && e.details.singletons_flagged);
 // Notes in reports made before schema 8 speak of pooling into a score; the
 // report shows no score, so that wording becomes a plain caveat.
@@ -500,23 +545,140 @@ const plotConfig = id => Object.assign({}, CFG, {
 // the theory behind it and where it fails. tests/report_docs.js fails if an
 // id that is drawn or tabulated has no entry. Keep this in step with
 // docs/estimators/*.md; it restates them, it is not a second source of truth.
+// How each method works, one line and one example each; shared by every entry
+// that lists methods. The examples are made-up round numbers.
+const FP_HOW = {
+  transmission: '<b>Transmission in trios.</b> Take variants found in only one unrelated person, a parent whose partner lacks them. A real one reaches a child half the time; a false one never does. False share = 1 − (rate at which these reach the child ÷ the same rate for common variants, which are nearly all real). <i>Example: 49% against 50% gives 1 − 0.49/0.50 = 2% false. 2% × 25,000 = 500 false calls.</i>',
+  allele_fraction: '<b>Allele balance of rare hets.</b> In a real heterozygote about half the reads carry the variant; in a false one usually far fewer. The spread of read shares at singletons is fitted as a mix of two shapes: the cohort\'s common hets (real) and an error shape. The false share is the size of the error part. <i>Example: the best mix is 99% real shape and 1% error shape. 1% × 25,000 = 250 false calls.</i>',
+  titv: '<b>Ti/Tv of singletons.</b> About two thirds of real single-base changes are transitions (A↔G, C↔T), but only one third of random errors are. False share = (expected − observed) ÷ (expected − 1/3), where expected is gnomAD\'s transition share for singletons, or this cohort\'s common variants without a suitable bundle. <i>Example: 67.0% expected, 66.5% observed gives 0.5 ÷ 33.7 = 1.5% false. 1.5% × 25,000 = about 370 false calls.</i>',
+  sharing: '<b>Concordance in duplicates and relatives.</b> Relatives share a known fraction of real rare variants: all for duplicates, half for parent and child or siblings, a quarter for second-degree pairs. False calls are not shared. False share = 1 − (sharing seen ÷ sharing expected, after allowing for missed calls), over variants no one outside the family carries. <i>Example: with 98% recall a parent and child should share 0.5 × 0.98 = 49%; they share 48%. 1 − 0.48/0.49 = 2% false. With 25,000 such calls each, about 500 are false.</i>',
+  spectrum: '<b>gnomAD frequency-spectrum fit.</b> gnomAD predicts how many sites per Mb should be carried by 1, 2, 3 or more people. After fitting for missed calls, extra sites carried by one person are false calls. False calls per person per Mb = extra singleton sites per Mb ÷ people. <i>Example: 200 people, 2,000 singleton sites per Mb predicted, 2,040 seen. 40 ÷ 200 = 0.2 per Mb, × 2,500 Mb = 500 false calls.</i>',
+  rarefaction: '<b>gnomAD discovery curve.</b> As people are added, new real variants become rarer, but each person brings the same number of new false ones. The steady extra per person, beyond gnomAD\'s predicted curve, is the false-call rate. <i>Example: 200 people should show 8,000 distinct sites per Mb and show 8,040. 40 ÷ 200 = 0.2 per Mb, × 2,500 Mb = 500 false calls.</i>',
+  hemizygous: '<b>Hemizygous X calls.</b> Males have one X, so outside the pseudoautosomal regions a call saying a male carries two different X alleles must be wrong. False calls per Mb = such calls ÷ Mb of X, averaged over males. <i>Example: 15 heterozygous calls over 150 Mb of X is 0.10 per Mb.</i>',
+};
+const RECALL_HOW = {
+  controls: '<b>Positive controls.</b> Known variants are looked up in the callset. Recall = found ÷ scored. <i>Example: 47 of 50 found is 94%.</i>',
+  transmission: '<b>Transmission in trios.</b> Take common variants where one parent has one copy and the other has none. The child should have it half the time; a lower rate means calls are missed. Recall = 2 × the rate seen, capped at 100%. <i>Example: 49,000 of 100,000 reach the child, 49%. 2 × 49% = 98%.</i>',
+  sharing: '<b>Concordance in duplicates and relatives.</b> For rare variants that a few people outside the family also carry, so almost surely real: recall = (shared − shared by chance) ÷ (number × the fraction relatives should share). <i>Example: of 10,000 in a parent, the child has 4,950, about 50 of them by chance. 4,900 ÷ (10,000 × 0.5) = 98%.</i>',
+  spectrum: '<b>gnomAD frequency-spectrum fit.</b> Missing calls at random changes the spectrum in a known way: a variant carried by one person disappears when that call is missed, and one carried by two looks like a singleton when either is. The miss rate that best turns gnomAD\'s spectrum into the cohort\'s is found; recall = 1 − miss rate. <i>Example: a miss rate of 2.5% fits best, so recall is 97.5%.</i>',
+  rarefaction: '<b>gnomAD discovery curve.</b> Count the distinct variant sites found in 1, 2, 3 or more people. When a share of calls is missed, fewer sites are found than gnomAD predicts, most clearly in a single person. The miss rate that best explains the shortfall is found; recall = 1 − miss rate. <i>Example: gnomAD predicts 1,600 sites per Mb in one person and 1,568 are seen. 1,568 ÷ 1,600 = 98%.</i>',
+};
+const FP_INTRO = 'Method examples use made-up round numbers: a sample with 25,000 singletons (variants found in no other unrelated person), 10 per Mb over 2,500 Mb.';
+const FP_METHODS = {intro: FP_INTRO, items: Object.entries(FP_HOW).filter(([k]) => k !== 'hemizygous').map(([, v]) => v)};
+const RECALL_METHODS = {items: Object.values(RECALL_HOW)};
+// The same arithmetic with the report's own numbers. Nothing is estimated
+// here: every factor is read from the run's JSON.
+function liveFalseCalls(r) {
+  const p = r.headline && r.headline.precision, mb = r.meta.autosome_mb;
+  if (!p || !p.rows.length || !mb) return null;
+  return p.rows.map(x => {
+    const e = r.estimates.find(y => y.estimator === x.estimator && y.quantity === 'fp_per_mb' && y.value === x.value);
+    const f = e && e.details && e.details.error_fraction;
+    return `<b>${escHTML(nameCase(x.label))}:</b> ${f > 0 ? `${fmt(100 * f, 2)}% of ${x.estimator === 'allele_fraction' ? 'het singletons' : 'singletons'} false (${fmt(x.value / f, 2)} per Mb), so ` : ''}`
+      + `${fmt(x.value, 4)} per Mb × ${count(Math.round(mb))} Mb = ${calls(x.per_sample)}${x.tags.includes('uninformative') ? ' (interval reaches zero: left out of the range)' : ''}`;
+  });
+}
+function liveRecall(r) {
+  const rec = r.headline && r.headline.recall;
+  if (!rec || !rec.chosen) return null;
+  return [rec.chosen, ...rec.others].map(x => {
+    const tx = x.estimator === 'transmission' && r.estimates.filter(y => y.estimator === 'transmission' && y.details && y.details.t_common);
+    const how = tx && tx.length === 1 ? `2 × ${fmt(100 * tx[0].details.t_common, 2)}% = ${fmt(200 * tx[0].details.t_common, 2)}%${2 * tx[0].details.t_common > 1 ? ', capped at 100%' : ''}`
+      : x.estimator === 'controls' ? `${count(x.n_found)} ÷ ${count(x.n_scored)} = ${pct(x.value, 1)}` : pct(x.value, 1);
+    return `<b>${escHTML(nameCase(x.label))}:</b> ${how}`;
+  });
+}
 const DOCS = {
+  summary_cohort: {title: 'Who is in the cohort',
+    how: 'A description of the samples in the VCF: how many, their sex and their genetic ancestry.',
+    calc: [
+      '<b>Samples:</b> the sample columns analysed, and whether the run was a genome or an exome.',
+      '<b>Sex:</b> the pedigree\'s where it gives one. Otherwise the share of a sample\'s non-reference X calls that are heterozygous: under 25% is male, because males have one X; 25% or more is female. Fewer than 20 such calls is unknown.',
+      '<b>Ancestry:</b> genotypes at about 24,000 reference sites are compared with 2,504 people from the 1000 Genomes Project, and a classifier gives the most likely of five groups (AFR, AMR, EAS, EUR, SAS). Below 65% probability the sample is UNKNOWN.'],
+    example: 'A sample with 20 heterozygous calls among 1,000 non-reference X calls has 2%, so it is male. One with 600 of 1,000 has 60%, so it is female. With 490 males among 1,000 samples the line reads "male 49% (490)".',
+    read: 'Check it against what you know of the cohort: an unexpected sex or ancestry mix can mean swapped samples or the wrong file. Ancestry matters below because the gnomAD comparisons expect different variants in different groups.',
+    limits: 'A sample gets one label, so admixed samples are described poorly. Sex or ancestry is left out when it could not be inferred, for example when the run has no X chromosome or the reference check was turned off.',
+    src: 'docs/decisions/0011-ancestry-and-relatedness-by-default.md'},
+  summary_precision: {title: 'False calls per sample',
+    how: 'The number of non-reference genotype calls in one sample that are probably wrong. Nobody knows which calls are wrong, so several methods each estimate how many are, from different evidence.',
+    calc: [
+      '<b>1. Find the false share.</b> Most methods look at singletons, variants found in no other unrelated person, because random errors collect there. Each measures what share of them is false (listed below).',
+      '<b>2. Turn it into a rate.</b> False calls per Mb = false share × singletons per sample per Mb. The two gnomAD methods get this rate directly.',
+      '<b>3. Turn it into calls per sample.</b> False calls per sample = false calls per Mb × Mb analysed (autosomes, outside difficult regions).',
+      '<b>4. Report the range.</b> The large figures are the lowest and highest estimates among methods whose 95% interval stays above zero. If only one does, it is shown alone; if none does, the smallest upper end is shown as "at most".',
+      '<b>5. Check agreement.</b> Methods disagree when their spread is larger than their intervals can explain (Cochran\'s Q, p below 0.05, and at least half the spread beyond noise). A method far from the rest "stands apart".'],
+    example: 'A sample has 10 singletons per Mb and 2,500 Mb are analysed. Transmission finds 2% of singletons false: 0.02 × 10 = 0.2 false calls per Mb, and 0.2 × 2,500 = <b>500 per sample</b>. Allele balance finds 1%, or 250. A third method gives 0, with an interval that reaches zero, so it is left out. The answer reads "250 to 500".',
+    methods: FP_METHODS,
+    live: liveFalseCalls,
+    read: 'The two figures are the spread between methods, not a confidence interval and not an average. A narrow range from methods that agree is strong evidence. When they disagree, a method that stands apart rests on an assumption that may fail here: compare the methods below before quoting a number.',
+    limits: 'Most methods count only errors private to one sample; errors repeated across samples are missed (see Not measured). The separate X line does count them: heterozygous calls on the X of males, who have one copy, divided by the Mb of X outside the pseudoautosomal regions and averaged over males (15 such calls over 150 Mb is 0.10). It reads zero when the caller never calls males heterozygous there, so zero is not proof of a clean callset.',
+    src: 'docs/estimators/ and docs/agreement.md'},
+  summary_recall: {title: 'Missed calls (recall)',
+    how: 'Recall is the share of real non-reference genotypes that the callset calls. The missed share is 100% minus recall.',
+    calc: [
+      '<b>1. Each method that can run estimates recall</b> (listed below), with a 95% interval.',
+      '<b>2. One leads:</b> the first informative one in the order positive controls (with at least 10 scored), transmission, relatives, gnomAD spectrum fit. The order runs from most to least direct. An interval running from below 90% to 100% is not informative, and is shown as "at least" if nothing better ran.',
+      '<b>3. The others follow</b> under "Also".'],
+    example: 'A sample truly has 4,000,000 non-reference genotypes and 3,920,000 are called. Recall is 3,920,000 ÷ 4,000,000 = <b>98%</b>, and 80,000 are missed. The true number is not known in practice, so each method infers the same ratio from variants whose expected number is known.',
+    methods: RECALL_METHODS,
+    live: liveRecall,
+    read: 'Look at the other methods as well as the leader: when they read lower, treat the leading figure as optimistic.',
+    limits: 'Recall is capped at 100%, so 100.0% with an interval of 100.0% to 100.0% means the estimate reached the cap, not that nothing is missed. Transmission and relatives cannot see variants missed in both relatives, so they read high. The gnomAD methods depend on gnomAD matching the cohort. Difficult regions are not included.',
+    src: 'docs/estimators/ and docs/decisions/0029-headline.md'},
+  summary_spectrum: {title: 'Frequency spectrum against the expectation',
+    how: 'The frequency spectrum counts variant sites by how many unrelated people carry them. It is compared with what the reference panel (usually gnomAD) predicts for the same number of people and ancestry mix.',
+    calc: [
+      '<b>Total sites:</b> observed sites per Mb ÷ expected sites per Mb.',
+      '<b>Singletons:</b> (observed singletons ÷ all observed sites) ÷ (expected singletons ÷ all expected sites).',
+      '<b>Other bins:</b> the same share ratio for sites carried by 2, 3 to 5, 6 to 10 people and so on; the figure given is the one furthest from 1. Bins with fewer than 30 sites are left out.'],
+    example: 'The panel predicts 10,000 sites per Mb, 3,000 of them singletons (30%). The cohort has 9,400, with 2,500 singletons (26.6%). Total: 9,400 ÷ 10,000 = 0.94, so "6% fewer sites". Singletons: 26.6% ÷ 30% = 0.89x. If sites carried by two people are 7.2% of the cohort\'s and 7.0% of the panel\'s, that bin is 7.2 ÷ 7.0 = 1.03, within 3%.',
+    read: 'Near 0%, near 1.00x and a small last figure mean the callset looks like the reference panel. Singletons well above 1x suggest false calls, which are mostly private to one sample. Singletons below 1x suggest missed or filtered rare variants, or a cohort that differs from the panel.',
+    limits: 'Shares are relative, so too many singletons push every other bin down. False and missed singletons can cancel out. A cohort whose ancestry or history differs from the panel shifts all three figures without any calling error. Ancestries the panel lacks are named and left out.',
+    src: 'docs/estimators/spectrum.md'},
+  summary_not_measured: {title: 'Not measured: what the estimates leave out',
+    how: 'Possible errors that no figure above counts: calls at sites that gnomAD lacks but that recur in this cohort.',
+    calc: [
+      '<b>1. Find the sites:</b> absent from gnomAD, and carried by at least 1% of the samples (and at least 5).',
+      '<b>2. Give each one cause,</b> the first that fits. Artifact-shaped: its hets average under 35% or over 65% variant reads, or its genotype proportions are far from those expected of a real variant (inbreeding coefficient beyond ±0.3). Other representation: gnomAD has a variant within 10 bp, or a neighbouring absent site has the same number of carriers. gnomAD blind spot: gnomAD has nothing within 200 bp. Unexplained: none of these.',
+      '<b>3. Count calls per sample:</b> all non-reference genotypes at the artifact-shaped and unexplained sites ÷ samples. Blind spots are counted the same way, on their own. Other representations are left out.'],
+    example: 'In 1,000 samples the cut-off is 10 carriers. A site absent from gnomAD has 200 carriers, and only 25% of their reads show the variant: artifact-shaped. It adds 200 ÷ 1,000 = 0.2 calls per sample. With 10,000 such sites the line reads "~2000 gnomAD-absent calls per sample".',
+    read: 'Recurrent calls that gnomAD lacks are candidates for systematic errors, such as mismapped reads that give the same false call in many samples. A count far above the false calls per sample means that figure may miss much of the error. Look the sites up in novel_sites.tsv, written beside this report.',
+    limits: 'These are suspects, not confirmed errors: some are real variants that gnomAD lacks, for example ones common in a family-based or under-represented cohort. The cut-offs are provisional, set from one exome callset. A line also appears here when the X-based check of recurrent errors did not run.',
+    src: 'docs/decisions/0027-absent-site-classes.md'},
+  summary_flags: {title: 'Red flags',
+    how: 'Problems with samples or input files to check before trusting the estimates: swapped or duplicated samples, a pedigree the genotypes contradict, and samples unlike the rest.',
+    calc: [
+      '<b>Duplicate pairs:</b> relatedness measured from the genotypes is above 0.85, on a scale where the same person is 1, parent and child 0.5 and unrelated people 0.',
+      '<b>Related pairs:</b> measured relatedness differs from the pedigree\'s by more than 0.17, or parent and child do not fit as such. Without a pedigree everyone is expected to be unrelated.',
+      '<b>Outlier samples:</b> for non-reference calls per Mb, het/hom ratio, Ti/Tv and calls absent from gnomAD, z = (sample − group median) ÷ (1.4826 × the group\'s median distance from its median). A sample beyond ±4 on any of them is flagged. The group is its ancestry group, or the whole cohort if that has under 10 samples.',
+      '<b>Others:</b> pedigree file mistakes, samples with excess heterozygosity (possible contamination), and positive controls missed with another call nearby.'],
+    example: 'Outlier: the group\'s median is 1,620 calls per Mb and samples typically lie 10 from it. A sample with 1,500 has z = (1,500 − 1,620) ÷ (1.4826 × 10) = −8.1, beyond −4, so it is flagged. Related pair: the pedigree says parent and child (0.5) but the genotypes give 0.02. The gap, 0.48, is more than 0.17, so the pair contradicts the pedigree.',
+    read: 'Duplicates may be intended replicates or a sample swap. A pair that contradicts the pedigree usually means a swap or a wrong pedigree entry; trios it affects are left out of the transmission estimates. For outliers, open the Sample Summary tab to see which metric is off: one extreme sample can be a failed library, while many together suggest a batch.',
+    limits: 'A flag asks for a look and is not a verdict; an outlier may be biologically unusual. Outlier samples are not removed from the estimates. "None" covers only these checks, and relatives beyond second degree are not detected.',
+    src: 'docs/decisions/0014-own-relatedness.md and docs/decisions/0029-headline.md'},
   summary_spectrum_plot: {title: 'Frequency spectrum: sites per Mb',
     how: 'The plot from the Popgen Summary tab: observed sites per Mb by the number of unrelated individuals carrying the variant (points), against the expectation from the bundle (dashed), the fit after false positives and missed genotypes (grey) and a neutral constant-size population (green, dotted). The title is the run\'s own sentence on the spectrum: how many more or fewer sites than expected, and how far the furthest frequency bin is from its expectation.',
+    example: 'Of 200 unrelated people, sites carried by exactly two of them number 600 per Mb: a point at 2 across and 600 up. If the dashed line is at 650 there, the cohort has 600 ÷ 650 = 0.92 of what is expected, 8% fewer. Bins that cover several counts are divided by their width: 300 sites carried by 11 to 13 people plot as 300 ÷ 3 = 100.',
     read: 'Points on the dashed line mean the callset has the variants, at the frequencies, that the reference panel predicts. Points above it in the first bin are extra singletons (false positives); points below it at low counts are missed genotypes. A fitted line that cannot pass through the points means the model does not describe this callset; see the Popgen Summary tab for the shape and the fit by ancestry.',
     limits: 'Depends on the reference panel describing the cohort (ancestry, demography). Recurrent errors look like real shared variants.',
     src: 'docs/estimators/spectrum.md'},
   summary_fp: {title: 'False calls per sample, by method',
     how: 'One row per method that estimates false positives, named in plain words, with its estimate and 95% interval converted to false non-reference genotype calls per sample over the analysed region (the estimate per Mb times the Mb analysed, from the run\'s headline). Hollow markers carry status tags, named in the hover: uninformative (the interval reaches zero), outlier (it alone disagrees with the rest), biased high on exomes, panel-dependent, unreliable without singletons. The title is the run\'s sentence on whether the methods agree. The X-based hemizygous check measures a different thing (recurrent errors on X in males) and is left out.',
+    methods: FP_METHODS,
+    example: 'A method estimates 0.2 false calls per Mb with a 95% interval of 0.18 to 0.22, over 2,500 Mb. Its point sits at 0.2 × 2,500 = 500, with a bar from 450 to 550.',
     read: 'Methods that rest on different evidence and land on overlapping intervals are the strongest support an estimate can have. A lone method away from the rest points to an assumption that fails on this callset: read its tags and its note on the Error Profiles tab. No single number is formed from the methods (decision 0021).',
     limits: 'Most methods count errors private to one sample, so recurrent artifacts are missed by them (see "Not measured" above). Intervals cover sampling noise, not a wrong model.',
     src: 'docs/estimators/'},
   summary_sens: {title: 'Recall, by method',
     how: 'One row per method that estimates recall (sensitivity: the share of real non-reference genotypes the callset calls), with its 95% interval. The method in rust leads the recall line above; it is the first informative one in the order positive controls (at least 10 scored), transmission in trios, concordance in duplicates and relatives, the gnomAD frequency-spectrum fit. Hollow markers carry status tags (hover): "lower bound only" marks an interval that reaches 100% from below 90%.',
+    methods: RECALL_METHODS,
+    example: 'A method estimates recall of 98% with a 95% interval of 97.5% to 98.5%: a point at 98% and a bar between those ends. About 2 in 100 real genotypes are missed.',
     read: 'Positive controls measure recall directly; the others infer it. Recall from relatives cannot see dropout both relatives share, so it reads a little high; recall from the spectrum or discovery curve depends on the reference panel matching the cohort. A lower bound says recall is at least its low end and nothing more.',
     src: 'docs/estimators/'},
   summary_table: {title: 'False calls per sample, by method',
     how: 'One row per method that estimates false positives: false calls per sample with its 95% interval, the same estimate per 1,000 non-reference calls, the share of the calls private to one sample (singletons) it says are false, and its status tags. Every number comes from the run\'s headline; the CSV export also holds the estimate per Mb.',
+    methods: FP_METHODS,
+    example: 'A method estimates 0.2 false calls per Mb over 2,500 Mb. The sample makes 1,600 non-reference calls per Mb, 10 of them singletons. False calls per sample: 0.2 × 2,500 = 500. Per 1,000 calls: 1,000 × 0.2 ÷ 1,600 = 0.125, shown as 0.1. Share of private calls: 0.2 ÷ 10 = 2%.',
     read: 'Per 1,000 calls is the false share of all calls a sample makes; the share of private calls is the false share of its rarest calls, where most errors sit. A method tagged uninformative cannot tell this callset from error-free; one tagged outlier disagrees with the rest.',
     src: 'docs/estimators/'},
   cards: {title: 'The estimates at a glance',
@@ -601,37 +763,37 @@ const DOCS = {
     how: 'The 1000 Genomes samples peddy ships (2,504 people, ~24,000 sites) define four principal components (whitened PCA); a support-vector classifier with calibrated (Platt) probabilities is trained on them to predict the five super-populations (AFR, AMR, EAS, EUR, SAS). Each cohort sample is projected onto the same components and labelled with the most probable group; labels with probability below 0.65 are UNKNOWN (grey). Outlined points have probability below 0.8.',
     read: 'Clusters correspond to super-populations; samples between clusters are admixed or from populations the panel lacks, and get lower probabilities. Ancestry matters here because heterozygosity, variant density and the gnomAD expectation all differ by ancestry, so outlier flags and the spectrum expectation use these labels. Click a point to select the sample.',
     limits: 'Needs at least 5,000 of the reference sites in the VCF. The panel has five continental groups only; fine-scale structure is invisible.',
-    src: 'docs/decisions/0011'},
+    src: 'docs/decisions/0011-ancestry-and-relatedness-by-default.md'},
   anc_pc34: {title: 'Ancestry: principal components 3 and 4',
     how: 'The same projection as PC1 and PC2: the third and fourth whitened principal components of the 1000 Genomes reference genotypes, with the cohort projected onto them.',
     read: 'The first two components carry most of the continental separation; the third and fourth separate groups that overlap on them. Samples that sit apart from every cluster on all four axes are the ones most likely to be mislabelled or to come from a population the panel lacks.',
-    src: 'docs/decisions/0011'},
+    src: 'docs/decisions/0011-ancestry-and-relatedness-by-default.md'},
   anc_table: {title: 'Samples by ancestry',
     how: 'One row per sample: predicted super-population, its calibrated probability, the group the sample was compared against for outlier flags, any flags, and its first two principal components.',
     read: 'Probability below 0.65 gives UNKNOWN; the sample is then compared with the whole cohort and left out of a gnomAD spectrum fit.',
-    src: 'docs/decisions/0011'},
+    src: 'docs/decisions/0011-ancestry-and-relatedness-by-default.md'},
   rel_scatter: {title: 'Relatedness between pairs of samples',
     how: 'Every pair of samples is compared at the ~24,000 reference sites (genotypes with depth below 5 are not used) with the KING-robust estimator: relatedness = 2 × kinship, 1 for the same person, 0.5 for first-degree, 0.25 for second-degree relatives. The x axis is IBS0: the share of sites where the two are opposite homozygotes. Only pairs that are related, listed in the pedigree, or that contradict it are stored. Crosses mark pairs that contradict the pedigree or, without one, were not expected.',
     read: 'Relationships are named by thresholds: above 0.85 duplicate; above 0.35 first-degree, split by IBS0 (below 0.003: parent-child, otherwise siblings); above 0.17 second-degree. Duplicates are the same person sequenced twice (or a sample swap). Without a pedigree any related pair is "unexpected", but nobody is excluded for it; relatives are pruned from the frequency spectrum and used by the sharing estimator.',
     theory: 'A parent and child share one allele identical by descent at every site, so they are never opposite homozygotes: IBS0 ≈ 0 apart from genotyping error. Full siblings share no allele by descent at a quarter of sites, so their IBS0 is about a quarter of an unrelated pair\'s. KING-robust divides by heterozygosity, which keeps it unbiased under population structure.',
     limits: 'Samples with excess heterozygosity (more than 1.10 × their group\'s median) that also look related to most of their group are likely contaminated and are not judged: contamination makes a sample look related to everyone. Needs at least 5,000 sites shared by the pair.',
-    src: 'docs/decisions/0014'},
+    src: 'docs/decisions/0014-own-relatedness.md'},
   rel_table: {title: 'Related pairs',
     how: 'One row per stored pair: the two samples, the named relationship, KING-robust relatedness, the relatedness the pedigree expects (with a pedigree), IBS0 sites, sites compared, and the problem when the pair contradicts the pedigree or is unexpected.',
     read: 'Duplicates first: they inflate apparent sharing and should usually be removed. Unexpected first-degree pairs in a cohort meant to be unrelated are worth confirming with the study before analysis.',
-    src: 'docs/decisions/0014'},
+    src: 'docs/decisions/0014-own-relatedness.md'},
   ped_issue_table: {title: 'Problems in the PED file',
     how: 'Checks of the PED file itself, before any genotype is read: a parent filed under a different family ID from the child (vcq follows the link and treats the families as one pedigree), a parent whose sex contradicts their role, a sample ID on more than one row, a parent link that makes someone their own ancestor (ignored), a parent named without a row of their own, and VCF samples the PED does not list (taken as founders). One row per kind of problem, with up to three examples.',
     read: 'Cross-family links are the usual cause of many second-degree pairs "contradicting" a pedigree: fix the family IDs if they were meant to match. A parent with the wrong sex or a duplicated ID is a data-entry error worth fixing before trusting the trios.',
-    src: 'docs/decisions/0030'},
+    src: 'docs/decisions/0030-ped-file-checks.md'},
   rel_trio_table: {title: 'Trios excluded from transmission',
     how: 'Trios from the pedigree whose genotypes contradict it (a parent who is not related to the child as a parent, or a duplicate), or whose parentage cannot be checked because a member has too few usable sites (a failed sample, decision 0032), are removed before the transmission estimator runs. One row per excluded trio with the reason.',
     read: 'A trio listed for a contradiction is usually a sample swap or a pedigree error; fixing the pedigree recovers it. One listed as not judged has a member with few confident genotypes: check that sample\'s call rate.',
-    src: 'docs/decisions/0014'},
+    src: 'docs/decisions/0014-own-relatedness.md'},
   spec_pruned: {title: 'Samples left out of the frequency spectrum',
     how: 'Starting from the founders, duplicates and first- and second-degree relatives are pruned greedily (the sample in the most close pairs first; ties go to the one with more missing genotypes) until no close pair remains. One row per pruned sample, with its close pairs and their relationships.',
     read: 'Relatives turn singletons into doubletons, which would read as missed calls. Pruning keeps the spectrum set as close to unrelated as relatedness can tell.',
-    src: 'docs/decisions/0012'},
+    src: 'docs/decisions/0012-spectrum-set-prunes-relatives.md'},
   spec_ratio: {title: 'Frequency spectrum shape: observed over expected',
     how: 'Sites in each class (1, 2, 3–5, 6–10, 11–20, … individuals with the variant) among the unrelated spectrum set, as a share of all sites, divided by the expected share. The expectation comes from the bundle (an empirical panel, or gnomAD weighted by the cohort\'s ancestry labels), projected to the same number of people. Because both are normalised to the same total, this shows shape only. Orange bars differ from 1 by more than about 20%; the others are blue. Green diamonds: the neutral spectrum of a population of constant size (expected θ/j sites with j of 2n alleles, mapped to individuals by pairing chromosomes at random), normalised the same way, over the expectation.',
     read: 'The title says how many more or fewer sites than expected the cohort has (the scale: observed over expected number of variable sites) and how far the furthest bin is from its expectation. Hover a bar for the shape divergence (Kullback-Leibler, bits per site; below about 0.01 is a close fit). A tall singleton bar means excess singletons (false positives); a short one means singletons are being lost (missed calls, a minor-allele-count filter, or GLnexus min_AQ1 above the cohort\'s allele qualities).',
@@ -760,9 +922,113 @@ const DOCS = {
     read: 'Sort by status or by sample: misses concentrated in one sample suggest a sample problem, in one region a calling problem.',
     src: 'docs/estimators/controls.md'},
 };
-const docHTML = d => `<h4>${d.title}</h4><p><span class="lbl">How it is made.</span> ${d.how}</p><p><span class="lbl">How to read it.</span> ${d.read}</p>`
-  + (d.theory ? `<p><span class="lbl">Theory.</span> ${d.theory}</p>` : '') + (d.limits ? `<p><span class="lbl">Limits.</span> ${d.limits}</p>` : '')
-  + (d.src ? `<p class="src">More: ${d.src} in the vcq repository.</p>` : '');
+// A plain opening and a worked example for each plot and table, for a reader
+// new to the subject; the entries above hold the detail. Merged into DOCS.
+Object.entries({
+  cards: {plain: 'The whole page in brief. Each card is one independent way of estimating how often this callset is wrong. "False positives" are calls that are not real; "sensitivity" (also called recall) is the share of real genotypes that were called. No method knows the truth: each looks at something real variants must do and errors do not.',
+    example: 'A card reads "false positives 0.20, 0.18 to 0.22; sensitivity 0.980". The method estimates 0.2 false calls in every million bases of each sample, probably between 0.18 and 0.22, and that 98 of every 100 real genotypes were called. Over 2,500 Mb that is 0.2 × 2,500 = 500 false calls per sample. If a sample makes 1,600 calls per Mb, 0.2 ÷ 1,600 = 0.0125% of its calls are false.', live: r => [...(liveFalseCalls(r) || []), ...(liveRecall(r) || []).map(x => x.replace('</b>', '</b> recall '))], methods: {intro: FP_INTRO, items: Object.values(FP_HOW)}},
+  agree_fp: {plain: 'Several independent methods estimate the same thing, the false-call rate. If they give the same answer for different reasons, it is probably right. This plot shows whether they do.',
+    example: 'Transmission gives 0.20 per Mb (0.18 to 0.22) and allele balance 0.21 (0.17 to 0.25): the bars overlap, so they agree. If allele balance gave 0.10 (0.08 to 0.12) the bars would not meet, and at least one method\'s assumption would be wrong for this callset.', live: liveFalseCalls, methods: {intro: FP_INTRO, items: Object.values(FP_HOW)}},
+  agree_sens: {plain: 'The same comparison for sensitivity: the share of real genotypes that were called. 1.0 is perfect; 0.98 means 2 in 100 are missed.',
+    example: 'Relatives give 0.98 (0.975 to 0.985) and the gnomAD fit 0.975 (0.97 to 0.98): the bars overlap, so both say about 2% of real genotypes are missed.', live: liveRecall, methods: RECALL_METHODS},
+  est_table: {plain: 'Every number on this page in one table, with how sure each method is and what it had to assume.',
+    example: 'A row with quantity fp_per_mb, value 0.20, low 0.18, high 0.22 and n 13,000,000 says: 0.2 false calls per Mb per sample, 95% interval 0.18 to 0.22, based on 13 million observations. quantity sensitivity with value 0.98 says 98% of real genotypes were called. demography none means no population model was needed; high means the answer is only as good as the match between the cohort and gnomAD.'},
+  trio: {plain: 'A parent passes each of their two gene copies to a child half the time. So a real variant that one parent has once should reach the child about half the time, and a false call in the parent should never reach the child. Comparing the two reveals both false and missed calls.',
+    example: 'In one trio, 49% of common variants and 48% of singletons reach the child, so its point is at (0.49, 0.48), just below the diagonal. Recall is 2 × 0.49 = 98%. False share of singletons is 1 − 0.48 ÷ 0.49 = 2%.'},
+  trio_class_table: {plain: 'The same inheritance test, split by kind of variant, to show which kind the false calls come from.',
+    example: 'For SNVs, 49.5% of singletons and 50% of common variants reach the child: error fraction 1 − 0.495 ÷ 0.50 = 1%. For alleles sharing a position, 44% against 50% gives 12%. If the second kind is a tenth of all singletons it adds 0.1 × 12% = 1.2 points to the overall error, more than all the SNVs do.'},
+  ctrl_bar: {plain: 'Some variants in this cohort are already known to be real, for example from clinical testing. The simplest test of a callset is whether it contains them.',
+    example: 'Of 50 known variants, 47 are detected, 2 are at positions missing from the VCF and 1 has no genotype call. Recall is 47 ÷ 50 = 94%.'},
+  ctrl_table: {plain: 'The known variants one by one, so that each miss can be looked into.',
+    example: 'A control listed as "site absent", with a call 3 bases away in the nearby column, is probably the same variant written another way rather than a real miss.'},
+  sample_scatter: {plain: 'Each dot is one person\'s DNA sample. Samples handled the same way should look alike, so a dot far from the cloud deserves a look.',
+    example: 'Het/hom ratio: 2,700,000 heterozygous and 1,600,000 homozygous calls give 1.69. Ti/Tv: 2,800,000 transitions and 1,366,000 transversions give 2.05. A sample with a ratio of 0.5 when the rest are near 1.7 has probably lost half of its heterozygous calls or more.'},
+  sample_table: {plain: 'The numbers behind the plot above, one row per sample.',
+    example: 'A sample with 800 calls per Mb and a het/hom ratio of 0.9, when others of its ancestry have about 1,620 and 1.68, is marked "nonref,het_hom" in the outlier column: both its number of calls and its ratio are unusual.'},
+  rare_curve: {plain: 'Sequence one person and nearly every variant is new to you. By the hundredth person most have been seen before, because real variants are shared. Errors are not shared, so they keep adding new sites at a steady rate. This plot looks for that steady extra.',
+    example: 'Suppose a variant is carried by 1 of 4 people. If 2 of the 4 are drawn at random, that person is among them half the time, so it adds 0.5 to the observed curve at 2 people. Adding every variant this way gives the curve. If 200 people show 8,040 sites per Mb where 8,000 are expected, the extra is 40 ÷ 200 = 0.2 false sites per person per Mb.'},
+  rare_private: {plain: 'The number of variants that only one person in the group has. It should fall as the group grows, because someone else turns out to carry them. Errors stay private however large the group is.',
+    example: 'Each person has 100 real private variants per Mb in a group of 10 and 10 in a group of 200. With 0.2 false calls per Mb in each person, the line would level off at 0.2 instead of continuing towards zero.'},
+  sfs: {plain: 'Most variants are rare and few are common, in proportions that population genetics predicts. This plot divides what was seen by what was predicted, for rare through to common.',
+    example: 'The panel predicts 3,000 sites per Mb carried by one person and the cohort has 2,500: the bar is 2,500 ÷ 3,000 = 0.83. A bar at 1 is a perfect match.'},
+  titv: {plain: 'Single-base changes come in two kinds: transitions (A↔G, C↔T) and transversions (all others). Biology makes about two transitions for each transversion; random mistakes make one for every two. A low ratio among the rarest variants therefore signals errors.',
+    example: 'Of 1,000 singletons, 670 are transitions and 330 transversions: Ti/Tv = 670 ÷ 330 = 2.03. If 100 purely random errors were added, with 33 transitions and 67 transversions, it would drop to 703 ÷ 397 = 1.77.'},
+  ab: {plain: 'A heterozygote has one normal and one variant copy, so about half the sequencing reads should show the variant. When only a few reads do, the call may be a mistake.',
+    example: 'A call with 14 variant reads of 30 has an allele fraction of 0.47, as a real het should. One with 5 of 30 has 0.17, more like an error.'},
+  chrom_heat: {plain: 'Each row is a sample and each column a chromosome. Pale grey means as many variants as expected; blue means too few and red too many.',
+    example: 'A sample has 1,500 calls per Mb on chr1 and gnomAD predicts 1,550: 1,500 ÷ 1,550 = 0.97, nearly grey. A sample at 0.2 on every chromosome has lost most of its calls and is a failed sample.'},
+  chrom_gnomad: {plain: 'gnomAD is a catalogue of variants from a very large number of people. Calls it lacks, or that it marked as unreliable, are more likely to be mistakes. This plot shows how many there are on each chromosome.',
+    example: 'Of 100,000 calls on a chromosome, 2,500 are at variants gnomAD filtered (2.5%) and 300 at variants it lacks (0.3%): the bar is 2.8% high.'},
+  windows: {plain: 'The genome is cut into equal pieces, and the variants in each are compared with the number expected. A piece with far too few was probably not sequenced or called properly.',
+    example: 'gnomAD predicts 1,000 calls per person in a 1 Mb window and the cohort averages 500: the ratio is 0.5, below 0.6, so it is flagged as dropout.'},
+  anc_pc12: {plain: 'Principal components condense thousands of genotypes into a few coordinates, so that people with similar ancestry fall close together. Samples are placed among reference people whose ancestry is known.',
+    example: 'A sample inside the EUR cluster with probability 0.98 is labelled EUR. One between two clusters, with its best probability at 0.55, is below 0.65 and is labelled UNKNOWN.'},
+  anc_pc34: {plain: 'Two further coordinates of the same map. They separate groups that overlap in the first plot.',
+    example: 'Two groups may sit on top of each other on PC1 and PC2 but be well apart on PC3. A sample\'s label uses all four.'},
+  anc_table: {plain: 'The ancestry label of each sample and how certain it is.',
+    example: 'A row reading EUR with probability 0.98 is a confident label. A row reading UNKNOWN with 0.55 means that no group was a clear match.'},
+  rel_scatter: {plain: 'Relatives share DNA by known amounts, so the genotypes themselves show who is related. This catches swapped, duplicated and mislabelled samples.',
+    example: 'A pair with relatedness 0.49 and an IBS0 of 0.0005 is parent and child: they share a copy everywhere, so they are almost never opposite homozygotes. A pair with 0.50 and an IBS0 of 0.012 are siblings, who share nothing at about a quarter of sites.'},
+  rel_table: {plain: 'The same pairs as a list, with what the pedigree says beside what the genotypes say.',
+    example: 'Relatedness 0.02 where the pedigree expects 0.5: a stated parent and child who are not related, so either a swap or a pedigree error.'},
+  ped_issue_table: {plain: 'Mistakes in the pedigree file itself, found before looking at any genotypes.',
+    example: 'Sample 12 is listed as the father of sample 30, but its own row says female. Either the sex or the parent is wrong.'},
+  rel_trio_table: {plain: 'Families (a child and two parents) that could not be used for the inheritance test, and why.',
+    example: 'A child whose relatedness to the stated father is 0.01 rather than 0.5 is not his biological child, or one of the samples was swapped. The trio is left out.'},
+  spec_pruned: {plain: 'Counting rare variants only makes sense among unrelated people, because relatives share them. These samples were left out for that reason.',
+    example: 'Of 3 samples, a child is related to both parents but the parents are not related to each other. Removing the child breaks 2 close pairs at once, so the child goes and both parents stay.'},
+  spec_ratio: {plain: 'Whether the cohort has the right mix of rare and common variants, whatever the total number.',
+    example: 'Singletons are 26.6% of the cohort\'s sites and 30% of the panel\'s: the bar is 26.6 ÷ 30 = 0.89.'},
+  spec_counts: {plain: 'How many variants are carried by one person, by two, by three and so on. The line should fall smoothly from left (rare) to right (common). Both axes are logarithmic: each gridline step multiplies.',
+    example: 'Sites carried by exactly two of 200 people number 600 per Mb: a point at 2 across, 600 up. Bins covering several counts are divided by their width: 300 sites carried by 11 to 13 people plot at 300 ÷ 3 = 100.'},
+  spec_fraction: {plain: 'The same curve as percentages, to compare shapes when the totals differ.',
+    example: 'If 300 of 1,000 variants are carried by one person, the first point is at 30%.'},
+  spec_labels: {plain: 'The same comparison done separately for each ancestry, to tell a poor reference from a poor callset.',
+    example: 'Sensitivity is 0.98 for EUR samples and 0.90 for EAS. The same caller was used for both, so the EAS reference may not suit those samples.'},
+  spec_het: {plain: 'Whether each person has as many heterozygous sites as people of the same ancestry usually do. The scale is standard errors, so 0 is exactly as expected and beyond about ±2 is unlikely to be sampling noise.',
+    example: 'A sample has 1,000 hets per Mb, 1,020 are expected, and the standard error is 10: (1,000 − 1,020) ÷ 10 = −2.'},
+  spec_hom: {plain: 'The same check for sites where both copies carry the variant.',
+    example: 'A sample has 620 per Mb, 600 are expected, and the standard error is 5: (620 − 600) ÷ 5 = +4. With hets well below expectation, this suggests hets miscalled as homozygotes, or related parents.'},
+  share_rel: {plain: 'If you carry a rare variant, a parent, child or sibling carries it with probability one half. Relatives who share less than they should reveal missed calls; variants that no relative ever shares reveal false ones.',
+    example: 'A parent has 10,000 rare variants known to be real and the child has 4,900 of them, 49% instead of 50%: recall is 0.49 ÷ 0.5 = 98%. Of variants seen only in this family the child has 47%. The missing part, 1 − 0.47 ÷ 0.49 = 4%, is the false share φ.'},
+  share_rel_table: {plain: 'The same rates as numbers, one row per kind of relative.',
+    example: 'Parent and child: r 0.5, sharing 0.49, so sensitivity 0.49 ÷ 0.5 = 0.98. Second-degree: r 0.25, sharing 0.245, also 0.98. The two agree.'},
+  share_pairs: {plain: 'One dot per pair of relatives, to find pairs that behave differently from the rest.',
+    example: 'A parent and child at (0.49, 0.47) sit just below the diagonal. A pair at (0.49, 0.30) shares far fewer private variants, so one of the two probably has many false calls.'},
+  share_pair_table: {plain: 'The pairs behind the plot, with how much evidence each gives.',
+    example: 'A pair with 70,000 private calls gives a precise rate; one with 50 could move by several percent by chance.'},
+  group_dist: {plain: 'Do groups of samples, such as those from two sequencing centres, look the same? The box holds the middle half of the samples and the line in it is the median.',
+    example: 'Centre A has a median of 1,620 calls per Mb and centre B 1,560. If every sample from B is lower than every sample from A, the groups differ in a way chance would not explain.'},
+  group_tests: {plain: 'With many comparisons, some look different by luck. These tests say which differences are larger than luck explains, after correcting for how many were made (q).',
+    example: 'Test 20 quantities that do not really differ and about one will have p below 0.05 by chance. Keeping rows with q below 0.05 means that about 5% of the rows kept are expected to be false alarms.'},
+  group_estimates: {plain: 'The false-call rate worked out separately for each group, to find a batch with a problem.',
+    example: 'Centre A has 0.10 false calls per Mb (0.05 to 0.15) and centre B 0.30 (0.25 to 0.35). The intervals do not overlap: B probably has three times the error rate.'},
+  group_metrics: {plain: 'The typical value of each measure in every group. The median is the middle sample, so a few odd ones do not affect it.',
+    example: 'Het/hom ratios of 1.60, 1.68, 1.70, 1.71 and 0.60 have a median of 1.68; the odd sample at 0.60 does not move it. Their mean would be 1.46.'},
+  group_spectrum: {plain: 'Which DNA letter changes into which. Chemical damage to DNA causes particular changes, so a batch with too many of one kind may have a laboratory problem.',
+    example: 'Of 1,000 singletons in one group, 120 are C>A: 12%. In the whole cohort it is 8%. The excess suggests oxidation damage in that batch.'},
+  group_tx_class: {plain: 'The inheritance test for each kind of DNA change and each group, to show which changes are false in which batch.',
+    example: 'In one group 45% of C>A singletons reach a child against 50% of common C>A variants: 1 − 0.45 ÷ 0.50 = 10% of them are false.'},
+  difficult_rows: {plain: 'Some parts of the genome are nearly identical to other parts, so short reads cannot be placed reliably. They are left out of the main results and shown here instead.',
+    example: 'A region has 2,400 calls per person per Mb where gnomAD predicts 1,600: ratio 1.5. If 20% of those calls are at variants gnomAD filtered, much of the excess is probably false.'},
+  difficult_compare: {plain: 'One difficult region side by side with the ordinary genome.',
+    example: 'Ti/Tv is 2.05 in the ordinary genome and 1.80 in the region. Real variants should give about the same ratio in both, so the region probably has more errors.'},
+  difficult_bins: {plain: 'A map along the region, showing where the extra or missing calls are.',
+    example: 'In one bin gnomAD predicts 100 calls per person and the cohort has 150: half as many again. In the next it predicts 100 and the cohort has 0: that stretch was not called.'},
+  difficult_intervals: {plain: 'The separate pieces of the region, worst first.',
+    example: 'An interval with 30 calls per person where 20 are expected has a ratio of 1.5. One with 3 where 2 are expected has the same ratio on far less evidence.'},
+  difficult_samples: {plain: 'Whether particular people stand out in this region.',
+    example: 'A sample with 600 calls in the region where 500 are expected is at 1.2. If most samples are near 1.0, look at that one more closely.'},
+}).forEach(([id, more]) => Object.assign(DOCS[id], more));
+const docHTML = d => {
+  const para = (label, text) => text ? `<p><span class="lbl">${label}</span> ${text}</p>` : '';
+  const list = (label, items, intro) => items && items.length ? `<p><span class="lbl">${label}</span>${intro ? ` ${intro}` : ''}</p><ul${/^<b>1\./.test(items[0]) ? ' class="steps"' : ''}>${items.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
+  return `<h4>${d.title}</h4>` + para('In plain words.', d.plain) + para(d.calc ? 'What it is.' : 'How it is made.', d.how) + list('How it is calculated.', d.calc)
+    + para('Example (made-up numbers).', d.example) + list('In this report.', d.live && d.live(R()))
+    + (d.methods ? list('How each method works.', d.methods.items, d.methods.intro) : '')
+    + para('How to read it.', d.read) + para('Theory.', d.theory) + para('Limits.', d.limits)
+    + (d.src ? `<p class="src">More: ${d.src} in the vcq repository.</p>` : '');
+};
 // Wraps a plot or table once with its "About" control, outside the element
 // Plotly or table() rewrites, so redrawing never removes it.
 function docFor(id, host) {
@@ -774,13 +1040,27 @@ function docFor(id, host) {
   const wrap = document.createElement('div');
   wrap.className = 'docwrap' + (kind === 'table' ? ' tbl' : kind === 'cards' ? ' sum' : '');
   host.parentNode.insertBefore(wrap, host);
+  wrap.appendChild(docHead(d, `About this ${what}`)); wrap.appendChild(host);
+}
+// The same control for an answer that is text, not a plot or table: put once
+// into the element <id>_doc, which rendering never rewrites.
+function docInto(id) {
+  const slot = $(`${id}_doc`);
+  if (!document.createElement) return;  // no DOM (tests)
+  const shown = slot.querySelector('.doc');
+  if (shown) { shown.innerHTML = docHTML(DOCS[id]); return; }  // the numbers follow the callset chosen
+  slot.classList.add('docslot');
+  slot.appendChild(docHead(DOCS[id], 'About this answer'));
+}
+// The button and the panel it opens, on hover, focus or a click that pins it.
+function docHead(d, label) {
   const head = document.createElement('div');
   head.className = 'dochead';
-  head.innerHTML = `<button class="info" aria-label="About this ${what}: ${d.title}">ⓘ About this ${what}</button><div class="doc" role="tooltip">${docHTML(d)}</div>`;
+  head.innerHTML = `<button class="info" aria-label="${label}: ${d.title}">ⓘ ${label}</button><div class="doc" role="tooltip">${docHTML(d)}</div>`;
   head.querySelector('.info').onclick = ev => { ev.stopPropagation(); const on = !head.classList.contains('pinned');
     document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); head.classList.toggle('pinned', on); };
   head.querySelector('.doc').onclick = ev => ev.stopPropagation();
-  wrap.appendChild(head); wrap.appendChild(host);
+  return head;
 }
 document.addEventListener && document.addEventListener('click', () => document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')));
 document.addEventListener && document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.querySelectorAll('.dochead.pinned').forEach(h => h.classList.remove('pinned')); });
@@ -844,20 +1124,20 @@ function agreement(id, r, quantity, title, unit) {
   if (!es.length) return empty(id, 'No estimator of this quantity could run.');
   const groups = [{name: 'model-free', color: C.petrol, symbol: 'circle', rows: es.filter(e => e.demography === 'none')},
     {name: 'model-dependent', color: C.rust, symbol: 'diamond', rows: es.filter(e => e.demography !== 'none')}];
-  const traces = groups.filter(g => g.rows.length).map(g => ({type: 'scatter', mode: 'markers', name: g.name, x: g.rows.map(e => e.value), y: g.rows.map(e => e.estimator),
+  const traces = groups.filter(g => g.rows.length).map(g => ({type: 'scatter', mode: 'markers', name: g.name, x: g.rows.map(e => e.value), y: g.rows.map(plainName),
     error_x: {type: 'data', symmetric: false, array: g.rows.map(e => e.high - e.value), arrayminus: g.rows.map(e => e.value - e.low), color: g.color, thickness: 2, width: 5},
     marker: {size: 12, color: g.rows.map(e => caveated(e) ? '#FFFFFF' : g.color), symbol: g.symbol, line: {width: 2, color: g.color}},
-    text: g.rows.map(e => `<b>${e.estimator}</b>: ${fmtRate(e.value)} (${fmtRate(e.low)} to ${fmtRate(e.high)})<br>model dependence: ${e.demography} · n = ${e.n}` + (caveated(e) ? '<br>caveat: callset has lost its singletons' : '')),
+    text: g.rows.map(e => `<b>${plainName(e)}</b>: ${fmtRate(e.value)} (${fmtRate(e.low)} to ${fmtRate(e.high)})<br>model dependence: ${e.demography} · n = ${e.n}` + (caveated(e) ? '<br>caveat: callset has lost its singletons' : '')),
     hoverinfo: "text", cliponaxis: false}));
   if (es.some(caveated)) traces.push({type: 'scatter', mode: 'markers', name: 'caveat (see note)', x: [null], y: [null], marker: {size: 12, color: '#FFFFFF', line: {width: 2, color: C.muted}}});
   const shapes = [];
   if (r.truth) { const t = r.truth[quantity];
     shapes.push({type: 'line', xref: 'x', yref: 'paper', x0: t, x1: t, y0: 0, y1: 1, line: {color: C.teal, width: 2, dash: 'dash'}});
     traces.push({type: 'scatter', mode: 'lines', name: 'simulated truth', x: [null], y: [null], line: {color: C.teal, dash: 'dash'}}); }
-  const names = es.map(e => e.estimator);
+  const names = es.map(plainName);
   draw(id, traces, base(title, {shapes, xaxis: {title: axisTitle(unit), rangemode: quantity === "fp_per_mb" ? "tozero" : "normal"},
     yaxis: {autorange: 'reversed', type: 'category', categoryorder: 'array', categoryarray: names, gridcolor: C.grid, showline: false, ticks: ''},
-    margin: {l: 110, r: 18, t: 44, b: 60}, height: Math.max(300, 150 + 46 * names.length)}));
+    margin: {l: 260, r: 18, t: 44, b: 60}, height: Math.max(300, 150 + 46 * names.length)}));
 }
 
 function overview() {
@@ -877,11 +1157,20 @@ function overview() {
   const line = (e, label, d) => e ? `<div class="row"><span class="k">${label}</span><span class="v">${d(e.value)}</span></div><div class="ci">${d(e.low)} to ${d(e.high)}</div>`
     + (t && t[e.quantity] != null ? `<div class="ci truth">simulated truth ${d(t[e.quantity])}</div>` : '')
     : `<div class="row"><span class="k">${label}</span><span class="v none">–</span></div><div class="ci">&nbsp;</div>`;
+  // Each card explains itself: the method, a made-up example, then this report's own arithmetic.
+  const mine = (rows, html, n) => rows && html ? html.filter((_, i) => rows[i].estimator === n) : [];
+  const hd = r.headline, fpLive = hd ? liveFalseCalls(r) : null, snLive = hd ? liveRecall(r) : null;
+  const how = n => {
+    const part = (title, text, live) => text ? `<p><b>${title}</b> ${text.replace(/^<b>.*?<\/b> /, '')}</p>` + live.map(x => `<p><b>In this report:</b> ${x.replace(/^<b>.*?<\/b> /, '')}</p>`).join('') : '';
+    const fp = est(r, n, 'fp_per_mb') && part('False positives.', FP_HOW[n], hd ? mine(hd.precision.rows, fpLive, n) : []);
+    const sn = est(r, n, 'sensitivity') && part('Sensitivity.', RECALL_HOW[n], hd && hd.recall.chosen ? mine([hd.recall.chosen, ...hd.recall.others], snLive, n) : []);
+    return fp || sn ? `<details><summary>How is this calculated?</summary>${fp || ''}${sn || ''}${fp && n !== 'hemizygous' ? `<p><i>${FP_INTRO}</i></p>` : ''}<p class="code">${n} · docs/estimators/${n}.md</p></details>` : '';
+  };
   const cards = names.map(n => {
     const fp = est(r, n, 'fp_per_mb'), sn = est(r, n, 'sensitivity'), any = fp || sn, warn = (fp && caveated(fp)) || (sn && caveated(sn));
     const dep = any.demography === 'none' ? `<span class="tag"><i style="background:${C.petrol}"></i>model-free</span>` : `<span class="tag"><i style="background:${C.rust}"></i>model: ${any.demography}</span>`;
-    return `<div class="est${warn ? ' caveat' : ''}"><h3>${n} ${dep}</h3>${line(fp, 'False positives / sample / Mb', fmtRate)}${line(sn, n === 'controls' ? 'Recall' : 'Sensitivity', x => fmt(x, 3))}`
-      + (warn ? '<div class="warn">Caveat: built on singletons the callset has lost.</div>' : '') + '</div>';
+    return `<div class="est${warn ? ' caveat' : ''}"><h3>${escHTML(plainName(any))} ${dep}</h3>${line(fp, 'False positives / sample / Mb', fmtRate)}${line(sn, n === 'controls' ? 'Recall' : 'Sensitivity', x => fmt(x, 3))}`
+      + (warn ? '<div class="warn">Caveat: built on singletons the callset has lost.</div>' : '') + how(n) + '</div>';
   }).join('');
   $('cards').innerHTML = `<div class="stats">${stats}</div>` + (names.length ? `<div class="ests">${cards}</div>` : '<p class="notice">No estimator could run. See the list of skipped estimators below.</p>');
   const v = [];
@@ -1535,10 +1824,41 @@ const pct = (x, d = 0) => x == null ? '–' : `${(100 * x).toFixed(d)}%`;
 // Two significant digits below one: a one-chromosome exome run gives counts well under one.
 const calls = x => x == null ? '–' : x >= 1 ? Math.round(x).toLocaleString() : x < 1e-9 ? '0' : x < 0.001 ? '<0.001' : String(Number(x.toPrecision(2)));
 const capital = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+// The run's own record (vcq.provenance): version, command, inputs, settings.
+// A report made before schema 22 shows what its meta holds and says what it lacks.
+function runRecord(r) {
+  const m = r.meta, p = r.provenance, row = (k, v) => `<div class="answer"><dt>${k}</dt><dd>${v}</dd></div>`;
+  const also = t => `<div class="also">${t}</div>`, missing = 'not recorded: this report was made before vcq kept a full run record';
+  const time = m.seconds == null ? '' : m.seconds >= 90 ? `${fmt(m.seconds / 60, 0)} min` : `${fmt(m.seconds, 0)} s`;
+  const size = b => b == null ? '' : b >= 1e9 ? `${fmt(b / 1e9, 1)} GB` : b >= 1e6 ? `${fmt(b / 1e6, 1)} MB` : b >= 1e3 ? `${fmt(b / 1e3, 1)} kB` : `${b} bytes`;
+  const when = t => t ? escHTML(t.replace('T', ' ').replace(/([+-]\d\d:\d\d)$/, ' (UTC$1)')) : '';
+  const took = `${time}${m.threads ? ` on ${m.threads} thread${m.threads === 1 ? '' : 's'}` : ''}`;
+  const roles = [['callset', m.vcf], ['pedigree', m.pedigree], ['sample groups', m.groups], ['positive controls', m.controls], ['reference genome', m.reference], ['expectations bundle', m.bundle]];
+  const inputs = p ? p.inputs : roles.filter(x => x[1]).map(([role, path]) => ({role, path}));
+  const cells = p ? ['input', 'file', 'size', 'last modified', 'SHA-256'] : ['input', 'file'];
+  const body = inputs.map(f => `<tr><td>${escHTML(f.role)}</td><td>${escHTML(f.absolute || f.path)}</td>` + (p ? `<td>${size(f.bytes)}</td><td>${when(f.modified)}</td><td>${f.sha256 ? `<span title="${f.sha256}">${f.sha256.slice(0, 12)}…</span>` : 'not taken'}</td>` : '') + '</tr>').join('');
+  const value = v => v == null ? 'not set' : v === true ? 'yes' : v === false ? 'no' : escHTML(Array.isArray(v) ? v.join(', ') : String(v));
+  const list = xs => xs.map(x => `${escHTML(x.name)} = ${value(x.value)}`).join('; ');
+  const changed = p ? p.settings.filter(x => x.changed) : [], kept = p ? p.settings.filter(x => !x.changed) : [];
+  $('run_record').innerHTML = '<dl class="answers">'
+    + row('Version', `vcq ${escHTML(m.vcq_version)}` + (p ? (p.commit ? `, git commit ${escHTML(p.commit.slice(0, 12))}${p.modified ? ' with uncommitted changes' : ''}` : ', installed package')
+      + also(`Python ${escHTML(p.python)} on ${escHTML(p.platform)}; ${Object.entries(p.libraries).filter(x => x[1]).map(([k, v]) => `${escHTML(k)} ${escHTML(v)}`).join(', ')}`) : also(`Commit and library versions ${missing}.`)))
+    + row('Run', p ? `Started ${when(p.started)}${took ? `, took ${took}` : ''}` : `Took ${took}` + also(`Date ${missing}.`))
+    + row('Command', p ? (p.command ? `<pre>${escHTML(p.command)}</pre>` : 'Called from Python (vcq.run), not from the command line.') + also(`In ${escHTML(p.directory)}`) : also(`Command ${missing}.`))
+    + row('Inputs', `<div class="scroll"><table><thead><tr>${cells.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
+      + (p ? also('SHA-256 identifies a file\'s exact content; it is not taken for files over 50 MB. For a bundle folder it is that of bundle.json, which lists the rest.') : ''))
+    + row('Settings', `Genome build ${escHTML(m.build)}; ${escHTML(m.assay || 'genome')}; ${escHTML(m.mode || 'full')} mode; ${m.chroms ? `only ${escHTML([].concat(m.chroms).join(', '))}` : 'all chromosomes'}`
+      + (p ? also(changed.length ? `Changed from the defaults: ${list(changed)}` : 'Every setting is at its default.') + `<details><summary>Settings left at their defaults</summary>${also(list(kept))}</details>` : ''))
+    + '</dl>';
+}
+
 function summary() {
+  runRecord(R());
   const r = R(), h = r.headline, m = r.meta;
   const show = (key, html) => { $(`summary_${key}`).innerHTML = html || ''; $(`summary_${key}_row`).classList.toggle('is-hidden', !html); };
   const parts = ['precision', 'recall', 'spectrum', 'not_measured', 'flags'];
+  ['cohort', ...parts].forEach(k => docInto(`summary_${k}`));
+  $('summary_cohort_doc').classList.toggle('is-hidden', !h);
   if (!h) {
     $('summary_note').innerHTML = `<p class="notice">${PREDATES_SUMMARY}</p>`;
     $('summary_cohort').innerHTML = '';

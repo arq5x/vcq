@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The report records what was run (decision 0036, JSON schema 22).**
+  `provenance` holds the vcq version and git commit, library versions,
+  start time, directory, the command as typed, every input with its size,
+  date and SHA-256 (files up to 50 MB) and every setting. The Summary tab
+  opens with it. Paths and the command appear in the report: check them
+  before sharing it.
+- **Explanations for every reader.** Every plot and table opens in plain
+  words and works an example with numbers; every tab has a list of key
+  terms. The Error Profiles tab uses the methods' plain names, and each
+  card shows how its number was calculated, with the report's own figures.
+- **The Summary tab explains its answers.** The cohort line, false calls
+  per sample, missed calls, frequency spectrum, not measured and red flags
+  each have an "About this answer" panel: the calculation step by step, a
+  worked example, how to read it and its limits. False calls and missed
+  calls explain every method and show the report's own arithmetic.
 - **Fixed: samples missing from the chromosome heatmap.** Sample IDs that
   are all digits were placed by their numeric value, which hid most rows
   of a large cohort and misplaced the selection box. Every sample now has

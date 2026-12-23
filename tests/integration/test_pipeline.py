@@ -102,7 +102,7 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 21
+    assert saved["schema_version"] == SCHEMA_VERSION == 22
     assert {"estimates", "skipped", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input", "headline"} <= set(saved)
     assert {"precision", "recall", "spectrum", "not_measured", "cohort", "red_flags"} == set(saved["headline"])
@@ -204,6 +204,9 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
     assert code == 0
     printed = capsys.readouterr().out
     assert "FALSE calls/sample" in printed and "score" not in printed
+    ran = json.load(open(os.path.join(out, "report.json")))["provenance"]
+    assert ran["command"].startswith("vcq run ") and tiny["ped"] in ran["command"]
+    assert {"callset", "pedigree"} <= {f["role"] for f in ran["inputs"]}
     assert os.path.exists(os.path.join(out, "vcq.html"))
 
 
