@@ -24,3 +24,5 @@ dist/
 /*.bed
 # pedigrees hold participant data: never commit one from the repository root
 /*.ped
+# positive controls may come from patients or participants
+/brca_positive_controls.txt
