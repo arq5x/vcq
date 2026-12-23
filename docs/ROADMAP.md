@@ -71,7 +71,7 @@ tested, and documented in this repository.
    (docs/expectations/gnomad.md). `vcq bundle gnomad` builds a bundle from
    gnomAD sites VCFs; one has been built from real gnomAD sites VCFs
    for chr22 exomes and run on a 2,924-sample exome cohort. Bundles are
-   now compact folders (version 10, decision 0031, proposed: 73 MB for the
+   now compact folders (version 10, decision 0031: 73 MB for the
    V8 exome against 281 MB) built in parallel, and
    `scripts/gnomad_bundle/` builds whole releases; a gnomAD genomes chr22
    bundle is 18 MB. Still to do: build the whole-genome bundle on a

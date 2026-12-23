@@ -1,7 +1,7 @@
 # 0038: Sharing in mixed cohorts, and rates that depend on cohort size
 
-Date: 2026-12-23. Status: proposed (draft for the owner's review; nothing
-is implemented).
+Date: 2026-12-23. Status: accepted (project owner, 2026-12-23), with
+500 unrelated samples for D. A and B are implemented first.
 
 ## Context
 
@@ -16,15 +16,14 @@ Found on chr22 of the 3,202-sample 1000 Genomes callset, `PASS` variants
    errors among singletons only, and a smaller cohort has more singletons.
    `transmission` gives 0.31 per Mb with 3,202 samples and 0.73 with 640,
    while the false share of singletons barely moves (4.9% and 5.7%).
-3. **The `transmission` baseline may not suit rare variants.** Singletons
-   reach the child 47.2% of the time, common variants 49.4%, and the
-   difference is read as false calls. But alleles carried by 26 to 60 of
-   2,573 unrelated people also transmit at 47.5%. Either about 4% of calls
-   are false at every rare frequency, or genotypes of rare alleles are
-   missed more often in children than those of common ones, or the common
-   rate is raised by hets missed in the "hom-ref" parent. The last two
-   would make most of the estimate an artifact: against the 26 to 60
-   carrier alleles, 0.7% of singletons look false, not 4.4%.
+3. **The `transmission` baseline was questioned, and holds.** Singletons
+   reach the child 47.2% of the time, but so do alleles dozens of people
+   carry (47.5%), against 49.4% for common ones. The parents' reads and a
+   simulation (`manuscript/results.md`) show that most of the singletons'
+   shortfall is in the parent's call: 71% of it comes from parents with
+   under 40% of reads carrying the allele, and balanced singletons transmit
+   within about 1% of common alleles. The rarer class matched because 11%
+   of its records are poorly covered.
 
 ## Decision (proposed)
 
@@ -43,7 +42,7 @@ there falls as low as 88%, which would hide false calls.
 person of this cohort**, cannot be compared between cohorts of different
 sizes, and shows the false share of singletons beside it.
 
-**D. A rate at a fixed cohort size, once question 1 below is settled.** An
+**D. A rate at a fixed cohort size of 500 unrelated samples.** An
 allele carried by `k` of `N` unrelated samples is a given carrier's
 singleton in a random subset of `n` with probability
 `C(N-k, n-1) / C(N-1, n-1)`. Weighting parents by that keeps every trio and
@@ -53,17 +52,24 @@ unrelated samples of the mixed cohort, where 0.72 (0.33 to 1.07) is
 measured, and 17.6 singletons per Mb against 17.4 (`fixed_size.py`). It
 corrects for size, not for ancestry makeup.
 
-## Questions to settle first
+**E. `transmission` keeps common alleles as its baseline**, and its details
+add transmission by the parent's allele fraction where the VCF has read
+depths. That is what tells the two readings apart: a shortfall at every
+fraction means missed genotypes, one at low fractions means false calls. If
+rare alleles are missed more often than common ones, the estimate reads high
+(simulated: 4.3% where the truth is 0).
 
-1. **What should singletons be compared with?** Proposed test: simulate
-   cohorts with known false calls and with recall that depends on allele
-   frequency, and see which baseline recovers the truth. `sharing`, and so
-   B, has the same question. Until then, read `transmission` as an upper
-   estimate on this callset.
-2. **What size should D use?** 100 unrelated samples would cover most
-   cohorts. It should wait for question 1, because at that size any error
-   in the baseline is multiplied by many more singletons (1.76 per Mb).
-3. **Should bases that are N leave the denominator?** The main region of
+## Questions left
+
+D is not reported for cohorts under 500 unrelated samples. 100 would cover
+more cohorts, but at that size most "singletons" are alleles many people
+carry, which include poorly covered sites.
+
+1. **Should D and `transmission` require a minimum depth?** Asking 15 reads
+   of all three people hardly changed singletons (2% dropped) and changed
+   the 6 to 60 class a lot. It would leave errors at thinly covered sites
+   uncounted, so the default would stay as it is.
+2. **Should bases that are N leave the denominator?** The main region of
    chr22 is 42.2 Mb, of which 11.4 Mb is N in GRCh38, so every per-Mb rate
    of the pilot is too low by a factor of 1.37. Calls per sample are not
    affected. The other chromosomes have not been measured. This belongs
@@ -79,4 +85,4 @@ corrects for size, not for ancestry makeup.
 - They will not make the two methods agree: within one superpopulation
   `sharing` already reads below `transmission`.
 - C adds text to the report. D adds counters and JSON fields, so a schema
-  bump.
+  bump. E adds counters by allele fraction, and JSON fields.

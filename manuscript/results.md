@@ -115,10 +115,52 @@ trios, 2,573 unrelated samples) gives transmission by carrier count:
 | 151 to 600 | 0.486 (0.482 to 0.489) |
 | vcq's common class | 0.494 |
 
-Singletons transmit like alleles dozens of people carry. Against the 26 to
-60 class 0.7% of them look false, against vcq's common class 4.4%. Rare
-alleles missed more often in children, or a common rate raised by hets
-missed in the other parent, would both do this. So the `transmission` rates
-above are best read as upper estimates until the baseline is tested on
-simulated data (decision 0038, proposed). The comparison of failed with PASS
-singletons does not use the common class and is not affected.
+Singletons transmit like alleles dozens of people carry, which suggested
+that the shortfall was a problem with the common baseline. Two checks say it
+mostly is not.
+
+**The parents' reads** (`shortfall_reads.py`, 15 or more reads in all three
+people). Share reaching the child, by the share of the parent's reads that
+carry the allele:
+
+| parent's allele fraction | share of singletons | singletons | 6 to 60 carriers | 258 or more |
+|---|---|---|---|---|
+| under 0.2 | 1.0% | 0.072 | 0.065 | 0.364 |
+| 0.2 to 0.3 | 2.8% | 0.225 | 0.405 | 0.481 |
+| 0.3 to 0.4 | 11.4% | 0.447 | 0.494 | 0.496 |
+| 0.4 to 0.5 | 33.8% | 0.482 | 0.500 | 0.497 |
+| 0.5 to 0.6 | 38.1% | 0.493 | 0.502 | 0.498 |
+| 0.6 and over | 12.9% | 0.493 | 0.502 | 0.502 |
+| all | | 0.472 | 0.490 | 0.497 |
+
+- Genotypes missed in children would lower every row alike. Instead 71% of
+  the singletons' shortfall is in parents with under 0.4, and balanced
+  singletons transmit within about 1% of common alleles. So most of the
+  shortfall is in the parent's call: a false call, or a mutation present in
+  only some of the cells sequenced.
+- With 15 reads the 6 to 60 class rises from 0.474 to 0.490. The 11% of its
+  records dropped transmit at 0.34; only 2% of singletons are dropped. The
+  match between the classes came from poorly covered sites.
+- Against common alleles 5.0% of singletons look false, against 6 to 60
+  carriers 3.7%. vcq's 4.9% on the full cohort is therefore about right, not
+  an artifact.
+- Singletons at 0.3 to 0.5 fall short where shared alleles do not. New
+  mutations in one person's cells would do that. Not shown.
+- The child's own reads cannot help: this callset records no reads with the
+  allele in people called hom-ref.
+
+**Simulation** (`simulate_baseline.py`, 32 cohorts of 600 trios; it tests
+the formula, not vcq's code). Percent of singletons called false:
+
+| simulated | truth | against common | against 2 to 60 carriers |
+|---|---|---|---|
+| 1.5% of hets missed | 0 | 0.4 +-0.8 | 0.0 +-0.8 |
+| 5% missed | 0 | 1.8 +-0.7 | 0.4 +-0.8 |
+| 4% false singletons, 1.5% missed | 3.9 | 3.4 +-0.7 | 2.9 +-0.7 |
+| rare missed more (5% against 1.5%) | 0 | **4.3** +-0.7 | 0.4 +-0.8 |
+| 4% false singletons, rare missed more | 3.8 | **6.9** +-0.6 | 3.1 +-0.6 |
+| 4% false at every rare frequency | 4.0 | 3.5 +-0.8 | **-0.9** +-0.8 |
+
+Each baseline fails in one case: common alleles when rare ones are missed
+more often, rarer alleles when errors recur. The reads say this callset is
+nearer the second case, so common alleles are the better baseline here.

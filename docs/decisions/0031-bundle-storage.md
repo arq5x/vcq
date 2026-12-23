@@ -1,6 +1,6 @@
 # 0031: gnomAD bundles are folders of compact files (bundle version 10)
 
-Date: 2026-12-21. Status: proposed. Settles "storage format" in 0017,
+Date: 2026-12-21. Status: accepted (project owner, 2026-12-23). Settles "storage format" in 0017,
 which left it to the builder.
 
 ## Context
@@ -103,4 +103,9 @@ zstd-19 1.24, 348.
 - Not yet done: a `vcq bundle fetch` that downloads a named release and
   checks its hashes, per-contig downloads for `--chroms` runs, and
   storing bin indexes instead of mean frequencies (another 5x on the
-  grid). Hosting is still open (0017).
+  grid). Hosting: Zenodo (project owner,
+  2026-12-23), one DOI per bundle version. gnomAD's main data are CC0, so
+  derived files may be redistributed; its terms ask for attribution and a
+  link, that nobody tries to re-identify participants, and that tools do not
+  carry "gnomAD" in their name
+  (https://gnomad.broadinstitute.org/policies, read 2026-12-23).
