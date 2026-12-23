@@ -1038,8 +1038,10 @@ function chromHeat(r) {
       ticktext: ['0.4: fewer calls than expected', '0.7', '1', '1.3', '1.6: more calls than expected']},
     hovertemplate: '%{y} %{x}: %{z:.2f}<extra></extra>'}],
     base(`Observed over expected${c.ratio_pass ? (atPass ? ', calls at gnomAD PASS variants' : ', all calls') : ''} (reference: ${c.reference})`, {showlegend: false, margin: {l: 90, r: 18, t: 44, b: 40},
+      height: Math.max(460, 84 + c.samples.length),  // at least a pixel per sample
       xaxis: {showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
-      yaxis: {showticklabels: c.samples.length <= 60, autorange: 'reversed', showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
+      // Categories: Plotly would otherwise space IDs that are all digits by their value.
+      yaxis: {type: 'category', showticklabels: c.samples.length <= 60, autorange: 'reversed', showline: false, ticks: '', gridcolor: 'rgba(0,0,0,0)'},
       shapes: selected && c.samples.includes(selected) ? [{type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: c.samples.indexOf(selected) - 0.5, y1: c.samples.indexOf(selected) + 0.5, line: {color: INK, width: 2}}] : []}));
   $('chrom_heat').removeAllListeners && $('chrom_heat').removeAllListeners('plotly_click');
   $('chrom_heat').on('plotly_click', ev => select(ev.points[0].y));

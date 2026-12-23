@@ -221,6 +221,22 @@ def test_every_report_tab_renders_with_spectrum_and_sharing(result, tmp_path):
     assert done.returncode == 0, done.stderr
 
 
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_chromosome_heatmap_gives_every_numeric_sample_id_a_row(result, tmp_path):
+    """IDs that are all digits stay names, and a large cohort gets a taller plot (checked in report_smoke.js)."""
+    data = result.to_dict()
+    chroms = data["chromosomes"]
+    copies = 1 + 900 // len(chroms["samples"])
+    for key in ("ratio", "ratio_pass"):
+        if chroms.get(key):
+            chroms[key] = [row * copies for row in chroms[key]]
+    chroms["samples"] = [str(1000 + 37 * i) for i in range(copies * len(chroms["samples"]))]
+    data["samples"][0]["sample"] = chroms["samples"][0]
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    _report_js("report_smoke.js", path, "chrom_controls")
+
+
 def test_singleton_check_is_in_the_json(result):
     check = result.to_dict()["meta"]["singletons"]
     assert not check["flagged"] and check["s1"] > check["s2"] > 0

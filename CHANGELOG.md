@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fixed: samples missing from the chromosome heatmap.** Sample IDs that
+  are all digits were placed by their numeric value, which hid most rows
+  of a large cohort and misplaced the selection box. Every sample now has
+  its own row, and the plot grows with the cohort.
 - **Tests of differences between groups (decision 0035, JSON schema 21).**
   For each grouping, per-sample metrics and per-sample spectrum shares are
   compared with Kruskal-Wallis and Mann-Whitney U, and allele balance,
