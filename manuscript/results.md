@@ -4,6 +4,9 @@ NYGC callset, chr22, 3,202 samples, 601 usable trios, 42.2 Mb outside
 difficult regions. Run 2026-12-22 at commit e3fe1f0 with `pilot.py`; about
 18 minutes a run. gnomAD contains these samples (see README.md).
 
+**Every per-Mb rate from vcq below is too low by a factor of 1.37:** 11.4 of
+the 42.2 Mb are N in GRCh38. Comparisons between runs are not affected.
+
 ## Experiment 0: all variants against PASS only
 
 | | all | PASS |
@@ -92,8 +95,30 @@ how many unrelated people in the rest of the full cohort carry the allele:
 | 6 to 20 | 7,479 | 0.495 (+-0.011) |
 
 Common variants: 0.496. Alleles seen in 1 to 5 other people fall short about
-as much as those seen in none, so many of the uninherited calls recur. The
-full cohort does not count these, because they are not singletons there.
-Rates from cohorts of different sizes cannot be compared directly. New
-mutations in one person's cell line do not explain calls that recur;
-alleles the child has but that were missed there could also contribute.
+as much as those seen in none. Rates from cohorts of different sizes cannot
+be compared directly.
+
+## Is the shortfall really false calls?
+
+Perhaps mostly not. `fixed_size.py` (full PASS cohort, the same 20 Mb, 602
+trios, 2,573 unrelated samples) gives transmission by carrier count:
+
+| carriers | reach the child |
+|---|---|
+| 1 | 0.472 (0.466 to 0.478) |
+| 2 | 0.483 (0.475 to 0.491) |
+| 3 to 5 | 0.476 (0.468 to 0.483) |
+| 6 to 10 | 0.470 (0.463 to 0.476) |
+| 11 to 25 | 0.472 (0.466 to 0.478) |
+| 26 to 60 | 0.475 (0.470 to 0.480) |
+| 61 to 150 | 0.477 (0.472 to 0.482) |
+| 151 to 600 | 0.486 (0.482 to 0.489) |
+| vcq's common class | 0.494 |
+
+Singletons transmit like alleles dozens of people carry. Against the 26 to
+60 class 0.7% of them look false, against vcq's common class 4.4%. Rare
+alleles missed more often in children, or a common rate raised by hets
+missed in the other parent, would both do this. So the `transmission` rates
+above are best read as upper estimates until the baseline is tested on
+simulated data (decision 0038, proposed). The comparison of failed with PASS
+singletons does not use the common class and is not affected.
