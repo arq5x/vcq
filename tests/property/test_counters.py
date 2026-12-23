@@ -245,7 +245,7 @@ def test_merge_equals_single_pass_with_relative_pairs(stream, cut):
 @given(st.lists(sites(), min_size=1, max_size=30))
 def test_sharing_counts_are_consistent(stream):
     c = counters_of(stream, ped=RELATED)
-    assert c.private_inf.shape == (4, 2)
+    assert c.private_inf.shape == (4, 2, 3)
     assert (c.private_shared <= c.private_inf).all() and (c.rare_shared <= c.rare_shared_inf).all()
     assert (c.rare_alt >= c.rare_shared_inf).all()  # at least one outside allele each
     assert (c.rare_alt_sq >= c.rare_alt).all()
@@ -253,7 +253,7 @@ def test_sharing_counts_are_consistent(stream):
     # (founders 4 and 5 have no other relatives).
     autosomal = [s for s in stream if s.chrom != "chrX"]
     only = sum(1 for s in autosomal if s.gt[4] > 0 and s.gt[5] >= 0 and ((s.gt > 0).sum() - (s.gt[5] > 0)) == 1)
-    assert c.private_inf[3, 0] == only
+    assert c.private_inf[3, 0].sum() == only
     assert counters_of(stream).n_pairs == 0
 
 
@@ -289,6 +289,8 @@ def test_counts_are_consistent(stream):
     by_parent = c.tx_parent.sum(axis=(1, 2))
     for i, name in enumerate(("rare_inf", "rare_tx", "common_inf", "common_tx")):
         assert np.array_equal(by_parent[:, i], getattr(c, name)), name
+    by_parent = c.tx_parent_type.sum(axis=1)
+    assert np.array_equal(by_parent, c.tx_by_class)
     # The spectra count every autosomal non-reference genotype, and every singleton.
     assert np.array_equal(c.spectrum_calls.sum(axis=1), c.het + c.homalt)
     assert np.array_equal(c.spectrum_single.sum(axis=1), c.single)

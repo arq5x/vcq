@@ -48,12 +48,12 @@ def two_populations(own_group: bool, miss: float = 0.03, seed: int = 0) -> tuple
         hap[child, 0], hap[child, 1] = hap[father, pick[:, 0]], hap[mother, pick[:, 1]]
         g = hap.sum(axis=1).astype(np.int8)
         g[(g == 1) & (rng.random(n) < miss)] = 0
-        acc._sharing(acc.counters, g)
+        acc._sharing(acc.counters, g, 0)
     c = acc.counters
     k0, k1, _ = IBD["parent-child"]
     ones = np.ones(len(pairs))
     return rates(c.private_inf, c.private_shared, c.rare_shared_inf, c.rare_shared, c.rare_alt, c.rare_alt_sq,
-                 0.5 * ones, k0 * ones, k1 * ones, acc.background_n)
+                 0.5 * ones, k0 * ones, k1 * ones, acc.background_n)[:2]
 
 
 def test_own_group_frequencies_recover_recall_in_a_mixed_cohort():
@@ -76,5 +76,5 @@ def test_recall_uses_variants_carried_by_5_to_20_percent():
         g = np.zeros(n, dtype=np.int8)
         g[0] = 1
         g[2 : 2 + carriers] = 1
-        acc._sharing(acc.counters, g)
+        acc._sharing(acc.counters, g, 0)
         assert int(acc.counters.rare_shared_inf.sum()) - before == counted, carriers

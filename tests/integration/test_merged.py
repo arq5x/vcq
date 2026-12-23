@@ -79,7 +79,7 @@ def test_cli_input_type_flag_and_json(tiny, tmp_path, capsys):
     assert code == 0
     assert "merged input (override)" in capsys.readouterr().out
     saved = json.load(open(os.path.join(out, "report.json")))
-    assert saved["schema_version"] == 23
+    assert saved["schema_version"] == 24
     assert saved["input"]["input_type"] == "merged"
     assert "score" not in saved and "pooled" not in saved
     assert {e["missing_as"] for e in saved["estimates"] if e["estimator"] == "transmission"} >= {"ref"}

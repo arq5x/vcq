@@ -15,7 +15,7 @@ from vcq.scan.sketch import Pedigree
 FIELDS = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
 
-def loop_sharing(acc: Accumulator, c, g: np.ndarray) -> None:
+def loop_sharing(acc: Accumulator, c, g: np.ndarray, kind: int) -> None:
     """The original per-entry loop, kept as the reference."""
     as_carrier: dict[int, list[tuple[int, int, int]]] = {}
     for p, (a, b, _) in enumerate(acc.ped.relatives):
@@ -33,18 +33,18 @@ def loop_sharing(acc: Accumulator, c, g: np.ndarray) -> None:
             inside = acc.family[p, carriers]
             others = len(carriers) - int(inside.sum())
             if others == 0:
-                c.private_inf[p, d] += 1
-                c.private_shared[p, d] += shared
+                c.private_inf[p, d, kind] += 1
+                c.private_shared[p, d, kind] += shared
             elif acc.rare_floor[p] <= others <= acc.rare_cap[p] and g[i] == HET:
                 partner_label = None if acc.ped.labels is None else acc.ped.labels[j]
                 near = acc.family[p]
                 peers = 0 if partner_label in (None, "UNKNOWN") else int((acc.ped.labels[~near] == partner_label).sum())
                 counted = ~inside if peers < 10 else ~inside & (acc.ped.labels[carriers] == partner_label)
                 alt = int(dose[counted].sum())
-                c.rare_shared_inf[p, d] += 1
-                c.rare_shared[p, d] += shared
-                c.rare_alt[p, d] += alt
-                c.rare_alt_sq[p, d] += alt * alt
+                c.rare_shared_inf[p, d, kind] += 1
+                c.rare_shared[p, d, kind] += shared
+                c.rare_alt[p, d, kind] += alt
+                c.rare_alt_sq[p, d, kind] += alt * alt
 
 
 def random_relatives(rng, n: int) -> tuple:
@@ -78,8 +78,9 @@ def test_vectorized_sharing_matches_the_loop(seed, labelled):
         k = int(rng.integers(1, 16)) if rng.random() < 0.9 else int(rng.integers(16, 60))
         g[rng.choice(n, size=k, replace=False)] = rng.choice([1, 2], size=k, p=[0.8, 0.2])
         g[rng.random(n) < 0.05] = -1
-        acc._sharing(fast, g)
-        loop_sharing(acc, slow, g)
+        kind = int(rng.integers(3))
+        acc._sharing(fast, g, kind)
+        loop_sharing(acc, slow, g, kind)
     for name in FIELDS:
         np.testing.assert_array_equal(getattr(fast, name), getattr(slow, name), err_msg=name)
     assert fast.private_inf.sum() > 0 and fast.rare_shared_inf.sum() > 0  # both branches exercised

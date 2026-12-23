@@ -107,6 +107,11 @@ CONTROL_FLANK = 100
 NovelSite = tuple[str, int, str, str, int, int, int, int, int, int]
 
 
+def _site_type(site: Site) -> int:
+    """Index of a site's type in :data:`TX_CLASSES`."""
+    return TX_CLASSES.index(TX_SHARED if site.shares_position else (TX_SNV if site.is_snv else TX_INDEL))
+
+
 @dataclass
 class ControlSet:
     """Positive-control variants: known to be present in specific samples.
@@ -287,6 +292,8 @@ class Counters:
         common_tx`` as in the main four. Summed over axes 1 and 2 it equals
         them, so a group of parents (for example a sequencing batch) can
         be read on its own.
+    tx_parent_type
+        As ``tx_parent``, by :data:`TX_CLASSES`: shape ``(n_trios, 2, 3, 4)``.
     tx_by_class
         The main four transmission counts split by :data:`TX_CLASSES`, shape
         ``(n_trios, 3, 4)``: the last axis is ``rare_inf, rare_tx,
@@ -309,8 +316,8 @@ class Counters:
         concatenates.
     private_inf, private_shared, rare_shared_inf, rare_shared, rare_alt, rare_alt_sq
         Rare-variant sharing per relative pair (``Pedigree.relatives``) and
-        direction, shape ``(n_pairs, 2)``; direction 0 reads the pair as
-        ``(a, b)``, direction 1 as ``(b, a)``. For the first member ``i``
+        direction and :data:`TX_CLASSES`, shape ``(n_pairs, 2, 3)``;
+        direction 0 reads the pair as ``(a, b)``, direction 1 as ``(b, a)``. For the first member ``i``
         carrying an autosomal variant with the second ``j`` called:
         ``private_inf`` counts sites no one outside the pair's family
         carries and ``private_shared`` those of them ``j`` carries. For
@@ -358,6 +365,7 @@ class Counters:
     inherited_tx: np.ndarray = field(init=False)
     tx_by_class: np.ndarray = field(init=False)
     tx_parent: np.ndarray = field(init=False)
+    tx_parent_type: np.ndarray = field(init=False)
     spectrum_calls: np.ndarray = field(init=False)
     spectrum_single: np.ndarray = field(init=False)
     private_inf: np.ndarray = field(init=False)
@@ -395,7 +403,7 @@ class Counters:
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
         "inherited_inf", "inherited_tx",
     )
-    _PER_TRIO_CLASS = ("tx_by_class", "tx_parent")
+    _PER_TRIO_CLASS = ("tx_by_class", "tx_parent", "tx_parent_type")
     _PER_SAMPLE_SPECTRUM = ("spectrum_calls", "spectrum_single")
     _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
@@ -411,10 +419,11 @@ class Counters:
             setattr(self, name, np.zeros(self.n_trios, dtype=np.int64))
         self.tx_by_class = np.zeros((self.n_trios, len(TX_CLASSES), 4), dtype=np.int64)
         self.tx_parent = np.zeros((self.n_trios, 2, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
+        self.tx_parent_type = np.zeros((self.n_trios, 2, len(TX_CLASSES), 4), dtype=np.int64)
         for name in self._PER_SAMPLE_SPECTRUM:
             setattr(self, name, np.zeros((self.n_samples, len(SPECTRUM_CLASSES)), dtype=np.int64))
         for name in self._PER_PAIR:
-            setattr(self, name, np.zeros((self.n_pairs, 2), dtype=np.int64))
+            setattr(self, name, np.zeros((self.n_pairs, 2, len(TX_CLASSES)), dtype=np.int64))
 
     # ------------------------------------------------------------------ merge
     def merge(self, other: "Counters") -> "Counters":
@@ -762,7 +771,7 @@ class Accumulator:
         calls = int(nonref.sum())
         window += (1, calls, calls if gnomad_filtered else 0, calls if novel else 0)
         if len(self._e_carrier):
-            self._sharing(c, g)
+            self._sharing(c, g, _site_type(site))
         if carriers == 0:
             return found  # seen only outside U; nothing more to count
         af = fg[fg > 0].sum() / (2 * called) if called else 0.0
@@ -794,7 +803,7 @@ class Accumulator:
             np.add.at(c.common_ab, (idx, bins), 1)
 
         if c.n_trios and cls != RARE:
-            k = TX_CLASSES.index(TX_SHARED if site.shares_position else (TX_SNV if site.is_snv else TX_INDEL))
+            k = _site_type(site)
             by_class = c.tx_by_class[:, k]
             if cls == SINGLETON:
                 # Only the carrier's own singleton tests its call; a het in any
@@ -803,18 +812,22 @@ class Accumulator:
                 carrier = (self.father == s) | (self.mother == s)
                 self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1], where=carrier)
                 self._by_parent(g, c.tx_parent[:, :, sc], 0, carrier)
+                self._by_parent(g, c.tx_parent_type[:, :, k], 0, carrier)
                 self._transmission(g, c.inherited_inf, c.inherited_tx, where=~carrier)
                 if self.merged:
                     self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u, where=carrier)
             else:
                 self._transmission(g, c.common_inf, c.common_tx, by_class[:, 2], by_class[:, 3])
                 self._by_parent(g, c.tx_parent[:, :, sc], 2, None)
+                self._by_parent(g, c.tx_parent_type[:, :, k], 2, None)
                 if self.merged:
                     self._transmission(g_unknown, c.common_inf_u, c.common_tx_u)
         return found
 
-    def _sharing(self, c: Counters, g: np.ndarray) -> None:
+    def _sharing(self, c: Counters, g: np.ndarray, kind: int) -> None:
         """Count rare-variant sharing into ``c`` for every relative pair with a carrier at this site.
+
+        ``kind`` is the site's index in :data:`TX_CLASSES`.
 
         Vectorized over the (pair, direction) entries of this site's carriers:
         in large pedigrees each sample has dozens of relatives, and a loop per
@@ -845,17 +858,17 @@ class Accumulator:
         # indexing adds without collisions.
         private = others == 0
         p, d = pair[private], direction[private]
-        c.private_inf[p, d] += 1
-        c.private_shared[p, d] += shared[private]
+        c.private_inf[p, d, kind] += 1
+        c.private_shared[p, d, kind] += shared[private]
         rare = (others >= self.rare_floor[pair]) & (others <= self.rare_cap[pair]) & (g[carrier] == HET)
         if rare.any():
             p, d = pair[rare], direction[rare]
             reference = self._reference[p, d][:, None]
             alt = (~inside[rare] & ((reference == -1) | (reference == self._label[carriers]))) @ dose
-            c.rare_shared_inf[p, d] += 1
-            c.rare_shared[p, d] += shared[rare]
-            c.rare_alt[p, d] += alt
-            c.rare_alt_sq[p, d] += alt * alt
+            c.rare_shared_inf[p, d, kind] += 1
+            c.rare_shared[p, d, kind] += shared[rare]
+            c.rare_alt[p, d, kind] += alt
+            c.rare_alt_sq[p, d, kind] += alt * alt
 
     def _by_parent(self, g: np.ndarray, out: np.ndarray, first: int, where: np.ndarray | None) -> None:
         """Add informative hets and transmissions to ``out`` (shape ``(n_trios, 2, 4)``) by het parent.

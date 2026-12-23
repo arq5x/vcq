@@ -19,8 +19,21 @@ Over informative parent-child pairs:
   `sensitivity = 2 * t_common`.
 - `t_singleton`: the same for singletons, counted only when the het parent
   is the singleton's carrier in the unrelated set (founders without close
-  relatives; decision 0033). Then `precision of singletons = t_singleton /
-  t_common`, and the error fraction is one minus that.
+  relatives; decision 0033).
+
+The error fraction compares each type of variant (`snv`, `indel`,
+`shared_position`; see "By class of site") with common variants of the same
+type (decision 0039):
+
+    error_fraction = 1 - transmitted singletons
+                         / sum over types (singletons of the type x its t_common)
+
+Recall differs by type and singletons are mostly SNVs, so one pooled
+`t_common` would be too low for them and hide errors. Example: 900 SNV
+singletons and 100 at shared positions, with `t_common` 0.50 and 0.45. All
+real, 900 x 0.50 + 100 x 0.45 = 495 would reach the child. If 470 do, 1 -
+470/495 = 5% are errors. A type with fewer than 500 common observations uses
+the pooled `t_common`.
 
 The false-positive estimate is the error fraction times singletons of the
 unrelated set per member per Mb. Intervals are a bootstrap over trios.
@@ -64,7 +77,7 @@ classes of site, pooled over trios.
   another record. In practice these are multi-allelic records split by
   `bcftools norm -m-`, often several lengths of one repeat.
 
-The headline estimate still pools every class. A parent and child who
+The estimate is matched by class but sums over all of them. A parent and child who
 carry the same repeat called at different lengths count as an
 untransmitted singleton in the `shared_position` class, so that class can
 lift the estimate on its own while allele balance, which sees balanced

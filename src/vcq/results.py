@@ -130,7 +130,10 @@ from vcq.scan.difficult import CATEGORIES
 #: samples outside the family and subtracts chance sharing with the partner's
 #: ancestry group's frequency (decision 0038), so ``rare_sharing`` and
 #: ``rare_calls`` change meaning; its details gain ``background``.
-SCHEMA_VERSION = 23
+#: 24: ``transmission`` and ``sharing`` compare the calls they test with
+#: variants of their own type (decision 0039), so their ``fp_per_mb`` and
+#: ``error_fraction`` change meaning; ``sharing`` details gain ``by_type``.
+SCHEMA_VERSION = 24
 
 
 @dataclass

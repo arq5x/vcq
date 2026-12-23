@@ -17,7 +17,8 @@ as ``transmission`` does with trios:
   allele counts of ``j``'s own ancestry group (decision 0038);
 * sites private to the pair's family hold every singleton false positive
   of ``i``; sharing there is ``r * (1 - miss) * (1 - phi)``, where ``phi`` is
-  the false share of those calls.
+  the false share of those calls. Each type of variant is compared with
+  its own type's ``1 - miss`` (decision 0039).
 
 It generalizes trio transmission to any related pair, needs no reference
 panel, and uses the pairs pruned from the spectrum. See
@@ -37,12 +38,14 @@ from vcq.estimators.base import (
     Skipped,
     register,
 )
+from vcq.estimators.transmission import MIN_TYPE_BASELINE
+from vcq.scan.counters import TX_CLASSES
 
 MIN_PRIVATE, MIN_RARE = 50, 200
 REPLICATES = 500
 
 
-def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt_sq, r, k0, k1, outside):
+def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt_sq, r, k0, k1, outside, own=None):
     """Sensitivity and the false share of family-private calls, summed over pair directions.
 
     For ``i`` heterozygous at a rare site, a relative ``j`` carries the allele
@@ -56,30 +59,41 @@ def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt
     Parameters
     ----------
     private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt_sq
-        Per pair and direction counts, shape ``(pairs, 2)``
-        (``Counters.private_inf`` and so on).
+        Counts per pair, direction and type of variant, shape ``(pairs, 2,
+        types)`` (``Counters.private_inf`` and so on).
     r, k0, k1
         Per pair: nominal relationship and IBD probabilities
         (:data:`vcq.scan.sketch.IBD`); shape ``(pairs,)``.
     outside
         ``N`` per pair and direction, shape ``(pairs, 2)``
         (:func:`vcq.scan.sketch.sharing_background`).
+    own
+        Bool per type: compare its family-private calls with its own
+        sensitivity, not the pooled one (docs/decisions/0039). Default:
+        where it has :data:`MIN_TYPE_BASELINE` calls or more in ``rare_inf``.
 
     Returns
     -------
-    (sensitivity, phi)
-        ``1 - miss`` and the fraction of family-private calls that are false.
-        ``nan`` where a denominator is zero.
+    (sensitivity, phi, by_type)
+        ``1 - miss`` over every type, the fraction of family-private calls
+        that are false, and ``1 - miss`` per type. ``nan`` where a
+        denominator is zero.
     """
-    n = np.maximum(outside, 1).astype(float)
-    real = float((r[:, None] * rare_inf).sum())
-    if real <= 0:
-        return np.nan, np.nan
-    background = k0[:, None] * (rare_alt / n - rare_alt_sq / (4 * n * n)) + k1[:, None] * rare_alt / (4 * n)
-    sensitivity = (float(rare_shared.sum()) - float(background.sum())) / real
-    expected = sensitivity * float((r[:, None] * private_inf).sum())
+    n = np.maximum(outside, 1).astype(float)[:, :, None]
+    r, k0, k1 = (x[:, None, None] for x in (r, k0, k1))
+    real = (r * rare_inf).sum(axis=(0, 1))
+    if own is None:
+        own = rare_inf.sum(axis=(0, 1)) >= MIN_TYPE_BASELINE
+    if real.sum() <= 0:
+        return np.nan, np.nan, np.full(len(real), np.nan)
+    background = k0 * (rare_alt / n - rare_alt_sq / (4 * n * n)) + k1 * rare_alt / (4 * n)
+    by_descent = (rare_shared - background).sum(axis=(0, 1))
+    sensitivity = float(by_descent.sum() / real.sum())
+    by_type = np.divide(by_descent, real, out=np.full(len(real), np.nan), where=real > 0)
+    baseline = np.where(own & (real > 0), by_type, sensitivity)
+    expected = float((baseline * (r * private_inf).sum(axis=(0, 1))).sum())
     phi = 1.0 - float(private_shared.sum()) / expected if expected > 0 else np.nan
-    return sensitivity, phi
+    return sensitivity, phi, by_type
 
 
 def clusters(pairs) -> list[np.ndarray]:
@@ -120,8 +134,10 @@ class RareSharing:
         outside = np.array([p["n_background"] for p in pairs])
         counts = (c.private_inf, c.private_shared, c.rare_shared_inf, c.rare_shared, c.rare_alt, c.rare_alt_sq)
 
+        own = c.rare_shared_inf.sum(axis=(0, 1)) >= MIN_TYPE_BASELINE
+
         def at(idx: np.ndarray) -> tuple[float, float, float]:
-            sens, phi = rates(*(x[idx] for x in counts), r[idx], k0[idx], k1[idx], outside[idx])
+            sens, phi, _ = rates(*(x[idx] for x in counts), r[idx], k0[idx], k1[idx], outside[idx], own)
             # Every singleton false positive of a carrier is family-private.
             fp = phi * float(c.private_inf[idx].sum()) / (2 * len(idx) * ctx.autosome_mb)
             return min(1.0, sens), phi, fp
@@ -160,11 +176,22 @@ class RareSharing:
                     "rare_calls": int(c.rare_shared_inf[idx].sum()),
                 }
             )
+        recall_by_type = rates(*counts, r, k0, k1, outside, own)[2]
         used = [label for p in pairs for label in p["background"]]
-        own = sum(label is not None for label in used)
+        labelled = sum(label is not None for label in used)
         details = {
             "false_fraction_private": float(phi),
-            "background": {"own_group": own, "whole_cohort": len(used) - own},
+            "background": {"own_group": labelled, "whole_cohort": len(used) - labelled},
+            "by_type": [
+                {
+                    "type": name,
+                    "rare_calls": int(c.rare_shared_inf[..., k].sum()),
+                    "sensitivity": _finite(recall_by_type[k]),
+                    "private_calls": int(c.private_inf[..., k].sum()),
+                    "own_baseline": bool(own[k]),
+                }
+                for k, name in enumerate(TX_CLASSES)
+            ],
             "by_relationship": by_relationship,
             "pairs": [
                 {
@@ -183,9 +210,9 @@ class RareSharing:
             "Model-free, but needs relatives; uses the nominal relatedness of the named relationship. "
             "Errors shared by both relatives (a common artifact, a sample duplicated in the lab) are not seen."
         )
-        if own < len(used):
+        if labelled < len(used):
             note += (
-                f" Chance sharing uses the whole cohort's allele frequencies for {len(used) - own:,} of "
+                f" Chance sharing uses the whole cohort's allele frequencies for {len(used) - labelled:,} of "
                 f"{len(used):,} comparisons (no ancestry label, or a small group); in a mixed cohort that "
                 "overstates recall."
             )

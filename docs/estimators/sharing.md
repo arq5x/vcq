@@ -55,8 +55,14 @@ of 1 to 5 carriers, which hides false calls.
 Summing over pairs and both directions,
 
     sensitivity = (shared_rare - sum(background)) / sum(r * rare)
-    phi = 1 - shared_private / (sensitivity * sum(r * private))
+    phi = 1 - shared_private / sum over types (sensitivity_type * sum(r * private))
     fp_per_mb = phi * private calls per carrier per Mb
+
+`sensitivity` is reported over every type of variant. `phi` compares each
+type (`snv`, `indel`, `shared_position`) with its own sensitivity, because
+recall differs by type and family-private calls are mostly SNVs (decision
+0039); a type with fewer than 500 `rare` calls uses the pooled one. The
+details list them in `by_type`.
 
 Intervals are a bootstrap over families (connected groups of relatives),
 because pairs in one family share calls. Details give the sharing rates by

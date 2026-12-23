@@ -161,7 +161,9 @@ ruff check src tests && ruff format --check src tests
 
 - `sharing` (decision 0038, schema 23) subtracts chance sharing with the
   partner's ancestry group's allele frequency and measures recall at
-  variants 5 to 20% of the people outside the family carry. Still to build
+  variants 5 to 20% of the people outside the family carry. `sharing`,
+  `transmission` and `--groups` compare the calls they test with variants of
+  their own type (decision 0039, schema 24). Still to build
   from 0038: a rate at a fixed cohort size of 500 unrelated samples,
   transmission by the parent's allele fraction, and a report note that
   false-call rates depend on cohort size.

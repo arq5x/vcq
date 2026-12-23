@@ -25,6 +25,7 @@ import numpy as np
 
 from vcq.estimators.allele_fraction import mixture_fraction, shapes
 from vcq.estimators.titv import ERROR_TI_FRACTION, MIN_SNVS, error_fraction
+from vcq.estimators.transmission import MIN_TYPE_BASELINE, error_share
 from vcq.scan.counters import SPECTRUM_CLASSES, SUBSTITUTIONS, Counters
 from vcq.stats.group_tests import bh, bootstrap, per_sample
 
@@ -191,11 +192,17 @@ def _titv(c: Counters, members: np.ndarray, p_ref: float | None) -> _Fit | None:
 
 
 def _per_parent(c: Counters, trios: np.ndarray) -> np.ndarray:
-    """``tx_parent`` summed per het parent, shape ``(samples, 9, 4)``: bootstrap units are parents."""
-    out = np.zeros((c.n_samples, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
+    """Transmission counts summed per het parent: bootstrap units are parents.
+
+    Shape ``(samples, 9 + 3, 4)``: ``tx_parent`` by spectrum class, then
+    ``tx_parent_type`` by type of variant, which the overall error is
+    matched on (docs/decisions/0039).
+    """
+    counts = np.concatenate([c.tx_parent, c.tx_parent_type], axis=2)
+    out = np.zeros((c.n_samples, counts.shape[2], 4), dtype=np.int64)
     if len(trios):
-        np.add.at(out, trios[:, 1], c.tx_parent[:, 0])
-        np.add.at(out, trios[:, 2], c.tx_parent[:, 1])
+        np.add.at(out, trios[:, 1], counts[:, 0])
+        np.add.at(out, trios[:, 2], counts[:, 1])
     return out
 
 
@@ -208,15 +215,21 @@ def _error(totals: np.ndarray) -> np.ndarray:
 
 
 def _transmission(units: np.ndarray) -> tuple[_Fit | None, list[dict], list[_Fit | None]]:
-    """Overall and per-class transmission error from parent units ``(parents, 9, 4)``."""
+    """Overall and per-class transmission error from parent units (:func:`_per_parent`)."""
     if len(units) == 0:
         return None, [], []
-    boot = units[_draws(len(units))].sum(axis=1)  # (BOOTS, 9, 4)
-    by_class = units.sum(axis=0)
+    boot = units[_draws(len(units))].sum(axis=1)  # (BOOTS, 9 + 3, 4)
+    n = len(SPECTRUM_CLASSES)
+    boot, boot_types = boot[:, :n], boot[:, n:]
+    by_class, by_type = units[:, :n].sum(axis=0), units[:, n:].sum(axis=0)
     overall = None
     total = by_class.sum(axis=0)
     if total[0] >= MIN_TRANSMISSION and total[2] >= MIN_TRANSMISSION:
-        overall = _Fit(float(_error(total)), _error(boot.sum(axis=1)), int(total[0]))
+        overall = _Fit(
+            max(0.0, float(error_share(by_type))),
+            np.maximum(0.0, error_share(boot_types, by_type[:, 2] >= MIN_TYPE_BASELINE)),
+            int(total[0]),
+        )
     rows, fits = [], []
     class_draws = _error(boot)
     for k, name in enumerate(SPECTRUM_CLASSES):

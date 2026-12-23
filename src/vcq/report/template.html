@@ -350,6 +350,7 @@
     <p class="lead">A rare variant carried by one person is carried by a relative with probability r: 1 for duplicates, 0.5 for parent-child and siblings, 0.25 for second-degree relatives. Variants that 5 to 20% of people outside the family also carry are real, so their sharing measures sensitivity; variants private to the family also hold the false positives, which are never shared.</p>
     <div class="plot" id="share_rel" style="min-height:380px"></div>
     <div class="scroll" style="margin-top:var(--s3)"><table id="share_rel_table"></table></div>
+    <div class="scroll" style="margin-top:var(--s3)"><table id="share_type_table"></table></div>
     <h2>Sharing for each pair</h2>
     <div class="plot" id="share_pairs" style="min-height:400px"></div>
     <div class="scroll" style="margin-top:var(--s3)"><table id="share_pair_table"></table></div>
@@ -548,10 +549,10 @@ const plotConfig = id => Object.assign({}, CFG, {
 // How each method works, one line and one example each; shared by every entry
 // that lists methods. The examples are made-up round numbers.
 const FP_HOW = {
-  transmission: '<b>Transmission in trios.</b> Take variants found in only one unrelated person, a parent whose partner lacks them. A real one reaches a child half the time; a false one never does. False share = 1 − (rate at which these reach the child ÷ the same rate for common variants, which are nearly all real). <i>Example: 49% against 50% gives 1 − 0.49/0.50 = 2% false. 2% × 25,000 = 500 false calls.</i>',
+  transmission: '<b>Transmission in trios.</b> Take variants found in only one unrelated person, a parent whose partner lacks them. A real one reaches a child half the time; a false one never does. False share = 1 − (rate at which these reach the child ÷ the same rate for common variants of the same type, which are nearly all real). Types are single-base changes, indels, and variants that share a position with another; each is compared with its own because some are missed more often. <i>Example: 49% against 50% gives 1 − 0.49/0.50 = 2% false. 2% × 25,000 = 500 false calls.</i>',
   allele_fraction: '<b>Allele balance of rare hets.</b> In a real heterozygote about half the reads carry the variant; in a false one usually far fewer. The spread of read shares at singletons is fitted as a mix of two shapes: the cohort\'s common hets (real) and an error shape. The false share is the size of the error part. <i>Example: the best mix is 99% real shape and 1% error shape. 1% × 25,000 = 250 false calls.</i>',
   titv: '<b>Ti/Tv of singletons.</b> About two thirds of real single-base changes are transitions (A↔G, C↔T), but only one third of random errors are. False share = (expected − observed) ÷ (expected − 1/3), where expected is gnomAD\'s transition share for singletons, or this cohort\'s common variants without a suitable bundle. <i>Example: 67.0% expected, 66.5% observed gives 0.5 ÷ 33.7 = 1.5% false. 1.5% × 25,000 = about 370 false calls.</i>',
-  sharing: '<b>Concordance in duplicates and relatives.</b> Relatives share a known fraction of real rare variants: all for duplicates, half for parent and child or siblings, a quarter for second-degree pairs. False calls are not shared. False share = 1 − (sharing seen ÷ sharing expected, after allowing for missed calls), over variants no one outside the family carries. <i>Example: with 98% recall a parent and child should share 0.5 × 0.98 = 49%; they share 48%. 1 − 0.48/0.49 = 2% false. With 25,000 such calls each, about 500 are false.</i>',
+  sharing: '<b>Concordance in duplicates and relatives.</b> Relatives share a known fraction of real rare variants: all for duplicates, half for parent and child or siblings, a quarter for second-degree pairs. False calls are not shared. False share = 1 − (sharing seen ÷ sharing expected, after allowing for missed calls of the same type of variant), over variants no one outside the family carries. <i>Example: with 98% recall a parent and child should share 0.5 × 0.98 = 49%; they share 48%. 1 − 0.48/0.49 = 2% false. With 25,000 such calls each, about 500 are false.</i>',
   spectrum: '<b>gnomAD frequency-spectrum fit.</b> gnomAD predicts how many sites per Mb should be carried by 1, 2, 3 or more people. After fitting for missed calls, extra sites carried by one person are false calls. False calls per person per Mb = extra singleton sites per Mb ÷ people. <i>Example: 200 people, 2,000 singleton sites per Mb predicted, 2,040 seen. 40 ÷ 200 = 0.2 per Mb, × 2,500 Mb = 500 false calls.</i>',
   rarefaction: '<b>gnomAD discovery curve.</b> As people are added, new real variants become rarer, but each person brings the same number of new false ones. The steady extra per person, beyond gnomAD\'s predicted curve, is the false-call rate. <i>Example: 200 people should show 8,000 distinct sites per Mb and show 8,040. 40 ÷ 200 = 0.2 per Mb, × 2,500 Mb = 500 false calls.</i>',
   hemizygous: '<b>Hemizygous X calls.</b> Males have one X, so outside the pseudoautosomal regions a call saying a male carries two different X alleles must be wrong. False calls per Mb = such calls ÷ Mb of X, averaged over males. <i>Example: 15 heterozygous calls over 150 Mb of X is 0.10 per Mb.</i>',
@@ -828,12 +829,18 @@ const DOCS = {
   share_rel: {title: 'Rare-variant sharing between relatives',
     how: 'For each relationship type, the share of one relative\'s variants that the other carries (both directions, all pairs pooled), beside the nominal coefficient of relationship r (grey). Blue: variants also carried by 5–20% of samples outside the family (almost surely real). Orange: variants private to the family, which also hold that sample\'s false positives.',
     read: 'Blue at r × sensitivity or a little above (some sharing is by chance) means relatives detect each other\'s real variants. Orange below r × sensitivity means some family-private calls are never shared: those are errors. The title gives φ, the estimated false share of family-private calls.',
-    theory: 'A rare allele carried by one person is carried by a relative with probability r (1 duplicates, 0.5 first-degree, 0.25 second-degree), times the chance the relative\'s genotype is called. Sensitivity = (shared rare − background) / Σ r × rare, where the background is the chance the allele reaches the relative on a chromosome not shared by descent, from its frequency in the relative\'s own ancestry group. φ = 1 − shared private / (sensitivity × Σ r × private). Intervals from a bootstrap over families.',
+    theory: 'A rare allele carried by one person is carried by a relative with probability r (1 duplicates, 0.5 first-degree, 0.25 second-degree), times the chance the relative\'s genotype is called. Sensitivity = (shared rare − background) / Σ r × rare, where the background is the chance the allele reaches the relative on a chromosome not shared by descent, from its frequency in the relative\'s own ancestry group. φ = 1 − shared private / Σ over types of (sensitivity of the type × r × private). Intervals from a bootstrap over families.',
     limits: 'Errors both relatives share (recurrent artifacts, a duplicate from the same library) look real. Dropout shared by both is invisible. A misnamed relationship biases it directly. Noisy with few families.',
     src: 'docs/estimators/sharing.md'},
   share_rel_table: {title: 'Sharing by relationship',
     how: 'One row per relationship: nominal r, number of pairs, the two sharing rates, the sensitivity and false positives per Mb they imply, and the rare and family-private calls counted.',
     read: 'Estimates should agree across relationship types; a type that disagrees suggests misnamed relationships (for example second-degree pairs that are really first-degree).',
+    src: 'docs/estimators/sharing.md'},
+  share_type_table: {title: 'Recall by type of variant, from relatives',
+    how: 'All pairs pooled. SNV: single-base changes at a position of their own; indel: other variants at a position of their own; shared position: variants whose record shares its position with another, in practice split multi-allelic sites. Recall is measured at variants carried by 5–20% of people outside the family, after subtracting sharing by chance. The last column says which recall that type\'s family-private calls are compared with.',
+    read: 'Lower recall for indels and shared positions is usual. A value slightly above 1 is noise in the chance that is subtracted.',
+    theory: 'As for the plot above, one type at a time. Family-private calls are mostly SNVs, so comparing them with a recall pooled over every type would hide false calls (docs/decisions/0039).',
+    limits: 'A type with fewer than 500 variants to measure uses the recall of every type together. Shared positions are recognised only in a normalised VCF.',
     src: 'docs/estimators/sharing.md'},
   share_pairs: {title: 'Sharing for each pair of relatives',
     how: 'Each point is one pair: x is the share of variants also carried by 5–20% of people outside the family that the relative carries, y the share of family-private variants. Colour is the relationship, from the relatedness check or the pedigree.',
@@ -845,7 +852,7 @@ const DOCS = {
     src: 'docs/estimators/sharing.md'},
   trio: {title: 'Transmission in parent-child trios',
     how: 'For each trio, at sites where one parent is heterozygous and the other homozygous reference: x is the share of common parental hets seen in the child, y the share of singleton hets seen in the child, counted only when the het parent is the singleton\'s carrier (decision 0033). The orange diamond is all trios pooled. The dotted diagonal is equal transmission; the vertical line is 0.5.',
-    read: 'Real variants are inherited half the time, so x ≈ 0.5 × sensitivity. Points below the diagonal transmit fewer singletons than common variants: the deficit is the share of parental singletons that are errors (precision of singletons = t_singleton / t_common).',
+    read: 'Real variants are inherited half the time, so x ≈ 0.5 × sensitivity. Points below the diagonal transmit fewer singletons than common variants: the deficit is roughly the share of parental singletons that are errors. The estimate in the title compares each type of variant with its own type, so it can differ a little from the pooled point.',
     theory: 'Mendelian inheritance: a real het allele reaches each child with probability one half; an error in the parent is never inherited. sensitivity = 2 × t_common. Intervals from a bootstrap over trios.',
     limits: 'Conditions on the parent\'s het being called, so dropout shared by parent and child is invisible (sensitivity reads a few points high). Sample swaps or wrong pedigrees destroy it: contradicted trios are excluded.',
     src: 'docs/estimators/transmission.md'},
@@ -882,7 +889,7 @@ const DOCS = {
     src: 'docs/groups.md'},
   trio_class_table: {title: 'Transmission by class of site',
     how: 'All trios pooled. snv: biallelic SNVs; indel: other biallelic variants; shared position: alleles whose record shares its position with another record, in practice a multi-allelic record split by bcftools norm -m-. For each class: informative parental singletons and the share the child inherited, informative common variants and the share inherited, and the error fraction 1 − t_singleton / t_common.',
-    read: 'The estimate above pools every class. When the shared-position class has a much higher error fraction than the others, the excess is mostly genotype errors at repeats: parent and child carry the same site called at different lengths. Allele balance does not see these, so it reads lower.',
+    read: 'The estimate above compares each class with its own common variants, then weights by its singletons (a class with fewer than 500 common observations uses all classes). When the shared-position class has a much higher error fraction than the others, the excess is mostly genotype errors at repeats: parent and child carry the same site called at different lengths. Allele balance does not see these, so it reads lower.',
     theory: 'As for the trio plot, per class.',
     limits: 'Empty unless the VCF was normalised: unsplit multi-allelic records are skipped. Alleles of one record left-aligned to different positions are not recognised as sharing a position.',
     src: 'docs/estimators/transmission.md'},
@@ -991,6 +998,8 @@ Object.entries({
     example: 'A sample has 620 per Mb, 600 are expected, and the standard error is 5: (620 − 600) ÷ 5 = +4. With hets well below expectation, this suggests hets miscalled as homozygotes, or related parents.'},
   share_rel: {plain: 'If you carry a rare variant, a parent, child or sibling carries it with probability one half. Relatives who share less than they should reveal missed calls; variants that no relative ever shares reveal false ones.',
     example: 'A parent has 10,000 rare variants known to be real and the child has 4,900 of them, 49% instead of 50%: recall is 0.49 ÷ 0.5 = 98%. Of variants seen only in this family the child has 47%. The missing part, 1 − 0.47 ÷ 0.49 = 4%, is the false share φ.'},
+  share_type_table: {plain: 'How often real variants are found, for each kind of variant, judged from relatives.',
+    example: 'SNV: recall 0.997; indel: 0.95; shared position: 0.93. If 90% of the calls being tested are SNVs, 4% indels and 6% shared positions, a relative should share 0.9 × 0.997 + 0.04 × 0.95 + 0.06 × 0.93 = 99.1% of the usual fraction. Sharing 95% of it means 1 − 95 ÷ 99.1 = 4% are false.'},
   share_rel_table: {plain: 'The same rates as numbers, one row per kind of relative.',
     example: 'Parent and child: r 0.5, sharing 0.49, so sensitivity 0.49 ÷ 0.5 = 0.98. Second-degree: r 0.25, sharing 0.245, also 0.98. The two agree.'},
   share_pairs: {plain: 'One dot per pair of relatives, to find pairs that behave differently from the rest.',
@@ -1788,7 +1797,7 @@ function residuals() {
 function sharing() {
   const r = R(), s = est(r, 'sharing', 'fp_per_mb');
   if (!s) { const why = (r.skipped.find(k => k.estimator === 'sharing') || {}).reason || 'not run';
-    ['share_rel', 'share_pairs'].forEach(id => empty(id, `Rare-variant sharing did not run: ${why}.`)); table('share_rel_table', []); table('share_pair_table', []); return; }
+    ['share_rel', 'share_pairs'].forEach(id => empty(id, `Rare-variant sharing did not run: ${why}.`)); table('share_rel_table', []); table('share_type_table', []); table('share_pair_table', []); return; }
   const d = s.details, rel = d.by_relationship;
   draw('share_rel', [
     {type: 'bar', name: 'nominal r', x: rel.map(x => x.relationship), y: rel.map(x => x.r), marker: {color: C.greyLight}},
@@ -1798,6 +1807,9 @@ function sharing() {
       {barmode: 'group', bargap: 0.3, bargroupgap: 0.08, xaxis: {type: 'category'}, yaxis: {title: axisTitle('share carried by the relative'), range: [0, 1.05]}}));
   table('share_rel_table', rel.map(x => ({relationship: x.relationship, r: x.r, pairs: x.pairs, rare_sharing: x.rare_sharing, private_sharing: x.private_sharing,
     sensitivity: x.sensitivity, fp_per_mb: x.fp_per_mb, rare_calls: x.rare_calls, private_calls: x.private_calls})));
+  const types = {snv: 'SNV', indel: 'indel', shared_position: 'shared position'};
+  table('share_type_table', (d.by_type || []).filter(x => x.rare_calls || x.private_calls).map(x => ({type: types[x.type] || x.type, recall: x.sensitivity == null ? null : +x.sensitivity.toFixed(3),
+    'variants it is measured on': x.rare_calls, 'family-private calls': x.private_calls, 'compared with': x.own_baseline ? 'its own type' : 'every type'})), null, null, {rowKey: 'type'});
   const kinds = [...new Set(d.pairs.map(p => p.relationship))];
   const traces = kinds.map(k => { const rows = d.pairs.filter(p => p.relationship === k);
     return {type: 'scatter', mode: 'markers', name: k, x: rows.map(p => p.rare_sharing), y: rows.map(p => p.private_sharing), customdata: rows.map(p => p.sample_a),

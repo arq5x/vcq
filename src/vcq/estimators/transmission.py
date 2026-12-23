@@ -6,7 +6,9 @@ real variant is inherited half the time. Two site classes are compared:
 * common sites, which are almost certainly real: their transmission rate
   ``t_common`` is ``0.5 * sensitivity``, so it measures sensitivity;
 * singletons private to one parent: errors are never inherited, so
-  ``t_singleton / t_common`` is the precision of singleton calls. A
+  ``t_singleton / t_common`` is the precision of singleton calls. Each type
+  of variant is compared with common variants of its own type (decision
+  0039), because recall differs by type and singletons are mostly SNVs. A
   singleton is one of the unrelated set, counted only when the het parent
   is its carrier (decision 0033), so the fraction describes the same
   singletons ``singletons_per_mb`` counts. Singletons in a parent who
@@ -44,6 +46,41 @@ from vcq.estimators.base import (
 from vcq.scan.counters import TX_CLASSES
 
 MIN_COMMON, MIN_RARE = 200, 50
+#: A type of variant with fewer baseline observations is compared with every
+#: type pooled: its own rate would be noise (docs/decisions/0039).
+MIN_TYPE_BASELINE = 500
+
+
+def error_share(totals: np.ndarray, own: np.ndarray | None = None) -> np.ndarray:
+    """False share of singletons, each compared with common variants of its own type.
+
+    ``1 - transmitted / expected``, where ``expected`` sums, over types, the
+    informative singletons times the type's common transmission rate. The
+    share is not clipped.
+
+    Parameters
+    ----------
+    totals
+        Shape ``(..., types, 4)``: informative and transmitted singletons,
+        then informative and transmitted common variants.
+    own
+        Bool per type: use its own baseline. Default: where it has at least
+        :data:`MIN_TYPE_BASELINE` common observations. A bootstrap passes
+        the choice made on the full data.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``totals.shape[:-2]``; ``nan`` without a baseline.
+    """
+    totals = np.asarray(totals, dtype=float)
+    rare_inf, rare_tx, common_inf, common_tx = np.moveaxis(totals, -1, 0)
+    if own is None:
+        own = common_inf >= MIN_TYPE_BASELINE
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pooled = (common_tx.sum(axis=-1) / common_inf.sum(axis=-1))[..., None]
+        rate = np.where(own & (common_inf > 0), common_tx / common_inf, pooled)
+        return 1 - rare_tx.sum(axis=-1) / (rare_inf * rate).sum(axis=-1)
 
 
 @register
@@ -58,9 +95,9 @@ class Transmission:
             return Skipped(self.name, "no parent-child trios (supply a pedigree)")
         main = (c.common_inf, c.common_tx, c.rare_inf, c.rare_tx)
         if ctx.input_type != "merged":
-            out = self._from(ctx, *main, missing_as=None)
+            out = self._from(ctx, *main, missing_as=None, by_type=c.tx_by_class)
             return out if out is not None else Skipped(self.name, "too few informative parental heterozygotes")
-        as_ref = self._from(ctx, *main, missing_as=MISSING_AS_REF)
+        as_ref = self._from(ctx, *main, missing_as=MISSING_AS_REF, by_type=c.tx_by_class)
         if as_ref is None:
             return Skipped(self.name, "too few informative parental heterozygotes")
         as_unknown = self._from(ctx, c.common_inf_u, c.common_tx_u, c.rare_inf_u, c.rare_tx_u,
@@ -74,16 +111,24 @@ class Transmission:
         return as_ref + as_unknown
 
     def _from(self, ctx: Context, common_inf, common_tx, rare_inf, rare_tx,
-              missing_as: str | None) -> list[Estimate] | None:
-        """Both estimates from one set of per-trio counts, or ``None`` if too few."""
+              missing_as: str | None, by_type: np.ndarray | None = None) -> list[Estimate] | None:
+        """Both estimates from one set of per-trio counts, or ``None`` if too few.
+
+        ``by_type`` is the same counts by type (``Counters.tx_by_class``);
+        without it every singleton is compared with all common variants.
+        """
         if common_inf.sum() < MIN_COMMON or rare_inf.sum() < MIN_RARE:
             return None
 
+        main = np.stack([rare_inf, rare_tx, common_inf, common_tx], axis=1)
+        if by_type is None or not np.array_equal(by_type.sum(axis=1), main):
+            by_type = main[:, None]
+        own = by_type[:, :, 2].sum(axis=0) >= MIN_TYPE_BASELINE
+
         def rates(idx: np.ndarray) -> tuple[float, float]:
             t_common = common_tx[idx].sum() / max(1, common_inf[idx].sum())
-            t_rare = rare_tx[idx].sum() / max(1, rare_inf[idx].sum())
             sensitivity = min(1.0, 2 * t_common)
-            error_fraction = 1 - min(1.0, t_rare / t_common) if t_common > 0 else np.nan
+            error_fraction = max(0.0, float(error_share(by_type[idx].sum(axis=0), own))) if t_common > 0 else np.nan
             return sensitivity, error_fraction
 
         trios = np.arange(len(common_inf))

@@ -221,4 +221,31 @@ which hides false calls. Matching by type:
 - `sharing`: roughly 0.23, not 0.08 (all). This is an estimate by hand,
   using the recalls above, capped at 100%, and the singletons' mix of types
   for family-private calls. It would be close to `transmission`, 0.33
-  matched the same way.
+  matched the same way. As built it is 0.18 (next section).
+
+## After matching by type (decision 0039, PASS, all of chr22)
+
+False calls per Mb:
+
+| cohort | `sharing` before | `sharing` after | `transmission` before | `transmission` after |
+|---|---|---|---|---|
+| all | 0.08 | 0.18 (0.13 to 0.23) | 0.31 | 0.33 (0.26 to 0.39) |
+| MIXED | 0.11 | 0.26 (0.00 to 0.52) | 0.73 | 0.77 (0.52 to 1.02) |
+| AFR | 0.39 | 0.47 (0.36 to 0.58) | 0.84 | 0.87 (0.67 to 1.09) |
+| AMR | 0.02 | 0.21 (0.02 to 0.42) | 0.22 | 0.25 (0.00 to 0.75) |
+| EAS | 0.37 | 0.55 (0.33 to 0.71) | 0.80 | 0.82 (0.51 to 1.09) |
+| EUR | 0.63 | 0.76 (0.52 to 0.98) | 1.07 | 1.08 (0.73 to 1.42) |
+| SAS | 0.28 | 0.45 (0.30 to 0.62) | 0.71 | 0.73 (0.53 to 0.93) |
+
+The gap narrows in every cohort, and `sharing` stays below `transmission` in
+every one. The intervals are still apart in the full cohort and in AFR. The
+mix of types was part of the reason, not all of it. `sharing` in the full
+cohort rose to 0.18, less than the 0.23 worked out by hand from 20 Mb.
+
+Recall from relatives by type, over the seven cohorts: SNVs 98.2 to 100.9%,
+indels 92.6 to 95.0%, shared positions 88.5 to 92.9%.
+
+A lead, not tested: `transmission` tests parents' calls only, `sharing`
+those of parents and children. If children had fewer false calls than
+parents, or fewer mutations acquired in their cell lines, `sharing` would
+read lower. Most children were sequenced in the second round.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **False calls are judged against variants of the same type (decision 0039,
+  JSON schema 24).** `transmission`, `sharing` and `--groups` compare SNVs,
+  indels and variants sharing a position each with their own kind. One
+  pooled recall was too low for singletons, which are mostly SNVs, and hid
+  false calls. The report adds recall by type from relatives.
 - **`sharing` no longer reads 100% recall in mixed cohorts (decision 0038,
   JSON schema 23).** Chance sharing is subtracted with the allele's
   frequency in the relative's own ancestry group, not the whole cohort, and

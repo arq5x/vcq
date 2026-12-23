@@ -64,22 +64,22 @@ def test_rates_invert_the_expected_counts(miss, phi):
     k0 = np.array([IBD[k][0] for k in kinds])
     k1 = np.array([IBD[k][1] for k in kinds])
     outside = np.full((4, 2), 100)
-    private_inf = np.full((4, 2), 1000.0)
-    rare_inf = np.full((4, 2), 2000.0)
+    private_inf = np.full((4, 2, 1), 1000.0)
+    rare_inf = np.full((4, 2, 1), 2000.0)
     # Every rare site has 3 outside alleles: p = 3 / 200.
     alt, alt_sq = rare_inf * 3, rare_inf * 9
     p = 3 / 200
-    background = (k0 * (2 * p - p * p) + k1 * p / 2)[:, None] * rare_inf
-    private_shared = private_inf * (1 - phi) * (1 - miss) * r[:, None]
-    rare_shared = rare_inf * (1 - miss) * r[:, None] + background
-    sens, got_phi = rates(private_inf, private_shared, rare_inf, rare_shared, alt, alt_sq, r, k0, k1, outside)
+    background = (k0 * (2 * p - p * p) + k1 * p / 2)[:, None, None] * rare_inf
+    private_shared = private_inf * (1 - phi) * (1 - miss) * r[:, None, None]
+    rare_shared = rare_inf * (1 - miss) * r[:, None, None] + background
+    sens, got_phi, _ = rates(private_inf, private_shared, rare_inf, rare_shared, alt, alt_sq, r, k0, k1, outside)
     assert sens == pytest.approx(1 - miss) and got_phi == pytest.approx(phi)
 
 
 def test_rates_are_nan_without_rare_calls():
-    z = np.zeros((1, 2))
+    z = np.zeros((1, 2, 1))
     one = np.array([0.5])
-    sens, phi = rates(z, z, z, z, z, z, one, np.zeros(1), np.ones(1), np.array([[10, 10]]))
+    sens, phi, _ = rates(z, z, z, z, z, z, one, np.zeros(1), np.ones(1), np.array([[10, 10]]))
     assert np.isnan(sens) and np.isnan(phi)
 
 
