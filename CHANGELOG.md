@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **False-call rates at one cohort size (decision 0038, JSON schema 25).**
+  A smaller cohort has more singletons, so the same calls give a higher
+  rate. `transmission` now also reports the rate for 500 unrelated people,
+  and the report says that rates depend on cohort size. A new table splits
+  transmission by the parent's reads, which tells false calls from
+  genotypes missed in children.
 - **False calls are judged against variants of the same type (decision 0039,
   JSON schema 24).** `transmission`, `sharing` and `--groups` compare SNVs,
   indels and variants sharing a position each with their own kind. One

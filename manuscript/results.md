@@ -249,3 +249,52 @@ A lead, not tested: `transmission` tests parents' calls only, `sharing`
 those of parents and children. If children had fewer false calls than
 parents, or fewer mutations acquired in their cell lines, `sharing` would
 read lower. Most children were sequenced in the second round.
+
+## Children have fewer false calls than parents
+
+`parent_or_child.py`, variants nobody outside the trio carries (full PASS
+cohort, 20 Mb, 602 trios). A parent's real call reaches the child half the
+time; a child's real call is in one of the parents.
+
+| carrier | calls | false share, parents | calls | false share, children |
+|---|---|---|---|---|
+| all | 176,601 | 5.0% (3.7 to 6.3) | 87,029 | 2.9% (2.6 to 3.2) |
+| under 30% of reads | 6,664 | 63% (60 to 66) | 2,572 | 54% (51 to 57) |
+| 30 to 40% | 20,018 | 10.1% (8.2 to 12.1) | 9,671 | 5.4% (4.7 to 6.1) |
+| 40 to 50% | 58,871 | 3.1% (1.7 to 4.4) | 29,537 | 1.1% (0.9 to 1.4) |
+| 50 to 60% | 66,265 | 0.7% (-0.8 to 2.0) | 33,355 | 0.4% (0.2 to 0.6) |
+| 60% and over | 22,741 | 0.6% (-1.1 to 2.4) | 11,010 | 0.2% (-0.1 to 0.4) |
+
+- `transmission` tests parents only and `sharing` both, so they estimate
+  different things. Averaging the two groups gives about 0.24 false calls per
+  Mb, against 0.33 for `transmission` and 0.18 (0.13 to 0.23) for `sharing`:
+  a little over half of the gap.
+- The sequencing round does not look like the reason. Parents in the added
+  round have 7.4% (3.0 to 11.6), not fewer than the 4.8% (3.5 to 6.1) of the
+  first round. Nearly all children are in the added round, so children cannot
+  be compared between rounds.
+- A hypothesis, not tested: parents were older when sampled, and blood cells
+  gather mutations with age, which a cell line can carry at a fraction below
+  half. Those would be real mutations, not errors, and are not inherited.
+- The child test has intervals about four times narrower, because it does not
+  wait for a coin toss of inheritance. New germline mutations (about 0.3
+  points here) count as false in it.
+
+## The rate at 500 unrelated people (decision 0038, PASS, all of chr22)
+
+False calls per Mb from `transmission`:
+
+| cohort | unrelated | own size | at 500 | singletons per Mb, own | at 500 | false share at 500 |
+|---|---|---|---|---|---|---|
+| all | 2,573 | 0.33 (0.26 to 0.39) | 0.74 (0.63 to 0.85) | 6.23 | 13.33 | 5.6% |
+| MIXED | 522 | 0.77 (0.52 to 1.02) | 0.79 (0.56 to 1.04) | 12.93 | 13.21 | 6.0% |
+| AFR | 681 | 0.87 (0.67 to 1.09) | 1.02 (0.80 to 1.31) | 8.65 | 10.18 | 10.0% |
+| EAS | 506 | 0.82 (0.51 to 1.09) | 0.82 (0.53 to 1.10) | 8.83 | 8.88 | 9.2% |
+| EUR | 525 | 1.08 (0.73 to 1.42) | 1.11 (0.77 to 1.54) | 7.82 | 7.99 | 13.9% |
+| SAS | 511 | 0.73 (0.53 to 0.93) | 0.74 (0.56 to 0.92) | 9.00 | 9.10 | 8.1% |
+| AMR | 350 | 0.25 (0.00 to 0.75) | not given, under 500 | 11.99 | | |
+
+The full cohort and MIXED, 2.4-fold apart at their own sizes, agree at 500:
+each value is inside the other's interval, and singletons per Mb differ by
+1%. The criterion was set before these runs finished. MIXED is part of the
+full cohort, so this is a check of the size correction, not a replication.

@@ -102,7 +102,7 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 24
+    assert saved["schema_version"] == SCHEMA_VERSION == 25
     assert {"estimates", "skipped", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input", "headline"} <= set(saved)
     assert {"precision", "recall", "spectrum", "not_measured", "cohort", "red_flags"} == set(saved["headline"])
@@ -479,3 +479,19 @@ def test_report_names_contigs_the_bundle_did_not_see(difficult_json, tmp_path):
     path.write_text(json.dumps(data))
     assert "chr9, chr10" in _report_js("report_smoke.js", path, "verdicts")
     assert "chr9" not in _report_js("report_smoke.js", difficult_json, "verdicts")
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_report_gives_the_rate_at_a_fixed_cohort_size(difficult_json, tmp_path):
+    """Too small a cohort says why there is no rate at 500 people; a larger one shows it."""
+    data = json.loads(difficult_json.read_text())
+    [tx] = [e for e in data["estimates"] if e["estimator"] == "transmission" and e["quantity"] == "fp_per_mb"]
+    assert tx["details"]["fixed_size"] is None and tx["details"]["by_fraction"]
+    assert "needs at least 500" in _report_js("report_smoke.js", difficult_json, "trio_size_note")
+    tx["details"]["fixed_size"] = {"unrelated": 500, "singletons_per_mb": 12.9, "error_fraction": 0.05,
+                                   "fp_per_mb": 0.645, "low": 0.5, "high": 0.8}
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    assert "0.645" in _report_js("report_smoke.js", path, "trio_size_table")
+    assert "needs at least 500" not in _report_js("report_smoke.js", path, "trio_size_note")
+    _report_js("report_docs.js", path)

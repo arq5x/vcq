@@ -8,6 +8,7 @@ must hold for joint and for merged input, which fills extra counters.
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 from hypothesis import given, settings
@@ -241,6 +242,17 @@ def test_merge_equals_single_pass_with_relative_pairs(stream, cut):
         assert_equal(merged, counters_of(stream, config, RELATED))
 
 
+@settings(max_examples=60, deadline=None)
+@given(st.lists(sites(), min_size=0, max_size=40), st.integers(0, 40))
+def test_counts_by_carriers_merge_and_start_with_the_singletons(stream, cut):
+    cut = min(cut, len(stream))
+    with mock.patch("vcq.scan.counters.FIXED_SIZE", 2):
+        whole = counters_of(stream)
+        assert whole.tx_carriers.shape[1] > 1
+        assert np.array_equal(whole.tx_carriers[:, 0], whole.tx_by_class[:, :, :2])
+        assert_equal(counters_of(stream[:cut]).merge(counters_of(stream[cut:])), whole)
+
+
 @settings(max_examples=40, deadline=None)
 @given(st.lists(sites(), min_size=1, max_size=30))
 def test_sharing_counts_are_consistent(stream):
@@ -289,6 +301,7 @@ def test_counts_are_consistent(stream):
     by_parent = c.tx_parent.sum(axis=(1, 2))
     for i, name in enumerate(("rare_inf", "rare_tx", "common_inf", "common_tx")):
         assert np.array_equal(by_parent[:, i], getattr(c, name)), name
+    assert c.tx_fraction.sum() <= c.tx_by_class.sum()
     by_parent = c.tx_parent_type.sum(axis=1)
     assert np.array_equal(by_parent, c.tx_by_class)
     # The spectra count every autosomal non-reference genotype, and every singleton.

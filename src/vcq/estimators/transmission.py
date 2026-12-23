@@ -32,6 +32,7 @@ that class can raise the estimate on its own.
 from __future__ import annotations
 
 import numpy as np
+from scipy.special import gammaln
 
 from vcq.estimators.base import (
     MISSING_AS_REF,
@@ -43,7 +44,7 @@ from vcq.estimators.base import (
     Skipped,
     register,
 )
-from vcq.scan.counters import TX_CLASSES
+from vcq.scan.counters import FIXED_SIZE, FRACTION_EDGES, TX_CLASSES
 
 MIN_COMMON, MIN_RARE = 200, 50
 #: A type of variant with fewer baseline observations is compared with every
@@ -81,6 +82,96 @@ def error_share(totals: np.ndarray, own: np.ndarray | None = None) -> np.ndarray
         pooled = (common_tx.sum(axis=-1) / common_inf.sum(axis=-1))[..., None]
         rate = np.where(own & (common_inf > 0), common_tx / common_inf, pooled)
         return 1 - rare_tx.sum(axis=-1) / (rare_inf * rate).sum(axis=-1)
+
+
+def singleton_weights(total: int, size: int, bins: int) -> np.ndarray:
+    """Chance that a carrier's allele is a singleton in a random subset holding them.
+
+    For ``k = 1 .. bins`` carriers among ``total`` people, the probability
+    that none of the ``size - 1`` others drawn carries it:
+    ``C(total - k, size - 1) / C(total - 1, size - 1)``.
+    """
+    k = np.arange(1, bins + 1)
+
+    def log_choose(a):
+        out = np.full(np.shape(a), -np.inf)
+        ok = a >= size - 1
+        out[ok] = gammaln(a[ok] + 1) - gammaln(size) - gammaln(a[ok] - size + 2)
+        return out
+
+    return np.exp(log_choose(total - k) - log_choose(np.array([total - 1])))
+
+
+def at_fixed_size(tx: np.ndarray, common: np.ndarray, hist: np.ndarray, mb: float, size: int) -> dict:
+    """The singleton error rate the cohort would show with ``size`` unrelated people.
+
+    The rate counts errors among singletons, and a smaller cohort has more
+    singletons, so rates of cohorts of different sizes are only comparable
+    at one size (docs/decisions/0038). Every allele is weighted by its
+    chance of being a singleton in a random subset
+    (:func:`singleton_weights`), which keeps every trio.
+
+    Parameters
+    ----------
+    tx
+        ``Counters.tx_carriers``, shape ``(n_trios, bins, types, 2)``.
+    common
+        Informative and transmitted common variants, ``(n_trios, types, 2)``.
+    hist
+        Autosomal sites by carriers in the unrelated set, from 0.
+    mb
+        Autosomal length in Mb.
+    size
+        Unrelated people in the subset.
+
+    Returns
+    -------
+    dict
+        ``unrelated`` (the subset's size), ``singletons_per_mb``,
+        ``error_fraction``, ``fp_per_mb`` and its bootstrap interval over
+        trios, ``low`` and ``high``.
+    """
+    bins = tx.shape[1]
+    total = len(hist) - 1
+    weight = singleton_weights(total, size, bins)
+    singletons = float((hist[1 : bins + 1] * np.arange(1, bins + 1) * weight).sum() / total / mb)
+    counts = np.concatenate([np.einsum("tkcx,k->tcx", tx, weight), common], axis=2)
+    own = common[:, :, 0].sum(axis=0) >= MIN_TYPE_BASELINE
+    n = len(counts)
+    draws = np.random.default_rng(0).multinomial(n, np.full(n, 1 / n), size=500)
+    boot = np.maximum(0.0, error_share(np.einsum("bt,tcx->bcx", draws, counts), own))
+    low, high = np.nanpercentile(boot, [2.5, 97.5])
+    f = max(0.0, float(error_share(counts.sum(axis=0), own)))
+    return {
+        "unrelated": size,
+        "singletons_per_mb": singletons,
+        "error_fraction": f,
+        "fp_per_mb": f * singletons,
+        "low": float(low) * singletons,
+        "high": float(high) * singletons,
+    }
+
+
+def by_fraction(counts: np.ndarray) -> list[dict]:
+    """Pooled transmission by the het parent's share of reads with the allele.
+
+    ``counts`` is ``Counters.tx_fraction``. A shortfall of singletons at low
+    fractions means false calls (or mutations in part of the sample's cells);
+    one at every fraction means genotypes missed in the children.
+    """
+    rows = []
+    for (low, high), (rare_inf, rare_tx, common_inf, common_tx) in zip(
+        zip(FRACTION_EDGES, FRACTION_EDGES[1:]), counts.sum(axis=0).tolist()
+    ):
+        rows.append({
+            "low": low,
+            "high": high,
+            "singleton_informative": rare_inf,
+            "t_singleton": rare_tx / rare_inf if rare_inf else None,
+            "common_informative": common_inf,
+            "t_common": common_tx / common_inf if common_inf else None,
+        })
+    return rows
 
 
 @register
@@ -147,7 +238,14 @@ class Transmission:
             "per_trio_n_singleton": rare_inf.tolist(),
         }
         if missing_as != MISSING_AS_UNKNOWN:
-            details["by_class"] = by_class(ctx.counters.tx_by_class)
+            c = ctx.counters
+            details["by_class"] = by_class(c.tx_by_class)
+            details["by_fraction"] = by_fraction(c.tx_fraction) if c.tx_fraction.any() else []
+            details["fixed_size"] = None
+            if c.tx_carriers.any() and ctx.autosome_mb > 0:
+                details["fixed_size"] = at_fixed_size(
+                    c.tx_carriers, c.tx_by_class[:, :, 2:], c.total_carrier_hist(), ctx.autosome_mb, FIXED_SIZE
+                )
             details.update(inherited(ctx.counters, common_tx.sum() / max(1, common_inf.sum()),
                                       rare_tx.sum() / max(1, rare_inf.sum())))
         note = ("Model-free, but needs trios. A missed het in the 'hom-ref' parent "

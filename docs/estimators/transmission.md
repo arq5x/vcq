@@ -96,6 +96,31 @@ Unsplit multi-allelic records are skipped, so this class is empty unless
 the VCF was normalised first. Records split from one multi-allelic record
 but left-aligned to different positions are not recognised.
 
+## By the parent's reads
+
+`by_fraction` splits both rates by the share of the het parent's reads that
+carry the allele (parents with 15 reads or more). Genotypes missed in
+children lower every row alike. A shortfall of singletons at low fractions
+only is in the parent's call: a false call, or a mutation in part of the
+cells sequenced. Read it before trusting a high estimate: if rare variants
+are missed in children more often than common ones, the estimate reads high.
+
+## At a fixed cohort size
+
+The rate counts errors among singletons, so it grows as a cohort shrinks: on
+1000 Genomes chr22 the same calls gave 0.31 per Mb with 3,202 samples and
+0.73 with 640. `fixed_size` gives the rate as if the cohort had 500
+unrelated people. An allele `k` of `N` unrelated people carry is a given
+carrier's singleton in a random subset of `n` with probability
+
+    w(k) = C(N - k, n - 1) / C(N - 1, n - 1)
+
+Informative and transmitted alleles of unrelated parents, and singletons per
+person, are summed with these weights; everything else is as above. Example:
+with N = 2,573 and n = 500, an allele two people carry keeps a weight of
+0.81, one that 10 carry 0.14. It is `None` for cohorts under 500 unrelated
+people, and corrects for size, not for ancestry.
+
 ## When it fails
 
 - No trios: skipped.

@@ -1,7 +1,7 @@
 # 0038: Sharing in mixed cohorts, and rates that depend on cohort size
 
 Date: 2026-12-23. Status: accepted (project owner, 2026-12-23), with
-500 unrelated samples for D. A and B are implemented first.
+500 unrelated samples for D. All of A to E are implemented (JSON schemas 23 and 25).
 
 ## Context
 

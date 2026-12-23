@@ -383,6 +383,12 @@
     <h2>Which kinds of site are not transmitted?</h2>
     <p class="lead">The same rates by class of site, all trios pooled. Alleles that share their position with another record (split multi-allelic records, often repeats) can carry most of the deficit.</p>
     <div class="scroll"><table id="trio_class_table"></table></div>
+    <h2>Are they false, or missed in the child?</h2>
+    <p class="lead">The same rates by how many of the parent's reads carry the allele. A false call usually rests on few reads; a genotype missed in the child has nothing to do with the parent's reads.</p>
+    <div class="scroll"><table id="trio_fraction_table"></table></div>
+    <h2>What would another cohort size show?</h2>
+    <p class="lead" id="trio_size_note"></p>
+    <div class="scroll"><table id="trio_size_table"></table></div>
     </div>
     </div>
   </section>
@@ -612,7 +618,7 @@ const DOCS = {
     methods: FP_METHODS,
     live: liveFalseCalls,
     read: 'The two figures are the spread between methods, not a confidence interval and not an average. A narrow range from methods that agree is strong evidence. When they disagree, a method that stands apart rests on an assumption that may fail here: compare the methods below before quoting a number.',
-    limits: 'Most methods count only errors private to one sample; errors repeated across samples are missed (see Not measured). The separate X line does count them: heterozygous calls on the X of males, who have one copy, divided by the Mb of X outside the pseudoautosomal regions and averaged over males (15 such calls over 150 Mb is 0.10). It reads zero when the caller never calls males heterozygous there, so zero is not proof of a clean callset.',
+    limits: 'Most methods count only errors private to one sample; errors repeated across samples are missed (see Not measured). So the figure depends on the cohort: with fewer people, more false calls are private, and the same calls give a higher rate. Do not compare it between cohorts of different sizes; the Error Profiles tab gives the transmission rate at 500 unrelated people for that. The separate X line does count them: heterozygous calls on the X of males, who have one copy, divided by the Mb of X outside the pseudoautosomal regions and averaged over males (15 such calls over 150 Mb is 0.10). It reads zero when the caller never calls males heterozygous there, so zero is not proof of a clean callset.',
     src: 'docs/estimators/ and docs/agreement.md'},
   summary_recall: {title: 'Missed calls (recall)',
     how: 'Recall is the share of real non-reference genotypes that the callset calls. The missed share is 100% minus recall.',
@@ -887,6 +893,18 @@ const DOCS = {
     theory: 'As for the trio plot on the Error Profiles tab, per class and group.',
     limits: 'Needs trios. Groups of parents only: children are not grouped. Rare classes have wide sampling error.',
     src: 'docs/groups.md'},
+  trio_fraction_table: {title: 'Transmission by the parent\'s reads',
+    how: 'All trios pooled; het parents with 15 reads or more. Each row takes the parents in whom that share of reads carries the allele: informative singletons and the share the child inherited, then the same for common variants. Needs read depths (AD) in the VCF.',
+    read: 'A real variant one parent has once is on about half their reads and reaches the child about half the time. If t_singleton is low only in the top rows, the shortfall is in the parents\' calls: false calls, or mutations in part of their cells. If it is low in every row, children\'s genotypes are being missed and the false share above reads too high.',
+    theory: 'Whether a child\'s genotype is missed does not depend on how the parent\'s reads fell, so misses lower every row alike (docs/decisions/0038).',
+    limits: 'Few variants sit in the extreme rows. Mutations a person acquired in blood or in a cell line are real but not inherited, and look like false calls here.',
+    src: 'docs/estimators/transmission.md'},
+  trio_size_table: {title: 'The false-call rate at a fixed cohort size',
+    how: 'The first row is this cohort. The second is what transmission would find with 500 unrelated people drawn from it at random: each variant is weighted by its chance of being a singleton in such a draw, so every trio is still used.',
+    read: 'Compare callsets on the 500 row, not on the first. The false share of singletons usually barely moves with cohort size; the rate moves because a smaller cohort has more singletons.',
+    theory: 'An allele carried by k of N people is a given carrier\'s singleton in a random n with probability C(N−k, n−1) ÷ C(N−1, n−1). Intervals from a bootstrap over trios.',
+    limits: 'Corrects for size, not for ancestry: a cohort of mixed or African ancestry has more singletons at the same size. Not given for cohorts under 500 unrelated people.',
+    src: 'docs/estimators/transmission.md'},
   trio_class_table: {title: 'Transmission by class of site',
     how: 'All trios pooled. snv: biallelic SNVs; indel: other biallelic variants; shared position: alleles whose record shares its position with another record, in practice a multi-allelic record split by bcftools norm -m-. For each class: informative parental singletons and the share the child inherited, informative common variants and the share inherited, and the error fraction 1 − t_singleton / t_common.',
     read: 'The estimate above compares each class with its own common variants, then weights by its singletons (a class with fewer than 500 common observations uses all classes). When the shared-position class has a much higher error fraction than the others, the excess is mostly genotype errors at repeats: parent and child carry the same site called at different lengths. Allele balance does not see these, so it reads lower.',
@@ -942,6 +960,10 @@ Object.entries({
     example: 'A row with quantity fp_per_mb, value 0.20, low 0.18, high 0.22 and n 13,000,000 says: 0.2 false calls per Mb per sample, 95% interval 0.18 to 0.22, based on 13 million observations. quantity sensitivity with value 0.98 says 98% of real genotypes were called. demography none means no population model was needed; high means the answer is only as good as the match between the cohort and gnomAD.'},
   trio: {plain: 'A parent passes each of their two gene copies to a child half the time. So a real variant that one parent has once should reach the child about half the time, and a false call in the parent should never reach the child. Comparing the two reveals both false and missed calls.',
     example: 'In one trio, 49% of common variants and 48% of singletons reach the child, so its point is at (0.49, 0.48), just below the diagonal. Recall is 2 × 0.49 = 98%. False share of singletons is 1 − 0.48 ÷ 0.49 = 2%.'},
+  trio_fraction_table: {plain: 'Shows whether variants that fail to reach the child look doubtful in the parent. If they do, the parent\'s call was probably false.',
+    example: 'Where under 20% of the parent\'s reads carry the allele, 7 of 100 singletons reach the child. Where 50–60% do, 49 of 100 do, as for common variants. So the calls resting on few reads are the false ones, and children are not missing genotypes.'},
+  trio_size_table: {plain: 'The same calls look worse in a small cohort than in a large one. This puts the rate at one agreed size, so that callsets can be compared.',
+    example: 'With 2,573 unrelated people a callset has 6.2 singletons per Mb, 5% of them false: 6.2 × 0.05 = 0.31 false calls per Mb. Among 500 of the same people there are 13 singletons per Mb, still about 5% false: 13 × 0.05 = 0.65. The calls did not get worse; fewer people are there to share them.'},
   trio_class_table: {plain: 'The same inheritance test, split by kind of variant, to show which kind the false calls come from.',
     example: 'For SNVs, 49.5% of singletons and 50% of common variants reach the child: error fraction 1 − 0.495 ÷ 0.50 = 1%. For alleles sharing a position, 44% against 50% gives 12%. If the second kind is a tenth of all singletons it adds 0.1 × 12% = 1.2 points to the overall error, more than all the SNVs do.'},
   ctrl_bar: {plain: 'Some variants in this cohort are already known to be real, for example from clinical testing. The simplest test of a callset is whether it contains them.',
@@ -1656,13 +1678,20 @@ function transmission() {
   const r = R(), t = est(r, 'transmission', 'fp_per_mb');
   // No trios, no panel: the estimator's absence is listed with the others that could not run.
   $('trio_block').classList.toggle('is-hidden', !t);
-  if (!t) { table('trio_class_table', []); return empty('trio', ''); }
+  if (!t) { ['trio_class_table', 'trio_fraction_table', 'trio_size_table'].forEach(id => table(id, [])); return empty('trio', ''); }
   const d = t.details, n = d.per_trio_common.length;
   const names = {snv: 'SNV', indel: 'indel', shared_position: 'shared position'};
   table('trio_class_table', (d.by_class || []).filter(c => c.singleton_informative || c.common_informative).map(c => ({
     'class': names[c.class] || c.class, 'informative singletons': c.singleton_informative, 't_singleton': c.t_singleton == null ? null : +c.t_singleton.toFixed(3),
     'informative common': c.common_informative, 't_common': c.t_common == null ? null : +c.t_common.toFixed(3),
     'error fraction': c.error_fraction == null ? null : +c.error_fraction.toFixed(3)})), null, null, {rowKey: 'class'});
+  const r3 = x => x == null ? null : +x.toFixed(3), people = r.meta.n_spectrum, fixed = d.fixed_size;
+  table('trio_fraction_table', (d.by_fraction || []).map(b => ({'parent\'s reads with the allele': b.low === 0 ? `under ${fmt(100 * b.high, 0)}%` : b.high >= 1 ? `${fmt(100 * b.low, 0)}% and over` : `${fmt(100 * b.low, 0)}–${fmt(100 * b.high, 0)}%`,
+    'informative singletons': b.singleton_informative, 't_singleton': r3(b.t_singleton), 'informative common': b.common_informative, 't_common': r3(b.t_common)})), null, null, {rowKey: 'parent\'s reads with the allele'});
+  $('trio_size_note').innerHTML = 'The rate counts calls false in one person of this cohort. A false call that recurs in a second person is not a singleton here, but could be one in a smaller cohort, so the same calls give a higher rate when fewer people are read. Compare callsets at one size.'
+    + (fixed ? '' : ` This cohort has ${people == null ? 'too few' : count(people)} unrelated people: the rate at 500 needs at least 500, and trios.`);
+  const sized = (n, share, singles, v, lo, hi) => ({'unrelated people': n, 'false share of singletons': r3(share), 'singletons per Mb': r3(singles), 'false calls per Mb': r3(v), low: r3(lo), high: r3(hi)});
+  table('trio_size_table', fixed ? [sized(people, d.error_fraction, r.meta.singletons_per_mb, t.value, t.low, t.high), sized(fixed.unrelated, fixed.error_fraction, fixed.singletons_per_mb, fixed.fp_per_mb, fixed.low, fixed.high)] : [], null, null, {rowKey: 'unrelated people'});
   draw('trio', [{type: 'scatter', mode: 'markers', x: d.per_trio_common, y: d.per_trio_singleton, name: 'trio',
       text: d.per_trio_n_singleton.map((k, i) => `trio ${i + 1}: ${k} informative singletons`), hovertemplate: '%{text}<br>common %{x:.3f}, singleton %{y:.3f}<extra></extra>', marker: {size: 9, color: C.petrol, opacity: 0.75, line: {width: 0.5, color: '#FFFFFF'}}},
     {type: 'scatter', mode: 'markers', x: [d.t_common], y: [d.t_singleton], name: 'all trios pooled', marker: {size: 16, color: C.rust, symbol: 'diamond', line: {width: 1.5, color: '#FFFFFF'}}}],

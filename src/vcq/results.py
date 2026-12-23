@@ -133,7 +133,10 @@ from vcq.scan.difficult import CATEGORIES
 #: 24: ``transmission`` and ``sharing`` compare the calls they test with
 #: variants of their own type (decision 0039), so their ``fp_per_mb`` and
 #: ``error_fraction`` change meaning; ``sharing`` details gain ``by_type``.
-SCHEMA_VERSION = 24
+#: 25 (additive): ``transmission`` details gain ``fixed_size`` (the rate with
+#: 500 unrelated people, ``None`` for smaller cohorts) and ``by_fraction``
+#: (transmission by the parent's share of reads with the allele), decision 0038.
+SCHEMA_VERSION = 25
 
 
 @dataclass

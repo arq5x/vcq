@@ -107,6 +107,27 @@ CONTROL_FLANK = 100
 NovelSite = tuple[str, int, str, str, int, int, int, int, int, int]
 
 
+#: Unrelated samples that ``transmission``'s size-independent rate describes
+#: (docs/decisions/0038): cohorts of different sizes are compared at this one.
+FIXED_SIZE = 500
+
+#: Bins of the het parent's share of reads with the allele, and the fewest
+#: reads the parent needs to be binned.
+FRACTION_EDGES, MIN_FRACTION_DEPTH = (0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 1.0), 15
+
+
+def carrier_bins(n_unrelated: int) -> int:
+    """Carrier counts ``tx_carriers`` keeps, from 1; 0 for a cohort under :data:`FIXED_SIZE`.
+
+    An allele ``k`` of ``N`` people carry is a singleton among
+    :data:`FIXED_SIZE` of them with probability about ``exp(-k FIXED_SIZE /
+    N)``, below 1e-5 past the last count kept.
+    """
+    if n_unrelated < FIXED_SIZE:
+        return 0
+    return min(n_unrelated, int(np.ceil(12 * n_unrelated / FIXED_SIZE)))
+
+
 def _site_type(site: Site) -> int:
     """Index of a site's type in :data:`TX_CLASSES`."""
     return TX_CLASSES.index(TX_SHARED if site.shares_position else (TX_SNV if site.is_snv else TX_INDEL))
@@ -294,6 +315,15 @@ class Counters:
         be read on its own.
     tx_parent_type
         As ``tx_parent``, by :data:`TX_CLASSES`: shape ``(n_trios, 2, 3, 4)``.
+    tx_carriers
+        Informative and transmitted alleles of a het parent in the unrelated
+        set, by how many of that set carry the allele (from 1) and
+        :data:`TX_CLASSES`: shape ``(n_trios, carrier_bins, 3, 2)``
+        (:func:`carrier_bins`). One carrier is the singletons.
+    tx_fraction
+        The main four transmission counts by the share of the het parent's
+        reads with the allele (:data:`FRACTION_EDGES`; parents under
+        :data:`MIN_FRACTION_DEPTH` reads left out): shape ``(n_trios, 6, 4)``.
     tx_by_class
         The main four transmission counts split by :data:`TX_CLASSES`, shape
         ``(n_trios, 3, 4)``: the last axis is ``rare_inf, rare_tx,
@@ -366,6 +396,8 @@ class Counters:
     tx_by_class: np.ndarray = field(init=False)
     tx_parent: np.ndarray = field(init=False)
     tx_parent_type: np.ndarray = field(init=False)
+    tx_carriers: np.ndarray = field(init=False)
+    tx_fraction: np.ndarray = field(init=False)
     spectrum_calls: np.ndarray = field(init=False)
     spectrum_single: np.ndarray = field(init=False)
     private_inf: np.ndarray = field(init=False)
@@ -403,7 +435,7 @@ class Counters:
         "rare_inf_u", "rare_tx_u", "common_inf_u", "common_tx_u",
         "inherited_inf", "inherited_tx",
     )
-    _PER_TRIO_CLASS = ("tx_by_class", "tx_parent", "tx_parent_type")
+    _PER_TRIO_CLASS = ("tx_by_class", "tx_parent", "tx_parent_type", "tx_carriers", "tx_fraction")
     _PER_SAMPLE_SPECTRUM = ("spectrum_calls", "spectrum_single")
     _PER_PAIR = ("private_inf", "private_shared", "rare_shared_inf", "rare_shared", "rare_alt", "rare_alt_sq")
 
@@ -420,6 +452,9 @@ class Counters:
         self.tx_by_class = np.zeros((self.n_trios, len(TX_CLASSES), 4), dtype=np.int64)
         self.tx_parent = np.zeros((self.n_trios, 2, len(SPECTRUM_CLASSES), 4), dtype=np.int64)
         self.tx_parent_type = np.zeros((self.n_trios, 2, len(TX_CLASSES), 4), dtype=np.int64)
+        bins = carrier_bins(self.n_spectrum) if self.n_trios else 0
+        self.tx_carriers = np.zeros((self.n_trios, bins, len(TX_CLASSES), 2), dtype=np.int64)
+        self.tx_fraction = np.zeros((self.n_trios, len(FRACTION_EDGES) - 1, 4), dtype=np.int64)
         for name in self._PER_SAMPLE_SPECTRUM:
             setattr(self, name, np.zeros((self.n_samples, len(SPECTRUM_CLASSES)), dtype=np.int64))
         for name in self._PER_PAIR:
@@ -505,6 +540,7 @@ class Accumulator:
         self.child = pedigree.trios[:, 0]
         self.father = pedigree.trios[:, 1]
         self.mother = pedigree.trios[:, 2]
+        self._father_unrelated, self._mother_unrelated = spectrum[self.father], spectrum[self.mother]
         self.merged = config.input_type == "merged"
 
         def counters() -> Counters:
@@ -802,6 +838,8 @@ class Accumulator:
             idx, bins = self._ab_bins(site, np.flatnonzero(het))
             np.add.at(c.common_ab, (idx, bins), 1)
 
+        if 0 < carriers <= c.tx_carriers.shape[1]:
+            self._by_carriers(g, c.tx_carriers[:, carriers - 1, _site_type(site)])
         if c.n_trios and cls != RARE:
             k = _site_type(site)
             by_class = c.tx_by_class[:, k]
@@ -813,10 +851,12 @@ class Accumulator:
                 self._transmission(g, c.rare_inf, c.rare_tx, by_class[:, 0], by_class[:, 1], where=carrier)
                 self._by_parent(g, c.tx_parent[:, :, sc], 0, carrier)
                 self._by_parent(g, c.tx_parent_type[:, :, k], 0, carrier)
+                self._by_fraction(site, g, c.tx_fraction, 0, carrier)
                 self._transmission(g, c.inherited_inf, c.inherited_tx, where=~carrier)
                 if self.merged:
                     self._transmission(g_unknown, c.rare_inf_u, c.rare_tx_u, where=carrier)
             else:
+                self._by_fraction(site, g, c.tx_fraction, 2, None)
                 self._transmission(g, c.common_inf, c.common_tx, by_class[:, 2], by_class[:, 3])
                 self._by_parent(g, c.tx_parent[:, :, sc], 2, None)
                 self._by_parent(g, c.tx_parent_type[:, :, k], 2, None)
@@ -884,6 +924,38 @@ class Accumulator:
                 informative &= where
             out[:, side, first] += informative
             out[:, side, first + 1] += informative & (gc > 0)
+
+    def _by_carriers(self, g: np.ndarray, out: np.ndarray) -> None:
+        """Add informative hets of unrelated-set parents, and those sent, to ``out`` (``(n_trios, 2)``)."""
+        gf, gm, gc = g[self.father], g[self.mother], g[self.child]
+        informative = (gc >= 0) & (
+            ((gf == HET) & (gm == HOM_REF) & self._father_unrelated)
+            | ((gm == HET) & (gf == HOM_REF) & self._mother_unrelated)
+        )
+        out[:, 0] += informative
+        out[:, 1] += informative & (gc > 0)
+
+    def _by_fraction(self, site: Site, g: np.ndarray, out: np.ndarray, first: int, where: np.ndarray | None) -> None:
+        """Add transmission to ``out`` (``tx_fraction``) by the het parent's allele fraction.
+
+        ``first`` is 0 for singletons or 2 for common variants.
+        """
+        if site.ad_ref is None:
+            return
+        gf, gm, gc = g[self.father], g[self.mother], g[self.child]
+        by_father = (gf == HET) & (gm == HOM_REF)
+        informative = (by_father | ((gm == HET) & (gf == HOM_REF))) & (gc >= 0)
+        if where is not None:
+            informative &= where
+        trio = np.flatnonzero(informative)
+        parent = np.where(by_father[trio], self.father[trio], self.mother[trio])
+        ref, alt = site.ad_ref[parent].astype(np.int64), site.ad_alt[parent].astype(np.int64)
+        ok = (ref >= 0) & (alt >= 0) & (ref + alt >= MIN_FRACTION_DEPTH)
+        trio, fraction = trio[ok], alt[ok] / (ref[ok] + alt[ok])
+        b = np.minimum(np.searchsorted(FRACTION_EDGES, fraction, side="right") - 1, len(FRACTION_EDGES) - 2)
+        # Each trio is informative at most once per site: no collisions.
+        out[trio, b, first] += 1
+        out[trio, b, first + 1] += gc[trio] > 0
 
     def _transmission(self, g: np.ndarray, *outs: np.ndarray, where: np.ndarray | None = None) -> None:
         """Add informative parental hets (one parent het, the other hom-ref,
