@@ -185,4 +185,40 @@ Recall is no longer at its limit in either mixed cohort. The estimate stays
 below `transmission` in all seven, and in the mixed cohorts the gap is wider
 than before, because the old agreement came from the overstated recall. Its
 recall is also 1 to 3 points below that of `transmission`, which lowers its
-false-call rate. Why the two recalls differ is open.
+false-call rate. The next section says why.
+
+## Why the two recalls differ
+
+`recall_gap.py` measures both on the same variants (full PASS cohort, 20 Mb,
+parent-child pairs of the trios). Recall in percent:
+
+| carried by | type | share of band | `transmission` | `sharing`, parent to child | `sharing`, child to parent |
+|---|---|---|---|---|---|
+| 5 to 10% | SNV | 65% | 99.9 | 100.8 | 99.7 |
+| | indel | 8% | 90.8 | 92.0 | 91.5 |
+| | shares a position | 28% | 90.3 | 91.3 | 89.3 |
+| | all | | 96.6 | 97.5 | 96.2 |
+| 10 to 20% | SNV | 65% | 99.3 | 100.5 | 100.2 |
+| | indel | 6% | 95.7 | 97.1 | 97.0 |
+| | shares a position | 28% | 94.6 | 95.4 | 94.2 |
+| | all | | 97.8 | 98.9 | 98.3 |
+| 20 to 40% | all | | 98.6 | 99.7 | 99.5 |
+| 40% and over | all | | 100.0 | 100.4 | 100.5 |
+
+On the same variants the methods agree within about a point. They differ
+because 68% of `transmission`'s variants are carried by over 20% of people,
+where recall is higher, while `sharing` uses 5 to 20%. The loss there is
+nearly all in indels and in alleles that share a position with another
+record (split multi-allelic sites).
+
+**Consequence: singletons are compared with the wrong mix.** Alleles sharing
+a position are 24% of common informative variants and 6.5% of singletons;
+SNVs are 69% and 90%. A pooled recall is therefore too low for singletons,
+which hides false calls. Matching by type:
+
+- `transmission`, from its reported classes: 0.33 false calls per Mb, not
+  0.31 (all), and 0.78, not 0.73 (MIXED). A small change.
+- `sharing`: roughly 0.23, not 0.08 (all). This is an estimate by hand,
+  using the recalls above, capped at 100%, and the singletons' mix of types
+  for family-private calls. It would be close to `transmission`, 0.33
+  matched the same way.
