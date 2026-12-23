@@ -240,6 +240,19 @@ def test_chromosome_heatmap_gives_every_numeric_sample_id_a_row(result, tmp_path
     _report_js("report_smoke.js", path, "chrom_controls")
 
 
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_a_window_with_no_calls_is_drawn_as_a_block(result, tmp_path):
+    """Its bar has no height, so it is shaded; an assembly gap stays blank (checked in report_smoke.js)."""
+    data = result.to_dict()
+    for row in data["windows"][1:3]:
+        row.update(sites=0, nonref_genotypes=0, ratio=0.0, flag="dropout")
+        if "ratio_pass" in row:
+            row.update(ratio_pass=0.0, flag_pass="dropout")
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    _report_js("report_smoke.js", path)
+
+
 def test_singleton_check_is_in_the_json(result):
     check = result.to_dict()["meta"]["singletons"]
     assert not check["flagged"] and check["s1"] > check["s2"] > 0

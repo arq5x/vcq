@@ -195,7 +195,8 @@ def _add_common(p: argparse.ArgumentParser) -> None:
                    help="worker processes for the scan, one contig at a time (default 1; "
                         "needs an indexed VCF)")
     p.add_argument("--window", type=int, default=1_000_000,
-                   help="window size in bp for the density track and the jackknife (default 1,000,000)")
+                   help="window size in bp for the density track and the jackknife (default 1,000,000); "
+                        "use a multiple of 100,000 to compare windows with a gnomAD bundle")
     p.add_argument("--mode", choices=["sketch", "quick", "full"], default="full",
                    help="full (default) scans everything; quick scans a seeded sample of windows "
                         "(300) and runs the estimators; sketch scans 30 windows and skips the "

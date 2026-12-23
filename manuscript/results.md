@@ -317,12 +317,16 @@ flagged.
 
 - **As predicted** in every cell. No window outside the regions changed its
   flag or its ratio, in any condition.
+- **The block had to be drawn.** A window with no calls had a bar of no
+  height, so the plot looked like an assembly gap there although the title
+  counted the windows. Each dropout window is now shaded up to 1.
 - **100 kb windows** find all six regions when everyone lost them: all 99
   windows touching one are flagged, and none of the other 241 changes (2 are
   flagged before and after).
 - **250 kb windows, the size planned, do not work.** gnomAD's expectation is
   kept in 100 kb bins, so vcq fell back to the median window without a
-  warning, and removed regions vanished from the table instead of reading 0.
+  warning, and removed regions vanished from the table instead of reading 0. vcq now
+  warns about this before the scan.
 - **Loss in a tenth of people is not visible by window.** The per-sample
   table flags all 64 people who lost all six regions (30% of their calls),
   but only 2 of the 64 for low call counts when they lost the 1 Mb region

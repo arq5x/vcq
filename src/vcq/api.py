@@ -245,6 +245,15 @@ def run(
         old = _old_gnomad_bundle(provider.meta)
         if old is not None:
             warnings.warn(f"vcq: {old}", stacklevel=2)
+        bin_bp = provider.meta.get("window_bin")
+        if mode == "full" and bin_bp and window % bin_bp:
+            # Said before the scan. Against the median window a lost region vanishes (decision 0037).
+            warnings.warn(
+                f"vcq: --window {window} is not a multiple of the {bin_bp:,} bp bins of gnomAD's expectation, so "
+                "windows are compared with the median window and a region with no calls is not flagged; "
+                f"use a multiple of {bin_bp}",
+                stacklevel=2,
+            )
         # The bundle's sums must be over the same bases as the run's counts.
         if check_difficult(provider.meta, regions) == "off" and regions is not None:
             if difficult:

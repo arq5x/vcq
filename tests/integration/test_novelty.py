@@ -126,6 +126,19 @@ def test_windows_are_compared_with_gnomad_and_split_by_status(novelty, tiny):
         assert row["ratio_pass"] == pytest.approx(calls["pass"] / n / exp, abs=1e-3)
 
 
+@pytest.mark.parametrize("window, warned", [(250_000, True), (200_000, False)])
+def test_a_window_gnomad_cannot_judge_is_said(novelty, window, warned):
+    """gnomAD's sums come in 100 kb bins; any other size loses them, and used to do so silently."""
+    import warnings
+
+    vcf, _, bundle, _ = novelty
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = vcq.run(vcf, build="sim", bundle=bundle, window=window)
+    assert any("is not a multiple of" in str(w.message) for w in caught) == warned
+    assert result.meta["window_reference"] == ("median window" if warned else "gnomAD per window")
+
+
 def test_a_bundle_without_variants_marks_nothing(tiny, tmp_path):
     result = vcq.run(tiny["modes"]["balanced"]["vcf"], build="sim", bundle=tiny["bundle"], window=200_000)
     assert result.meta["novelty"] is None

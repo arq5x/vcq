@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Lost regions show as a block in the window plot.** Each dropout window
+  is shaded up to 1. A window with no calls had a bar of no height and
+  looked like an assembly gap.
+- **A warning when `--window` rules out gnomAD's expectation.** gnomAD's
+  per-window sums come in 100 kb bins; another size, such as 250 kb,
+  compares windows with the median window and cannot see a region that is
+  gone. vcq used to switch without saying so.
 - **False-call rates at one cohort size (decision 0038, JSON schema 25).**
   A smaller cohort has more singletons, so the same calls give a higher
   rate. `transmission` now also reports the rate for 500 unrelated people,
