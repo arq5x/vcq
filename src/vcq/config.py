@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from vcq.expectations.known import KnownVariants
+    from vcq.expectations.known import VariantLookup
     from vcq.scan.difficult import DifficultRegions
     from vcq.scan.territory import Territory
 
@@ -199,12 +199,13 @@ class RunConfig:
         it and counts the rest as off-target. ``None`` (genome) keeps every
         site on an analysed contig.
     known
-        Variants a gnomAD bundle holds. With it, the scan counts each
-        sample's non-reference calls at variants absent from it (novel) and
-        lists those variants. ``None`` skips the lookup.
-    known_filtered
-        The subset of ``known`` that failed gnomAD's filters (bundle version
-        6). With it, the scan also counts calls per contig at those variants.
+        Variants a gnomAD bundle holds (its
+        :meth:`~vcq.expectations.gnomad.GnomadProvider.variant_lookup`). With
+        it, the scan counts each sample's non-reference calls at variants
+        absent from it (novel) and lists those variants; when it also knows
+        which variants gnomAD filtered (``has_filtered``, bundle version 6
+        and later), the scan counts calls per contig at those too. ``None``
+        skips the lookup.
     difficult
         Difficult regions (:mod:`vcq.scan.difficult`). With them, the scan
         sends sites inside any region to a second set of counters and to
@@ -220,7 +221,6 @@ class RunConfig:
     check_pedigree: bool = True
     input_type: str = "joint"
     targets: "Territory | None" = None
-    known: "KnownVariants | None" = None
-    known_filtered: "KnownVariants | None" = None
+    known: "VariantLookup | None" = None
     difficult: "DifficultRegions | None" = None
     extra: dict = field(default_factory=dict)

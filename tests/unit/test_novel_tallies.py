@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 
 from vcq.config import SIMULATED, RunConfig
-from vcq.expectations.known import KnownVariants
+from vcq.expectations.known import KeyLookup, KnownVariants
 from vcq.scan.counters import Accumulator
 from vcq.scan.reader import Site
 from vcq.scan.sketch import Pedigree
@@ -22,7 +22,7 @@ PED = Pedigree(
 #: gnomAD holds only chr1:200, so chr1:100 is absent.
 CONFIG = replace(
     RunConfig(genome=SIMULATED, window=1000, ab_bins=10),
-    known=KnownVariants.from_variants([("chr1", 200, "A", "G")]),
+    known=KeyLookup(KnownVariants.from_variants([("chr1", 200, "A", "G")])),
 )
 
 

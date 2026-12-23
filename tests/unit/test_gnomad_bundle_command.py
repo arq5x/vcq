@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pysam
 import pytest
 
@@ -54,8 +55,8 @@ def test_per_chromosome_files_cover_their_contigs(tmp_path, bed):
     assert exp.meta["territory_fingerprint"] == full.fingerprint()
     # Only variants inside the padded targets are recorded.
     assert exp.meta["n_sites"] == 2
-    assert exp.known.contains("1", 220500, "A", "G")
-    assert not exp.known.contains("chr1", 240000, "C", "T")
+    assert exp.variant_lookup().status("1", 220500, "A", "G") == 1
+    assert exp.variant_lookup().status("chr1", 240000, "C", "T") == 0
 
 
 def test_the_build_reads_occupancy_past_the_padded_targets(tmp_path, bed):
@@ -63,8 +64,10 @@ def test_the_build_reads_occupancy_past_the_padded_targets(tmp_path, bed):
     rows = [("chr1", 220500, "A", "G"), ("chr1", 221150, "C", "T"), ("chr1", 221300, "C", "T")]
     exp = gnomad_bundle([_sites(tmp_path, "c1", rows)], assay="exome", targets=bed, padding=50, groups=("nfe",))
     assert exp.meta["n_sites"] == 1 and exp.meta["n_margin_sites"] == 1
-    assert not exp.known.contains("chr1", 221150, "C", "T")
-    assert exp.occupancy["1"].tolist() == [220499 // 10, 221149 // 10]
+    assert exp.variant_lookup().status("chr1", 221150, "C", "T") == 0
+    assert exp.index.counts() == {"pass": 1, "filtered": 0, "margin": 1}
+    near = exp.gnomad_within("chr1", np.array([220500, 221150, 221300]), 0)
+    assert near.tolist() == [True, True, False]
     assert exp.gnomad_within("chr1", [221040], 200).tolist() == [True]
 
 
@@ -105,7 +108,7 @@ def test_files_with_no_territory_contig_are_refused(tmp_path, bed):
 
 def test_command_writes_a_bundle_a_matching_run_accepts(tmp_path, bed, capsys):
     joint = _sites(tmp_path, "j", [("chr1", 220500, "A", "G")], keys=JOINT_KEYS)
-    out = str(tmp_path / "b.json")
+    out = str(tmp_path / "b")
     main(["bundle", "gnomad", "--sites", joint, "--field-format", "{stat}_joint_{group}", "--groups", "nfe",
           "--assay", "exome", "--targets", bed, "--padding", "50", "--out", out])
     printed = capsys.readouterr().out
@@ -113,8 +116,8 @@ def test_command_writes_a_bundle_a_matching_run_accepts(tmp_path, bed, capsys):
 
     exp = load_provider(out)
     assert isinstance(exp, GnomadProvider) and exp.meta["has_total"]
-    assert exp.known.contains("chr1", 220500, "A", "G")
-    assert json.load(open(out))["meta"]["variants_file"] == "b.json.variants.npy"
+    assert exp.variant_lookup().status("chr1", 220500, "A", "G") == 1
+    assert json.load(open(f"{out}/bundle.json"))["meta"]["files"]["sites/1.sites"]["bytes"] > 0
     run_territory = Territory.from_bed(bed, 50, BUILDS["GRCh38"]).covering(["chr1"])
     check_bundle(exp.meta, run_territory)
     with pytest.raises(UsageError):
@@ -133,7 +136,7 @@ def test_weights_set_the_fallback_mix(tmp_path, bed):
     keys = (*KEYS, "AC_afr", "AN_afr", "nhomalt_afr")
     header_rows = [("chr1", 220500, "A", "G")]
     path = _sites(tmp_path, "w", header_rows, keys=keys)
-    out = str(tmp_path / "w.json")
+    out = str(tmp_path / "w")
     main(["bundle", "gnomad", "--sites", path, "--weights", "nfe=3,afr=1", "--assay", "exome",
           "--targets", bed, "--out", out])
     assert load_provider(out).meta["weights"] == {"nfe": 0.75, "afr": 0.25}

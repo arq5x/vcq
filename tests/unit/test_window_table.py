@@ -9,7 +9,7 @@ import pytest
 
 from vcq.api import _window_table
 from vcq.config import BUILDS, RunConfig
-from vcq.expectations.known import KnownVariants
+from vcq.expectations.known import KeyLookup, KnownVariants
 from vcq.scan.territory import Territory
 
 W = 100_000
@@ -87,10 +87,14 @@ def test_falls_back_to_the_median(why):
     assert reference == "median window"
 
 
+#: A lookup that records filtered variants (and holds none).
+NO_VARIANTS = KeyLookup(KnownVariants.from_keys([]), KnownVariants.from_keys([]))
+
+
 def test_rows_give_shares_at_filtered_and_absent_variants():
     territory = Territory.from_regions([("chr1", 1, W)], GENOME)
     c = _counters({("chr1", 0): 40}, filtered={("chr1", 0): 10}, absent={("chr1", 0): 2})
-    config = RunConfig(genome=GENOME, window=W, known_filtered=KnownVariants.from_keys([]))
+    config = RunConfig(genome=GENOME, window=W, known=NO_VARIANTS)
     rows, _ = _window_table(c, config, None, territory)
     assert rows[0]["filtered"] == 0.25 and rows[0]["absent"] == 0.05
     rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory)
@@ -106,7 +110,7 @@ def test_windows_against_gnomad_also_give_a_ratio_and_flag_at_pass_variants():
     c = _counters({("chr1", 0): 80, ("chr1", 1): 28, ("chr1", 2): 40},
                   filtered={("chr1", 0): 40}, absent={("chr1", 1): 12})
     bundle = _Bundle({("1", 0): 10.0, ("1", 1): 10.0, ("1", 2): 10.0})
-    config = RunConfig(genome=GENOME, window=W, known_filtered=KnownVariants.from_keys([]))
+    config = RunConfig(genome=GENOME, window=W, known=NO_VARIANTS)
     rows, _ = _window_table(c, config, bundle, territory, n_samples=4)
     assert [r["ratio"] for r in rows] == [2.0, 0.7, 1.0]
     assert [r["flag"] for r in rows] == ["excess", "", ""]

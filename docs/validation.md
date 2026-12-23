@@ -388,6 +388,184 @@ A partial run on chr3-10, 13 and 22 (14.6 Mb) the day before, with a
 bundle built from those chromosomes, agreed: `titv` 0.015 per Mb, 189 sites
 with more than 100 carriers (98 blind spots, 58 artifact-shaped).
 
+## gnomAD bundle version 10 against version 9 (exome)
+
+Decision 0031 changes how a bundle is stored, not what it holds. Checked
+on 2026-12-21 on the run above: the same callset, targets, controls and
+`--reference`, and the same gnomAD v4.1 exome subsets. The version 9
+bundle was the one above; the version 10 bundle was built from the same
+files with `--threads 8`. Main's code (0a66b69) ran with the version 9
+bundle, this change with version 10, each with 4 threads
+(`out/exome-v10/compare.sh`; reports compared field by field with
+`diff_reports.py`).
+
+| | Version 9 | Version 10 |
+| --- | --- | --- |
+| Bundle on disk | 281 MB (JSON 60, variants 195, filtered 14, occupancy 13) | 73 MB (`bundle.json` 0.7, `core.npz` 6.7, `sites/` 66) |
+| Build | 1,343 s, one process | 299 s wall, 1,510 s CPU, 8 workers |
+| Known variants | 25,526,922 | 25,526,740 |
+| Run | 191 s | 193 s |
+| Novel sites | 88,031 | 88,030 |
+
+The report was otherwise the same. Estimates moved only after about the
+8th significant digit (spectrum 0.4903634826 against 0.4903634879
+fp_per_mb), from storing mean carrier frequencies as `float32`. The 182
+fewer known variants are pairs of different indels at one position whose
+14-bit allele codes coincide. On chr1 and chr22 of the subsets (7.86
+million records with the occupancy margin) there were 145 such pairs, all
+indels at repeats (for example `A>AGTGTGTGCGTGCGTGTGTGT` and
+`A>AGTGTGTGTGTGCGTGCGTGTGTGT` at chr1:206593506). One cohort variant
+was affected: chr9:69221117 `C>CAGCCGGGACCGG`, one carrier, absent from
+gnomAD but sharing its code with a gnomAD indel there, so version 10
+counted it as known. That sample's `novel_per_mb` went from 3.662 to
+3.634, and two rounded `ratio_pass` values changed in the last digit.
+Widening the allele code to 30 bits would make such matches about 65,000
+times rarer. It would cost 0.23 bytes a variant (1.19 against 1.42 on
+2.31 million gnomAD v4.1 genome records). The code was widened to 30 bits
+afterwards. Rebuilt from the same gnomAD v4.1 genomes chr22 file, the
+bundle recorded all 9,769,004 variants as distinct (14 bits had merged
+341), and `sites/` grew from 11 MB to 13.7 MB (1.44 bytes a variant). The
+exome comparison above was not repeated with 30-bit codes.
+
+## Real-data WGS run: transmission by class of site
+
+The 980-sample WGS pedigree callset (743 trios, 221 founders), chr22
+only, with a version 10 gnomAD genomes chr22 bundle (30-bit allele codes)
+and nfe weights. No truth set. Run on 2026-12-21 twice: as called (18,626
+multi-allelic records skipped) and after `bcftools norm -m- -f hg38.fa`
+(`out/genome-v10/`). chr22 holds too few reference sites to check
+relatedness or ancestry, so nothing was pruned beyond the founders.
+
+| | As called | Normalised |
+| --- | --- | --- |
+| Calls per sample | 46,397 | 54,739 |
+| Sites against the gnomAD expectation | 22% fewer | 4% fewer |
+| Allele balance, false calls per sample | 0.48 (0.17 to 0.94) | 2 (1 to 3) |
+| Transmission, false calls per sample | 12 (0 to 31) | 21 (3 to 41) |
+
+Most of the site deficit as called was the skipped multi-allelic
+records. Transmission by class of site, normalised (`by_class`, schema
+18):
+
+| Class | Informative singletons | t_singleton | t_common | Error fraction |
+| --- | --- | --- | --- | --- |
+| Biallelic SNV | 510,575 | 0.486 | 0.502 | 0.031 |
+| Biallelic indel | 55,993 | 0.469 | 0.504 | 0.068 |
+| Shared position | 52,000 | 0.397 | 0.511 | 0.223 |
+| All | 618,568 | | | 0.052 |
+
+A side analysis outside vcq (`out/genome-v10/tx_by_origin.py` and
+`tx_sibling_alleles.py`, which use bcftools' `--old-rec-tag` to know each
+allele's original record) asked why split alleles are not transmitted.
+Among split indels in trios where neither parent carried another allele
+of the original record, 0.423 were transmitted; counting a child who
+carried an allele of the same record that neither parent had as having
+inherited the site brought it to 0.469 (split SNVs: 0.440 to 0.481). So
+most of the excess is a parent or child called at the wrong length of a
+real repeat, which allele balance cannot see.
+
+The genome-wide run of the same callset (`out/wgs-pedigrees/`, as called,
+no bundle) read transmission as 0.161 false calls per Mb (about 428 per
+sample), against 0.011 per Mb for allele balance. Ten trios there have
+`t_common` near 0.65; each has as a parent one of two samples (400050,
+150070) with about 15% of the cohort's non-reference calls per Mb, a mean
+het allele fraction of 0.84 and three times the median missing
+genotypes. Each had 609 to 758 usable relatedness sites, under the 5,000
+needed, so its pairs were not judged and its trios were kept. Leaving
+those ten trios out of the pooled rates (from the per-trio details,
+`t_common` averaged over trios) gives about 0.086 false calls per Mb
+instead of 0.161.
+
+Rerun genome-wide on 2026-12-21 with decision 0032 (trios with a
+parent-child pair too thin to judge are excluded; `out/wgs-pedigrees/
+report-0032/`, same input and pedigree, no bundle): exactly those ten
+trios were excluded (609 to 758 usable sites each), leaving 733.
+Transmission read 0.0856 false calls per Mb (0.060 to 0.114), 228 per
+sample (160 to 305), against 0.161 and 428 before; allele balance was
+unchanged at 30 (19 to 50). The estimates still disagree. By class of
+site, as called (multi-allelic records skipped):
+
+| Class | Informative singletons | t_singleton | t_common | Error fraction |
+| --- | --- | --- | --- | --- |
+| Biallelic SNV | 34,408,879 | 0.497 | 0.501 | 0.006 |
+| Biallelic indel | 3,432,055 | 0.490 | 0.503 | 0.026 |
+| Shared position | 17,247 | 0.407 | 0.496 | 0.179 |
+
+Rerun with decision 0033 (frequencies over the unrelated set,
+transmission counting a singleton only in its carrier parent;
+`report-0033/`, same input, 1,481 s): the unrelated set is 217 of 221
+founders, and singletons per member per Mb rose from 10.23 to 10.37.
+
+| | 0032 | 0033 |
+| --- | --- | --- |
+| Informative parental singletons | 37,858,181 | 12,256,541 carrier, 25,932,549 inherited |
+| t_singleton (carriers) | 0.4965 | 0.4946 |
+| t_common | 0.5007 | 0.5007 |
+| t_inherited | | 0.4974 |
+| Error fraction | 0.0084 | 0.0122 (0.0056 against t_inherited) |
+| Transmission, false calls per Mb | 0.0856 | 0.1266 (0.086 to 0.168) |
+| Transmission, false calls per sample | 228 | 337 |
+| Allele balance, false calls per Mb | 0.0114 | 0.0122 |
+
+Error fraction by class among carriers' singletons: SNVs 0.011, indels
+0.023, shared positions 0.107 (4,575 events). Two thirds of the singleton
+events counted before were in parents who inherited the variant.
+Inherited singletons, which are real, transmitted at 0.4974, below common
+variants (0.5007): children's rare variants appear to be called a little
+less often than their common ones, so part of the transmission deficit
+is not parental error. Against inherited singletons the error fraction is
+0.0056, about 0.058 false calls per Mb (not an estimate vcq reports;
+fraction times 10.37). Allele balance stays about five times lower.
+
+chr22 normalised with the chr22 genome bundle (`out/genome-v10/
+report-chr22-norm-0033/`; no relatedness check, so the set is the 221
+founders): transmission 0.360 false calls per Mb (0 to 0.746), 15 per
+sample, against 0.506 and 21 before; carriers' singletons 181,010 events,
+t_singleton 0.4849; inherited 437,558, t_inherited 0.4742, lower than the
+carriers', so the error fraction against inherited singletons reads 0.
+Other estimates did not change.
+
+## Real-data WGS run: results by group (decision 0034)
+
+The same callset, genome-wide, with `--groups` (sequencing centre,
+generation, sex, kindred from the cohort's sample sheet), 1,649 s with 8
+threads. Estimates are false calls per sample per Mb, 95% intervals;
+transmission is by the het parent's group.
+
+| Centre | Samples | Unrelated | Allele balance | Ti/Tv | Transmission |
+|---|---|---|---|---|---|
+| cohort | 980 | 217 | 0.012 (0.008–0.018) | 0.000 | 0.127 (0.086–0.168) |
+| WashU | 602 | 136 | 0.012 (0.009–0.017) | 0.000 | 0.188 (0.122–0.269) |
+| CIDR | 299 | 65 | 0.000 (0.000–0.004) | 0.000 | 0.055 (0.003–0.106) |
+| UofU_2025 | 72 | 15 | 0.231 (0.097–0.374) | 0.176 (0.129–0.223) | 0.211 (0.022–0.378) |
+| CIDR_failed | 7 | 1 | 0.000 | 4.33 (4.13–4.53) | – |
+
+Transmission error fraction by class of change (het parent's centre):
+
+| Centre | C>A | C>G | C>T | T>A | T>C | T>G | ins | del |
+|---|---|---|---|---|---|---|---|---|
+| cohort | 0.014 | 0.009 | 0.010 | 0.014 | 0.012 | 0.013 | 0.036 | 0.014 |
+| WashU | 0.018 | 0.015 | 0.016 | 0.023 | 0.016 | 0.020 | 0.046 | 0.020 |
+| CIDR | 0.004 | 0.002 | 0.004 | 0.007 | 0.006 | 0.006 | 0.017 | 0.004 |
+| UofU_2025 | 0.050 | 0.013 | 0.008 | 0.010 | 0.017 | 0.016 | 0.089 | 0.028 |
+
+- vcq now finds the 2025 batch's C>A and insertion excess on its own; the
+  side analysis on chr1–4 had C>A 0.050. Its 15 unrelated members'
+  singletons are also more C>A (9.1% against 8.5%) and less C>T, and
+  allele balance and Ti/Tv both read high there, though transmission's
+  interval is wide (14 carrier parents).
+- WashU is uniformly higher than CIDR in every class. Generation 1 (all
+  WashU) reads like WashU (0.196), generation 3 like a mix (0.073):
+  generation and centre cannot be separated.
+- The one unrelated CIDR_failed sample has singletons with a transition
+  fraction of 0.53 and 10% each of insertions and deletions; Ti/Tv reads
+  4.3 false calls per Mb for it.
+- Spectra of all calls are the same in every group to three decimals:
+  common genotypes dominate them. Differences appear only in singletons.
+- Kindreds are small: of 42 with an estimate, the highest (1459, 0.098
+  error fraction from two unrelated members) has an interval from 0 to
+  2.3.
+
 ## Next validation steps
 
 1. Pedigree truth: CEPH 1463 samples called in each DeepVariant mode,

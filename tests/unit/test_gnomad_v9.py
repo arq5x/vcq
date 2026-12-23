@@ -1,4 +1,7 @@
-"""gnomAD bundle version 9: occupancy bins past the territory, transition densities per cell."""
+"""gnomAD bundle version 9 features: occupancy past the territory, transition densities per cell.
+
+Since version 10 occupancy comes from the variant index; version 9 files still load.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from legacy_bundles import save_legacy
 from scipy.stats import binom
 
 from vcq.config import SIMULATED
@@ -17,6 +21,7 @@ from vcq.expectations.gnomad import (
     GnomadProvider,
     build_provider,
 )
+from vcq.expectations.variant_index import FILTERED, MARGIN, PASS
 from vcq.scan.territory import Territory
 
 TERRITORY = Territory.from_regions([("chr1", 1000, 2000)], SIMULATED)
@@ -43,7 +48,7 @@ def margin_provider():
 
 
 def test_constants():
-    assert (OCCUPANCY_BIN, OCCUPANCY_MARGIN, BUNDLE_VERSION) == (10, 200, 9)
+    assert (OCCUPANCY_BIN, OCCUPANCY_MARGIN, BUNDLE_VERSION) == (10, 200, 10)
 
 
 def test_occupancy_reaches_past_the_territory(margin_provider):
@@ -51,11 +56,15 @@ def test_occupancy_reaches_past_the_territory(margin_provider):
     assert p.gnomad_within("chr1", np.array([1990]), 200).tolist() == [True]  # sees 2150 and 2190
     assert p.meta["n_sites"] == 1  # only 1500 enters the sums
     assert p.meta["n_filtered"] == 0
-    assert not p.known.contains("chr1", 2150, "C", "T")
-    assert not p.known.contains("chr1", 2190, "C", "T")
-    assert len(p.known) == 1 and len(p.filtered) == 0
-    assert p.occupancy["1"].dtype == np.uint32
-    assert p.occupancy["1"].tolist() == sorted({(x - 1) // OCCUPANCY_BIN for x in (850, 1500, 2150, 2190)})
+    lookup = p.variant_lookup()
+    assert lookup.status("chr1", 2150, "C", "T") == 0
+    assert lookup.status("chr1", 2190, "C", "T") == 0
+    assert lookup.status("chr1", 1500, "A", "G") == PASS
+    assert p.index.counts() == {"pass": 1, "filtered": 0, "margin": 3}
+    # Every record read, margin included, marks occupancy.
+    for x in (850, 1500, 2150, 2190):
+        assert p.gnomad_within("chr1", np.array([x]), 0).tolist() == [True]
+    assert p.gnomad_within("chr1", np.array([1700]), 0).tolist() == [False]
     # Only the in-territory site's cell has a transition.
     assert p.cells_ti_per_mb.sum() * TERRITORY.autosome_mb == pytest.approx(1.0)
     assert p.cells_tv_per_mb.sum() == 0.0
@@ -90,7 +99,8 @@ def test_gnomad_within_falls_back_to_the_bundle_contigs(margin_provider):
 def test_without_margin_every_site_enters_as_before():
     p = build_provider(_margin_sites(), {"nfe": 1.0}, TERRITORY, min_people=10)
     assert p.meta["n_sites"] == 3 and p.meta["n_filtered"] == 1
-    assert p.known.contains("chr1", 2150, "C", "T")
+    assert p.variant_lookup().status("chr1", 2150, "C", "T") == FILTERED
+    assert p.index.counts()["margin"] == 0 and MARGIN == 3
 
 
 def _ti_tv_sites():
@@ -127,39 +137,57 @@ def test_carrier_spectrum_takes_another_density():
 
 def test_with_weights_carries_the_new_fields(margin_provider):
     q = margin_provider.with_weights({"nfe": 1.0})
-    assert q.occupancy is margin_provider.occupancy
+    assert q.index is margin_provider.index
     assert q.cells_ti_per_mb is margin_provider.cells_ti_per_mb
     assert q.cells_tv_per_mb is margin_provider.cells_tv_per_mb
 
 
-def test_version_9_round_trips(tmp_path, margin_provider):
+def test_version_10_round_trips(tmp_path, margin_provider):
     p = margin_provider
-    path = str(tmp_path / "b.json")
+    path = str(tmp_path / "b")
     p.save(path)
     q = GnomadProvider.load(path)
-    assert q.meta["bundle_version"] == 9
-    assert q.meta["occupancy_file"] == "b.json.occupancy.npz"
-    np.testing.assert_array_equal(q.occupancy["1"], p.occupancy["1"])
-    assert q.occupancy["1"].dtype == np.uint32
+    assert q.meta["bundle_version"] == 10
+    assert q.index.counts() == p.index.counts()
     np.testing.assert_allclose(q.cells_ti_per_mb, p.cells_ti_per_mb)
     np.testing.assert_allclose(q.cells_tv_per_mb, p.cells_tv_per_mb)
+    probe = np.array([840, 850, 1200, 1500, 1990, 2150, 2190, 2500])
+    for d in (0, 10, 200):
+        assert q.gnomad_within("chr1", probe, d).tolist() == p.gnomad_within("chr1", probe, d).tolist()
     assert q.gnomad_within("chr1", np.array([1990]), 200).tolist() == [True]
 
 
+def _v9(tmp_path, provider):
+    sites = _margin_sites()
+    known = [s["variant"] for s in sites if TERRITORY.contains(*s["variant"][:2])]
+    path = str(tmp_path / "b.json")
+    save_legacy(provider, path, 9, known=known, filtered=[],
+                occupancy=[s["variant"][:2] for s in sites])
+    return path
+
+
+def test_version_9_bundles_still_load(tmp_path, margin_provider):
+    q = GnomadProvider.load(_v9(tmp_path, margin_provider))
+    assert q.meta["bundle_version"] == 9 and q.index is None
+    assert q.occupancy["1"].dtype == np.uint32
+    assert q.gnomad_within("chr1", np.array([1990]), 200).tolist() == [True]
+    probe = np.array([840, 850, 1200, 1500, 1990, 2150, 2190, 2500])
+    for d in (0, 10, 200):
+        assert q.gnomad_within("chr1", probe, d).tolist() == margin_provider.gnomad_within("chr1", probe, d).tolist()
+    assert q.variant_lookup().status("chr1", 1500, "A", "G") == PASS
+
+
 def test_missing_occupancy_file_is_an_error(tmp_path, margin_provider):
-    path = tmp_path / "b.json"
-    margin_provider.save(str(path))
+    path = _v9(tmp_path, margin_provider)
     (tmp_path / "b.json.occupancy.npz").unlink()
     with pytest.raises(ValueError, match="occupancy"):
-        GnomadProvider.load(str(path))
+        GnomadProvider.load(path)
 
 
 @pytest.fixture
 def v8_bundle_path(tmp_path):
     p = build_provider(_ti_tv_sites(), {"nfe": 1.0}, ONE_MB)
-    old = replace(p, occupancy=None, cells_ti_per_mb=None, cells_tv_per_mb=None, meta={**p.meta, "bundle_version": 8})
-    path = str(tmp_path / "v8.json")
-    old.save(path)
+    path = save_legacy(p, str(tmp_path / "v8.json"), 8)
     with open(path) as handle:
         data = json.load(handle)
     assert "cells_ti_per_mb" not in data and "occupancy_file" not in data["meta"]

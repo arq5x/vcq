@@ -16,6 +16,7 @@ tested, and documented in this repository.
 | Exome support | `--assay exome --targets BED`: per-target-Mb rates, off-target counting, controls outside targets, bundles matched by BED fingerprint, simulated exomes (decision 0016); strata are still open |
 | Difficult regions | Segdups, false dups, centromeres, telomeres, PAR and six named loci set aside from every main estimate on GRCh37/GRCh38 and reported as their own slice (table, intervals, bins, per-sample ratios); bundles split the same way (gnomAD 8, empirical 3); measured on a 2,921-sample exome callset (decision 0026) |
 | Answer first, phases 1 and 2 | gnomAD-absent sites classified by likely cause (decision 0027); control misses with a call nearby counted; `titv` calibrated against gnomAD's expected singleton Ti/Tv (0028); gnomAD bundle 9 (occupancy bins, transition densities); the headline: false calls per sample, recall with a fallback order, spectrum, not measured, cohort, red flags, in the terminal summary and a Summary report tab (0029, JSON schema 17). Spec: docs/superpowers/specs/2026-12-19-answer-first-design.md |
+| Groups | `--groups FILE`: per-sample metric medians, allele balance, Ti/Tv, transmission (by het parent) and its error by class of change, and variant spectra of all calls and singletons, for the cohort and every group of every grouping column; a Groups report tab (decision 0034, schema 20) |
 | Tooling | Simulator with known truth, 810 tests in four layers (699 in the fast suite, 111 slow), two benchmarks |
 
 ## Next, in order
@@ -69,8 +70,13 @@ tested, and documented in this repository.
    inferred ancestry labels and the carrier spectrum is stratified by label
    (docs/expectations/gnomad.md). `vcq bundle gnomad` builds a bundle from
    gnomAD sites VCFs; one has been built from real gnomAD sites VCFs
-   for chr22 exomes and run on a 2,924-sample exome cohort. Still to do:
-   build and ship whole-genome and whole-exome bundles (who builds what,
+   for chr22 exomes and run on a 2,924-sample exome cohort. Bundles are
+   now compact folders (version 10, decision 0031, proposed: 73 MB for the
+   V8 exome against 281 MB) built in parallel, and
+   `scripts/gnomad_bundle/` builds whole releases; a gnomAD genomes chr22
+   bundle is 18 MB. Still to do: build the whole-genome bundle on a
+   cluster, a `vcq bundle fetch` that downloads and checks a named bundle,
+   and hosting. Then ship whole-genome and whole-exome bundles (who builds what,
    genomes versus exomes: decision 0017, proposed), supervised
    ancestry proportions so AMR and admixed samples enter the fit
    (docs/design/popgen-expectations.md, "Ancestry: proportions next"), and

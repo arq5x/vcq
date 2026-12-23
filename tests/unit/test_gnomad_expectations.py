@@ -1,20 +1,23 @@
 """Unit tests for the gnomAD expectation provider (fast, no simulation)."""
 
-from dataclasses import replace
 
 import numpy as np
 import pytest
+from legacy_bundles import save_legacy, variants_of
 from scipy.stats import hypergeom
 
 from vcq.config import SIMULATED
 from vcq.expectations.gnomad import (
     FILTERED_SUFFIX,
+    VARIANTS_SUFFIX,
     GnomadProvider,
     allocate,
     ancestry_mix,
     build_provider,
     frequency_bins,
 )
+from vcq.expectations.known import KeyLookup
+from vcq.expectations.variant_index import FILTERED, PASS
 from vcq.scan.territory import Territory
 
 _T1 = Territory.from_regions([("chr1", 1, 1_000_000)], SIMULATED)
@@ -132,11 +135,30 @@ def test_bad_weights_are_rejected():
 
 def test_save_load_round_trip(tmp_path, one_group):
     _, exp = one_group
-    path = str(tmp_path / "bundle.json")
+    path = str(tmp_path / "bundle")
     exp.save(path)
     back = GnomadProvider.load(path)
-    assert np.allclose(back.carrier_spectrum(30), exp.carrier_spectrum(30))
+    # Mean carrier frequencies are stored as float32 (docs/decisions/0031).
+    assert np.allclose(back.carrier_spectrum(30), exp.carrier_spectrum(30), rtol=1e-6)
+    np.testing.assert_array_equal(back.cells_per_mb, exp.cells_per_mb)
     assert back.max_n == exp.max_n and back.genotypes == exp.genotypes
+    # Its bundle.json also opens it, and lists every other file with its checksum.
+    assert GnomadProvider.load(path + "/bundle.json").meta["files"]["core.npz"]["bytes"] > 0
+
+
+def test_a_bundle_is_saved_as_a_folder_not_a_json_file(tmp_path, one_group):
+    _, exp = one_group
+    with pytest.raises(ValueError, match="folder"):
+        exp.save(str(tmp_path / "bundle.json"))
+
+
+def test_a_truncated_download_is_an_error(tmp_path, one_group):
+    _, exp = one_group
+    exp.save(str(tmp_path / "b"))
+    core = tmp_path / "b" / "core.npz"
+    core.write_bytes(core.read_bytes()[:-10])
+    with pytest.raises(ValueError, match="download it again"):
+        GnomadProvider.load(str(tmp_path / "b"))
 
 
 def test_reader_parses_gnomad_style_info(tmp_path):
@@ -209,22 +231,40 @@ def test_reader_yields_a_record_spanning_two_regions_once(tmp_path):
 
 
 def test_bundle_keeps_its_variants_and_finds_them_after_loading(tmp_path):
-    from vcq.expectations.gnomad import VARIANTS_SUFFIX
 
     rng = np.random.default_rng(5)
     sites = panel_sites(rng, 3000, 500)
     for i, site in enumerate(sites):
         site["variant"] = ("chr1", 100 + 10 * i, "A", "G")
     exp = build_provider(sites, {"a": 1.0}, territory=_T2)
-    assert len(exp.known) == 500 and exp.meta["n_variants"] == 500
-    assert exp.known.contains("chr1", 100, "A", "G") and exp.known.contains("1", 100, "A", "G")
-    assert not exp.known.contains("chr1", 100, "A", "T") and not exp.known.contains("chr1", 101, "A", "G")
-    path = str(tmp_path / "bundle.json")
+    assert exp.n_known() == 500 and exp.meta["n_variants"] == 500
+    look = exp.variant_lookup()
+    assert look.status("chr1", 100, "A", "G") == PASS and look.status("1", 100, "A", "G") == PASS
+    assert look.status("chr1", 100, "A", "T") == 0 and look.status("chr1", 101, "A", "G") == 0
+    path = str(tmp_path / "bundle")
     exp.save(path)
     back = GnomadProvider.load(path)
+    assert back.variant_lookup().status("chr1", 100 + 10 * 499, "A", "G") == PASS and back.n_known() == 500
+    assert back.with_weights({"a": 1.0}).index is back.index
+    (tmp_path / "bundle" / "sites" / "1.sites").unlink()
+    with pytest.raises(ValueError, match="missing"):
+        GnomadProvider.load(path)
+
+
+def test_version_4_to_9_key_files_still_load(tmp_path):
+    rng = np.random.default_rng(5)
+    sites = panel_sites(rng, 3000, 50)
+    for i, site in enumerate(sites):
+        site["variant"] = ("chr1", 100 + 10 * i, "A", "G")
+    exp = build_provider(sites, {"a": 1.0}, territory=_T2)
+    path = str(tmp_path / "bundle.json")
+    save_legacy(exp, path, 9, *variants_of(sites))
+    back = GnomadProvider.load(path)
     assert back.meta["variants_file"] == "bundle.json" + VARIANTS_SUFFIX
-    assert back.known.contains("chr1", 100 + 10 * 499, "A", "G") and len(back.known) == 500
-    assert back.with_weights({"a": 1.0}).known is back.known
+    assert isinstance(back.variant_lookup(), KeyLookup) and back.n_known() == 50
+    assert back.variant_lookup().status("chr1", 100, "A", "G") == PASS
+    with pytest.raises(ValueError, match="rebuild"):
+        back.save(str(tmp_path / "again"))
     (tmp_path / ("bundle.json" + VARIANTS_SUFFIX)).unlink()
     with pytest.raises(ValueError, match="variant keys"):
         GnomadProvider.load(path)
@@ -232,10 +272,10 @@ def test_bundle_keeps_its_variants_and_finds_them_after_loading(tmp_path):
 
 def test_bundle_without_variants_has_no_known_set(one_group, tmp_path):
     _, exp = one_group
-    assert exp.known is None and "n_variants" not in exp.meta
-    path = str(tmp_path / "bundle.json")
+    assert exp.variant_lookup() is None and "n_variants" not in exp.meta
+    path = str(tmp_path / "bundle")
     exp.save(path)
-    assert GnomadProvider.load(path).known is None
+    assert GnomadProvider.load(path).variant_lookup() is None
 
 
 # ---------------------------------------------- ancestry-derived weights
@@ -269,7 +309,7 @@ def test_reweighting_equals_building_with_those_weights(two_groups, w):
 def test_zero_weight_groups_stay_in_the_bundle(two_groups, tmp_path):
     exp = build_provider(two_groups, {"afr": 0.0, "nfe": 1.0}, territory=_T2)
     assert exp.groups == ("afr", "nfe")
-    path = str(tmp_path / "b.json")
+    path = str(tmp_path / "b")
     exp.save(path)
     back = GnomadProvider.load(path).with_weights({"afr": 1.0})
     assert back.genotypes_by_group()["afr"]["het"] == pytest.approx(back.genotypes["het"])
@@ -320,34 +360,43 @@ def test_filtered_variants_are_known_but_not_in_the_spectrum(tmp_path):
     assert sites[1] == {"variant": ("chr1", 20, "A", "G"), "filtered": True} and len(sites) == 2
     exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
     assert exp.meta["n_sites"] == 1 and exp.meta["n_filtered"] == 1
-    assert exp.known.contains("chr1", 20, "A", "G") and not exp.known.contains("chr1", 30, "A", "G")
-    # Version 6 also records which known variants were filtered.
-    assert exp.filtered.contains("chr1", 20, "A", "G") and not exp.filtered.contains("chr1", 10, "A", "G")
+    look = exp.variant_lookup()
+    # Version 6 and later also record which known variants were filtered.
+    assert look.status("chr1", 20, "A", "G") == FILTERED and look.status("chr1", 30, "A", "G") == 0
+    assert look.status("chr1", 10, "A", "G") == PASS and look.has_filtered
     assert exp.meta["n_filtered_variants"] == 1
-    path = str(tmp_path / "bundle.json")
+    path = str(tmp_path / "bundle")
     exp.save(path)
     back = GnomadProvider.load(path)
-    assert back.meta["filtered_file"] == "bundle.json" + FILTERED_SUFFIX
-    assert back.filtered.contains("chr1", 20, "A", "G") and len(back.filtered) == 1
-    assert back.with_weights({"nfe": 1.0}).filtered is back.filtered
+    assert back.variant_lookup().status("chr1", 20, "A", "G") == FILTERED
+    assert back.index.counts()["filtered"] == 1 and back.meta["n_filtered_variants"] == 1
+    # The same from version 6-9 key files.
+    legacy = str(tmp_path / "bundle.json")
+    save_legacy(exp, legacy, 9, *variants_of(sites))
+    old = GnomadProvider.load(legacy)
+    assert old.meta["filtered_file"] == "bundle.json" + FILTERED_SUFFIX
+    assert old.variant_lookup().status("chr1", 20, "A", "G") == FILTERED and len(old.filtered) == 1
+    assert old.with_weights({"nfe": 1.0}).filtered is old.filtered
 
 
 def test_an_empty_filtered_set_survives_save_and_load(tmp_path):
     sites = [{"nfe": (3, 2000, 1), "variant": ("chr1", 10, "A", "G")}]
     exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
-    assert len(exp.filtered) == 0
-    path = str(tmp_path / "bundle.json")
+    assert exp.index.counts()["filtered"] == 0 and exp.meta["n_filtered_variants"] == 0
+    path = str(tmp_path / "bundle")
     exp.save(path)
-    assert len(GnomadProvider.load(path).filtered) == 0
+    back = GnomadProvider.load(path)
+    assert back.index.counts()["filtered"] == 0 and back.variant_lookup().has_filtered
 
 
 def test_bundles_before_version_6_have_no_filtered_set(tmp_path):
     sites = [{"nfe": (3, 2000, 1), "variant": ("chr1", 10, "A", "G")}]
     exp = build_provider(sites, {"nfe": 1.0}, territory=_T1, min_people=10)
     path = str(tmp_path / "bundle.json")
-    replace(exp, filtered=None, meta={**exp.meta, "bundle_version": 5}).save(path)
+    save_legacy(exp, path, 5, *variants_of(sites))
     back = GnomadProvider.load(path)
-    assert back.filtered is None and back.known.contains("chr1", 10, "A", "G")
+    look = back.variant_lookup()
+    assert back.filtered is None and not look.has_filtered and look.status("chr1", 10, "A", "G") == PASS
 
 
 def test_non_par_x_variants_are_known_but_not_in_the_spectrum():
@@ -368,7 +417,7 @@ def test_non_par_x_variants_are_known_but_not_in_the_spectrum():
     sites = [{**common, "variant": ("chr1", 10, "A", "G")}, x_site, par_site]
     exp = build_provider(sites, {"nfe": 1.0}, territory=territory, min_people=10)
     assert exp.meta["n_sites"] == 2 and exp.meta["n_hemizygous_x"] == 1
-    assert exp.known.contains("chrX", 3_000_000, "A", "G")
+    assert exp.variant_lookup().status("chrX", 3_000_000, "A", "G") == PASS
     assert (exp.q <= 1).all() and np.isfinite(exp.carrier_spectrum(50)).all()
 
 
@@ -408,7 +457,7 @@ def test_per_contig_densities_average_to_the_genome_wide_one():
 def test_per_contig_sums_survive_save_and_load(tmp_path):
     sites, territory = _two_contig_sites()
     exp = build_provider(sites, {"a": 1.0}, territory=territory)
-    path = str(tmp_path / "bundle.json")
+    path = str(tmp_path / "bundle")
     exp.save(path)
     assert GnomadProvider.load(path).nonref_per_mb_by_contig() == pytest.approx(exp.nonref_per_mb_by_contig())
 
@@ -437,7 +486,7 @@ def test_per_window_expectation_sums_carrier_frequency_in_each_window():
 
 def test_per_window_sums_survive_save_and_load_and_older_bundles_have_none(tmp_path):
     exp = _windowed_bundle()
-    path = str(tmp_path / "bundle.json")
+    path = str(tmp_path / "bundle")
     exp.save(path)
     assert GnomadProvider.load(path).nonref_by_window(1_000_000) == pytest.approx(exp.nonref_by_window(1_000_000))
     exp.sums.pop("by_window")

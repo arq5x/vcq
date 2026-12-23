@@ -237,6 +237,19 @@ class PedigreeCheck:
         return {frozenset((p["sample_a"], p["sample_b"])): p["reason"] for p in self.pairs if p["contradicts"]}
 
     @property
+    def unchecked_parent_pairs(self) -> dict[frozenset[str], str]:
+        """Parent-child pairs of the pedigree with too few usable sites to judge, with reasons.
+
+        Pairs left unjudged for excess heterozygosity are not included: that
+        sample's genotypes are kept (decision 0014).
+        """
+        return {
+            frozenset((p["sample_a"], p["sample_b"])): p["reason"]
+            for p in self.pairs
+            if p.get("pedigree_parents") and not p["informative"] and p["n"] < MIN_RELATEDNESS_SITES
+        }
+
+    @property
     def sex_errors(self) -> set[str]:
         """Samples whose pedigree sex disagrees with the sex their X genotypes give."""
         return {r["sample"] for r in self.sex if r["contradicts"]}
@@ -350,7 +363,14 @@ def judge_pairs(rows: list[dict], pedigree_supplied: bool = True) -> list[dict]:
                 "relationship": kind if informative else "not judged",
                 "informative": informative,
                 "contradicts": bool(reasons),
-                "reason": "; ".join(reasons) or ("not judged: excess heterozygosity" if excess_het else ""),
+                "reason": "; ".join(reasons)
+                or (
+                    "not judged: excess heterozygosity"
+                    if excess_het
+                    else ""
+                    if informative
+                    else f"not judged: {n:,} usable sites, {MIN_RELATEDNESS_SITES:,} needed"
+                ),
             }
         )
     return out
@@ -726,7 +746,10 @@ def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:
 
     A trio is excluded when the child's relationship to either parent
     contradicts the pedigree, because transmission assumes the listed
-    parents are the biological ones. A sample whose pedigree sex contradicts
+    parents are the biological ones, or cannot be checked because one of
+    the pair has too few usable relatedness sites (decision 0032): such a
+    sample has few confident genotypes, and its many uncalled or wrongly
+    hom-ref sites read as transmissions from the other parent. A sample whose pedigree sex contradicts
     its X genotypes has its sex reset to unknown, so vcq re-infers it from X
     heterozygosity instead of trusting the PED. The founder mask is left as
     is: a wrongly listed child stays a non-founder, which only removes it
@@ -740,7 +763,7 @@ def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:
     """
     if check.status != "ok":
         return ped, {"excluded_trios": [], "sex_reset": []}
-    bad = check.contradicted_pairs
+    bad = {**check.unchecked_parent_pairs, **check.contradicted_pairs}
     names = ped.samples
     keep, excluded = [], []
     for child, father, mother in ped.trios.tolist():

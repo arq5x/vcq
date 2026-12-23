@@ -69,8 +69,13 @@ ruff check src tests && ruff format --check src tests
   0011). Both read the same ~24,000 reference sites in one pass. A
   supplied pedigree is checked as a file (decision 0030: issues are red
   flags; parent links, not family IDs, define families) and against the
-  genotypes, and contradicted trios are dropped;
-  cryptic relatives are reported but stay founders. `--no-peddy` turns both checks off. peddy is a core dependency
+  genotypes, and contradicted trios are dropped, as are trios with a
+  parent-child pair too thin to judge (under 5,000 usable sites, a failed
+  sample; decision 0032);
+  cryptic relatives are reported but stay founders. Frequency classes,
+  singleton counts and the spectrum are all over one unrelated set
+  (founders minus close relatives), and transmission counts a singleton
+  only in its carrier parent (decision 0033). `--no-peddy` turns both checks off. peddy is a core dependency
   for its reference panel only. Samples that look contaminated (excess
   heterozygosity and relatedness to most of their ancestry group) are
   not judged for relatedness (0014).
@@ -125,6 +130,33 @@ ruff check src tests && ruff format --check src tests
   200 bp) and transition densities; a version 8 bundle runs with one
   warning (titv uncalibrated, no gnomAD-neighbour evidence). Empirical
   bundles stay version 3.
+- gnomAD bundle version 10 (decision 0031, proposed) is a folder:
+  `bundle.json`, `core.npz`, and `sites/<contig>.sites`, every variant by
+  position with a 16-bit allele-and-status word, zstd in 1 Mb blocks
+  (`expectations/variant_index.py`), about 1.4 bytes a variant against 8.5
+  (30-bit allele hash for non-SNVs).
+  Occupancy comes from those positions. Builds run in parallel
+  (`BundleAccumulator`, `--threads`); `scripts/gnomad_bundle/` builds
+  whole releases. Versions 2 to 9 still load; vcq writes only 10. Bundles
+  are to be downloaded from a bucket, so their size matters.
+
+- `--groups FILE` (decision 0034, schema 20): a TSV with a `sample`
+  column and one column per grouping; the JSON `groups` section and the
+  report's Groups tab give each group's per-sample metric medians, allele
+  balance and Ti/Tv (unrelated members), transmission (by het parent),
+  transmission error by class, and the variant spectrum (six
+  substitutions, ins, del, other) of all calls and singletons beside the
+  cohort's. Spectrum, rarefaction, sharing and controls are not split.
+  Each grouping is tested (decision 0035, schema 21): Kruskal-Wallis and
+  Mann-Whitney U on per-sample values, bootstrap Wald and z tests on
+  error fractions, Benjamini-Hochberg within the grouping.
+
+- Every report records what was run (decision 0036, schema 22,
+  `src/vcq/provenance.py`): version and commit, command, inputs, settings,
+  at the top of the Summary tab. Every plot, table and answer in the report
+  opens in plain words and works an example with numbers, for readers from
+  first-year graduate students to experts; `tests/report_docs.js` enforces
+  it.
 
 ## What the prototype has not seen
 

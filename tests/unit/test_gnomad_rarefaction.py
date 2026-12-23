@@ -61,6 +61,7 @@ def test_rarefaction_on_a_gnomad_provider_sees_errors(provider):
 
 
 def test_load_provider_picks_the_bundle_kind(provider, tmp_path):
-    path = str(tmp_path / "g.json")
+    path = str(tmp_path / "g")
     provider.save(path)
     assert isinstance(load_provider(path), GnomadProvider)
+    assert isinstance(load_provider(path + "/bundle.json"), GnomadProvider)

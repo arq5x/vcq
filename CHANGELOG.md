@@ -2,6 +2,112 @@
 
 ## Unreleased
 
+- **The report records what was run (decision 0036, JSON schema 22).**
+  `provenance` holds the vcq version and git commit, library versions,
+  start time, directory, the command as typed, every input with its size,
+  date and SHA-256 (files up to 50 MB) and every setting. The Summary tab
+  opens with it. Paths and the command appear in the report: check them
+  before sharing it.
+- **Explanations for every reader.** Every plot and table opens in plain
+  words and works an example with numbers; every tab has a list of key
+  terms. The Error Profiles tab uses the methods' plain names, and each
+  card shows how its number was calculated, with the report's own figures.
+- **The Summary tab explains its answers.** The cohort line, false calls
+  per sample, missed calls, frequency spectrum, not measured and red flags
+  each have an "About this answer" panel: the calculation step by step, a
+  worked example, how to read it and its limits. False calls and missed
+  calls explain every method and show the report's own arithmetic.
+- **Fixed: samples missing from the chromosome heatmap.** Sample IDs that
+  are all digits were placed by their numeric value, which hid most rows
+  of a large cohort and misplaced the selection box. Every sample now has
+  its own row, and the plot grows with the cohort.
+- **Tests of differences between groups (decision 0035, JSON schema 21).**
+  For each grouping, per-sample metrics and per-sample spectrum shares are
+  compared with Kruskal-Wallis and Mann-Whitney U, and allele balance,
+  Ti/Tv and transmission error fractions (overall and by class) with
+  bootstrap Wald and z tests; q-values are Benjamini-Hochberg within each
+  grouping. The Groups tab now leads with a box plot of a chosen per-sample
+  metric, adds a table of tests, and draws every spectrum as bars: the
+  cohort beside a chosen group or every group, with bootstrap intervals and
+  a * on classes that differ. `group_tests.tsv` is written beside the
+  report.
+- **Results by group, and variant spectra (decision 0034, JSON schema
+  20).** `--groups FILE` takes a TSV with a `sample` column and one column
+  per way of grouping the samples (sequencing centre, generation, sex,
+  ...). For every group the run reports median per-sample metrics, allele
+  balance and Ti/Tv over its unrelated members, transmission by the het
+  parent's group, transmission error by class of change, and the variant
+  spectrum (six substitutions, insertions, deletions, other) of all calls
+  and of singletons, beside the cohort's. New counters
+  `spectrum_calls`, `spectrum_single` (per sample) and `tx_parent` (per
+  trio, het parent and class). The report gains a Groups tab, shown with
+  the cohort alone when no file is given; `groups.tsv` is written beside
+  the report. See docs/groups.md.
+- **Frequencies over one unrelated set (decision 0033, JSON schema 19).**
+  Singleton, rare and common are defined over the spectrum set (founders
+  minus close relatives found by genotype), as the carrier spectrum
+  already was, so `singletons_per_mb`, allele balance, Ti/Tv and the
+  per-sample `singletons` describe the same variants the spectrum counts.
+  Transmission counts a singleton only when the het parent is its
+  carrier; singletons a non-founder parent inherited are counted apart
+  (`n_inherited`, `t_inherited`, `error_fraction_vs_inherited` in the
+  details). Trio cohorts with unrelated parents do not change. On the
+  980-sample WGS pedigree callset transmission rose from 0.086 to 0.127
+  false calls per Mb (228 to 337 per sample): two thirds of the
+  singleton events it had counted were inherited, already transmitted
+  once. Allele balance moved from 0.0114 to 0.0122.
+- **Trios that cannot be checked are left out of transmission (decision
+  0032).** A trio whose child-parent pair has too few usable relatedness
+  sites to judge (under 5,000, as for a failed library) is now excluded,
+  as contradicted trios already were, with the reason in
+  `excluded_trios`. Unjudged pairs say why (`not judged: 609 usable
+  sites, 5,000 needed`). Nothing changes when relatedness is not checked.
+  On the 980-sample WGS pedigree callset two failed founders were parents
+  in ten trios that transmitted common variants at about 0.65.
+- **Transmission by class of site** (JSON schema 18). The transmission
+  estimate's details gain `by_class`: both rates and the error fraction
+  for biallelic SNVs, biallelic indels, and alleles that share their
+  position with another record (split multi-allelic records, often
+  repeats). The reader marks such sites (`Site.shares_position`) and the
+  counters split the trio counts (`Counters.tx_by_class`); the report
+  shows a table under the trio plot. The pooled estimate is unchanged. On
+  normalised chr22 of a 980-sample WGS pedigree callset the error
+  fraction was 0.03 for SNVs, 0.07 for indels and 0.22 for shared
+  positions, mostly repeat-length disagreements at real sites
+  (docs/validation.md).
+- **gnomAD bundles are folders of compact files (bundle version 10,
+  decision 0031, proposed).** `vcq bundle gnomad --out` now names a folder:
+  `bundle.json` (metadata, and every other file with its size and SHA-256),
+  `core.npz` (the frequency grid as integer counts and `float32` mean
+  frequencies, and the large sums) and `sites/<contig>.sites` (every
+  gnomAD variant by position, with a 16-bit allele-and-status word,
+  compressed with zstd in 1 Mb blocks; variants other than SNVs carry a
+  second 16-bit word, so their alleles are told apart by a 30-bit hash).
+  Occupancy is read from those positions, so the `.occupancy.npz` file is
+  gone. On the Agilent V8 exome bundle, with a first 14-bit draft: 73 MB
+  against 281 MB. On gnomAD v4.1 genomes chr22 with 30-bit codes: 18 MB
+  for 9.77 million variants (sites 1.44 bytes a variant), which scales to
+  about 0.9 GB for a whole genome (about 7 GB in version 9). A run with the version 10 exome bundle gave the same report as
+  version 9 on the 2,921-sample exome callset, except one absent indel
+  whose allele code matched a gnomAD indel at the same position (88,030
+  novel sites against 88,031) and estimates moved in about the 8th digit;
+  the allele code was then widened from 14 to 30 bits, after which the
+  chr22 genome bundle merged none of its 9,769,004 variants (14 bits
+  merged 341).
+  Versions 2 to 9 still load; vcq writes only version 10. A `--out` ending
+  in `.json` is refused. New dependency `zstandard`, on Python below 3.14
+  only.
+- **`vcq bundle gnomad --threads N`** reads the sites in parts of about
+  20 Mb in parallel and merges them (`BundleAccumulator`; the merge equals
+  one pass). The exome bundle took 299 s with 8 workers, against 1,343 s
+  in one process. `RunConfig.known` is now any lookup with `status()`
+  (a version 10 `VariantIndex`, or `KeyLookup` over version 4-9 keys);
+  `RunConfig.known_filtered` is gone (internal API).
+- **`scripts/gnomad_bundle/`** builds bundles from the public gnomAD
+  release: `extract.sh` streams and slims each chromosome in parallel
+  chunks (chr22 of v4.1 genomes: 2 min 37 s, 377 MB), `build.sh` runs
+  every step, and `slurm.sh` submits it to a cluster.
+
 - **The PED file is checked, and parent links join families** (decision
   0030). Problems in the file itself (a parent under another family ID, a
   parent whose sex contradicts their role, a duplicated ID, a loop, a parent

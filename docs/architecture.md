@@ -73,6 +73,17 @@ report/           JSON -> one self-contained HTML file
    recall, spectrum, not measured, cohort, red flags (decision 0029).
    `RunResult.summary` and the report's Summary tab render the headline;
    `report.build_html` embeds the JSON in the template.
+9. `groups.group_table` splits what can be split by sample for the cohort
+   and for each group of a `--groups` file (`groups.read_groups`): median
+   per-sample metrics, allele balance and Ti/Tv over the group's unrelated
+   members, transmission by het parent (`Counters.tx_parent`), and the
+   variant spectra (`Counters.spectrum_calls`, `spectrum_single`) into
+   `RunResult.groups` (decision 0034), with tests of differences between
+   groups from `stats/group_tests.py` (decision 0035).
+10. `provenance.record` notes what was run as the run starts (version,
+   commit, inputs, settings); the CLI adds the command. It is
+   `RunResult.provenance` and opens the report's Summary tab (decision
+   0036).
 
 `scan.territory` builds the run's `Territory` (genome contigs or padded capture
 targets) before the scan. The planner, the reader (off-target records are
@@ -107,10 +118,14 @@ expected cover the same bases (decision 0026).
 
 ## The ideas that hold it together
 
-**Founders define frequency.** Relatives share rare variants, so frequency
-classes (singleton, rare, common) are computed on founders only: samples
-with no parent in the cohort. The carrier spectrum goes one step further and
-also leaves out close relatives found among the founders.
+**One unrelated set defines frequency.** Relatives share rare variants, so
+frequency classes (singleton, rare, common), the singleton counts that
+scale error fractions to false calls per Mb, and the carrier spectrum are
+all computed over one set: samples with no parent in the cohort, minus
+close relatives found by genotype (decisions 0012, 0033). Without a
+pedigree that is everyone but cryptic relatives. A singleton is judged in
+its carrier: transmission counts it only when the het parent is that
+carrier.
 
 **A trusted class and a test class.** Most estimators compare a class of
 calls that is almost certainly real (common variants, variants seen in
@@ -128,7 +143,11 @@ population looks like ask an `ExpectationProvider`. Two providers exist:
 carrier histogram by hypergeometric subsampling, and `expectations.gnomad`
 projects gnomAD's per-group AC, AN and nhomalt to the cohort's size and
 ancestry mix (docs/expectations/gnomad.md). `expectations.base.load_provider`
-opens either kind of bundle. `stats.sfs_fit` holds the shape, scale and
+opens either kind of bundle. A gnomAD bundle's variants live in
+`expectations.variant_index` (by position, one zstd block decoded at a
+time, docs/decisions/0031); the scan asks it, through
+`RunConfig.known`, whether each variant is in gnomAD and whether gnomAD
+filtered it. `stats.sfs_fit` holds the shape, scale and
 error fits of a carrier spectrum against an expectation, as pure functions.
 
 ## Where to change things

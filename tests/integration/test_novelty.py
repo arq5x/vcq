@@ -39,7 +39,7 @@ def novelty(tiny, tmp_path_factory):
             panel.append({"nfe": (ac, 20_000, 0), "total": (ac, 20_000, 0),
                           "variant": (s.chrom, s.pos, s.ref, s.alt)})
     out = tmp_path_factory.mktemp("novelty")
-    bundle = str(out / "gnomad.json")
+    bundle = str(out / "gnomad")
     build_provider(panel, {"nfe": 1.0}, territory=TERRITORY).save(bundle)
     return vcf, sites, bundle, out
 
@@ -165,7 +165,7 @@ def test_novel_sites_in_difficult_regions_are_listed_after_the_main_slice(novelt
         for s in sites
         if s.pos % 2 == 0
     ]
-    bundle = str(tmp_path / "split.json")
+    bundle = str(tmp_path / "split")
     build_provider(panel, {"nfe": 1.0}, territory=TERRITORY, difficult=regions).save(bundle)
     result = vcq.run(vcf, build="sim", bundle=bundle, difficult=[str(bed)], window=200_000)
     _, listed = _expected(sites, len(tiny["samples"]))
@@ -247,7 +247,7 @@ def test_exome_rows_give_the_distance_to_the_nearest_target_edge(tiny_exome, tmp
         for s in _cohort_sites(vcf)
         if s.pos % 2 == 0
     ]
-    bundle = str(tmp_path / "exome_gnomad.json")
+    bundle = str(tmp_path / "exome_gnomad")
     build_provider(panel, {"nfe": 1.0}, territory=padded).save(bundle)
     result = vcq.run(vcf, build="sim", bundle=bundle, assay="exome", targets=tiny_exome["targets"],
                      padding=tiny_exome["padding"])

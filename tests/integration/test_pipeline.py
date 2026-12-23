@@ -102,7 +102,7 @@ def test_outputs_are_written_and_report_is_self_contained(result, tmp_path):
     for name in ("vcq.html", "report.json", "estimates.tsv", "samples.tsv", "regions.bed", "controls.tsv"):
         assert os.path.exists(tmp_path / name), name
     saved = json.load(open(tmp_path / "report.json"))
-    assert saved["schema_version"] == SCHEMA_VERSION == 17
+    assert saved["schema_version"] == SCHEMA_VERSION == 22
     assert {"estimates", "skipped", "samples", "chromosomes", "windows", "meta", "fit",
             "pedigree_check", "input", "headline"} <= set(saved)
     assert {"precision", "recall", "spectrum", "not_measured", "cohort", "red_flags"} == set(saved["headline"])
@@ -204,6 +204,9 @@ def test_cli_run_and_bundle(tiny, tmp_path, capsys):
     assert code == 0
     printed = capsys.readouterr().out
     assert "FALSE calls/sample" in printed and "score" not in printed
+    ran = json.load(open(os.path.join(out, "report.json")))["provenance"]
+    assert ran["command"].startswith("vcq run ") and tiny["ped"] in ran["command"]
+    assert {"callset", "pedigree"} <= {f["role"] for f in ran["inputs"]}
     assert os.path.exists(os.path.join(out, "vcq.html"))
 
 
@@ -219,6 +222,22 @@ def test_every_report_tab_renders_with_spectrum_and_sharing(result, tmp_path):
     done = subprocess.run(["node", os.path.join(root, "report_smoke.js"), template, str(tmp_path / "report.json")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_chromosome_heatmap_gives_every_numeric_sample_id_a_row(result, tmp_path):
+    """IDs that are all digits stay names, and a large cohort gets a taller plot (checked in report_smoke.js)."""
+    data = result.to_dict()
+    chroms = data["chromosomes"]
+    copies = 1 + 900 // len(chroms["samples"])
+    for key in ("ratio", "ratio_pass"):
+        if chroms.get(key):
+            chroms[key] = [row * copies for row in chroms[key]]
+    chroms["samples"] = [str(1000 + 37 * i) for i in range(copies * len(chroms["samples"]))]
+    data["samples"][0]["sample"] = chroms["samples"][0]
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    _report_js("report_smoke.js", path, "chrom_controls")
 
 
 def test_singleton_check_is_in_the_json(result):

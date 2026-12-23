@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from cyvcf2 import VCF
@@ -52,6 +52,11 @@ class Site:
         -1 missing.
     ad_ref, ad_alt
         ``int32`` read depths per sample, or ``None`` if the VCF has no AD.
+    shares_position
+        True when another biallelic record has the same contig and POS: in
+        practice, one allele of a multi-allelic record split by ``bcftools
+        norm -m-``. Such alleles are often lengths of one repeat, and are
+        counted apart in transmission (docs/estimators/transmission.md).
     """
 
     chrom: str
@@ -63,6 +68,7 @@ class Site:
     gt: np.ndarray
     ad_ref: np.ndarray | None
     ad_alt: np.ndarray | None
+    shares_position: bool = False
 
 
 def sample_names(path: str) -> list[str]:
@@ -159,6 +165,10 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
     # The index query returns every record that overlaps the span, including
     # deletions that start in the previous window; keep only those starting here.
     start = int(region.rsplit(":", 1)[1].split("-")[0]) if region and ":" in region else None
+    # One site is held back until the next record shows whether it shares its
+    # position. Records of one POS fall in one region, so regions never split them.
+    held: Site | None = None
+    shared = False
     for v in records:
         if start is not None and v.POS < start:
             continue
@@ -168,7 +178,7 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
         gt = v.gt_types.astype(np.int8)  # 0, 1, 2, 3 (3 = unknown)
         gt[gt == 3] = MISSING
         ad_ref, ad_alt = _depths(v) if has_ad else (None, None)
-        yield Site(
+        site = Site(
             chrom=v.CHROM,
             pos=v.POS,
             ref=v.REF,
@@ -179,6 +189,12 @@ def iter_sites(path: str, region: str | None = None) -> Iterator[Site | None]:
             ad_ref=ad_ref,
             ad_alt=ad_alt,
         )
+        same = held is not None and held.chrom == site.chrom and held.pos == site.pos
+        if held is not None:
+            yield replace(held, shares_position=True) if (shared or same) else held
+        held, shared = site, same
+    if held is not None:
+        yield replace(held, shares_position=True) if shared else held
     vcf.close()
 
 

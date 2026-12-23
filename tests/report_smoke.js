@@ -26,7 +26,8 @@ const element = () => ({innerHTML: '', textContent: '', value: '', classList: {t
 global.document = {getElementById: id => (elements[id] = elements[id] || element()), querySelectorAll: () => []};
 global.location = {hash: ''};
 let draws = 0;
-global.Plotly = {react: () => { draws += 1; }, purge() {}};
+const layouts = {};  // element id -> the layout last drawn there
+global.Plotly = {react: (id, traces, layout) => { draws += 1; layouts[id] = layout; }, purge() {}};
 const run = new Function(js + "\nreturn {TABS, TAB_LABELS, render, focusWindows, byKaryotype, setTab: t => { tab = t; }, setCur: i => { cur = i; }, setSelected: s => { selected = s; }};");
 const api = run();
 for (const [i, report] of data.entries()) {
@@ -43,12 +44,16 @@ for (const [i, report] of data.entries()) {
       }
     }
   }
+  // Sample IDs can be all digits: the heatmap's rows are names, one visible row each, never numbers.
+  const heat = layouts.chrom_heat, rows = report.chromosomes.samples.length;
+  assert.strictEqual(heat.yaxis.type, 'category', 'chromosome heatmap rows must be categories');
+  assert(heat.height - heat.margin.t - heat.margin.b >= rows, `${rows} samples in a heatmap ${heat.height} px high`);
   // The window plot zoomed in on each chromosome, then back to the whole genome.
   for (const chrom of new Set((report.windows || []).map(w => w.chrom))) api.focusWindows(chrom);
   api.focusWindows(null);
 }
-// Six tabs, Summary first, and no summary score anywhere in what the views write.
-assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Summary", "Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles"]);
+// Seven tabs, Summary first, and no summary score anywhere in what the views write.
+assert.deepStrictEqual(Object.values(api.TAB_LABELS), ["Summary", "Genome summary", "Sample Summary", "Popgen Summary", "Relatedness", "Error Profiles", "Groups"]);
 assert.deepStrictEqual(Object.keys(api.TABS), Object.keys(api.TAB_LABELS));
 // Chromosomes sort in karyotype order, with or without "chr".
 assert.deepStrictEqual(["chrX", "chr10", "chr2", "chr1", "chr22", "chrY"].sort(api.byKaryotype), ["chr1", "chr2", "chr10", "chr22", "chrX", "chrY"]);

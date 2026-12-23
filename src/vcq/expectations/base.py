@@ -10,6 +10,7 @@ counts projected to the cohort (:mod:`vcq.expectations.gnomad`).
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -65,6 +66,8 @@ def load_provider(path: str) -> ExpectationProvider:
     from vcq.expectations.empirical import EmpiricalProvider
     from vcq.expectations.gnomad import BUNDLE_KIND, GnomadProvider
 
+    if os.path.isdir(path):  # a version 10 gnomAD bundle is a folder
+        path = os.path.join(path, "bundle.json")
     with open(path) as handle:
         kind = json.load(handle).get("meta", {}).get("bundle_kind")
     return GnomadProvider.load(path) if kind == BUNDLE_KIND else EmpiricalProvider.load(path)

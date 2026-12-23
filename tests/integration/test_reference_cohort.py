@@ -91,7 +91,7 @@ def test_spectrum_prunes_relatives_and_weights_a_gnomad_bundle_by_ancestry(refer
     for _ in range(500):
         p = 10 ** rng.uniform(-3, -0.5, size=4)
         sites.append({g: (int(4000 * f), 8000, int(4000 * f * f)) for g, f in zip(("afr", "eas", "nfe", "sas"), p)})
-    bundle = str(tmp_path / "gnomad.json")
+    bundle = str(tmp_path / "gnomad")
     build_provider(sites, {"afr": 1, "eas": 1, "nfe": 1, "sas": 1}, territory=_T1).save(bundle)
 
     # About pruning and weights, not the split: the bundle sets no difficult regions aside.

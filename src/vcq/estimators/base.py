@@ -203,13 +203,14 @@ class Context:
 
     @property
     def singletons_per_mb(self) -> float:
-        """Mean founder-singleton sites per founder per Mb.
+        """Mean singleton sites of the unrelated set per member per Mb.
 
         Several estimators measure the error fraction among singletons; this
-        converts that fraction into false positives per sample per Mb.
+        converts that fraction into false positives per sample per Mb. The
+        unrelated set is the spectrum set (decision 0033).
         """
-        founders = self.pedigree.founders
-        return float(self.counters.single[founders].mean() / self.autosome_mb)
+        members = self.pedigree.spectrum_mask
+        return float(self.counters.single[members].mean() / self.autosome_mb)
 
 
 class Estimator(Protocol):

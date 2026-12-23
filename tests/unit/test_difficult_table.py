@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -64,7 +66,10 @@ class FakeGnomad:
     groups = ("nfe", "afr")
 
     def __init__(self, filtered: bool = False):
-        self.filtered = object() if filtered else None
+        self.filtered = filtered
+
+    def variant_lookup(self):
+        return SimpleNamespace(has_filtered=self.filtered)
 
     def nonref_per_mb(self) -> float:
         return 100.0

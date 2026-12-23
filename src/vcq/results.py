@@ -100,7 +100,33 @@ from vcq.scan.difficult import CATEGORIES
 #: its ``titv_common`` and ``ti_fraction_common`` may be ``null`` when the
 #: reference is gnomAD; ``pedigree_check.ped_issues`` lists problems in the
 #: PED file itself (``key``, ``count``, ``examples``, ``text``; decision 0030).
-SCHEMA_VERSION = 17
+#: 18 (additive): the transmission estimate's details gain ``by_class``,
+#: pooled rates for biallelic SNVs, biallelic indels and alleles that share
+#: their position with another record (``class``, ``singleton_informative``,
+#: ``t_singleton``, ``common_informative``, ``t_common``, ``error_fraction``;
+#: absent from the ``missing_as: "unknown"`` reading of merged input).
+#: 19 (decision 0033): frequency classes are over the unrelated set (the
+#: spectrum set), so ``meta.singletons_per_mb`` is singletons of that set
+#: per member per Mb and the per-sample ``singletons`` is zero outside it;
+#: transmission counts a singleton only in its carrier parent, and its
+#: details gain ``n_inherited``, ``t_inherited`` and
+#: ``error_fraction_vs_inherited``.
+#: 20: ``groups``, the cohort and every group of a ``--groups`` file
+#: (:func:`vcq.groups.group_table`): per group the sample count, the
+#: unrelated members, median per-sample metrics, allele balance, Ti/Tv and
+#: transmission (by the het parent's group), transmission by spectrum class,
+#: and the variant spectrum of all calls and of singletons; ``status`` is
+#: ``"off"`` without a file (the cohort row is still there). ``meta.groups``
+#: is the file. ``groups.tsv`` is written beside the report.
+#: 21: ``groups`` gains, per column, ``labels`` (each sample's group) and
+#: ``tests`` (differences between groups with p and Benjamini-Hochberg q
+#: values, decision 0035); spectrum shares gain ``_low``/``_high`` and
+#: ``transmission_by_class`` rows ``low``/``high``; ``group_tests.tsv``.
+#: 22: ``provenance``, what was run (:func:`vcq.provenance.record`,
+#: decision 0036): code version and commit, library versions, start time,
+#: directory, command, input files and settings. ``None`` for results built
+#: outside :func:`vcq.run`.
+SCHEMA_VERSION = 22
 
 
 @dataclass
@@ -150,6 +176,12 @@ class RunResult:
     headline
         The run's answer in plain words (:func:`vcq.headline.build`), built
         from the rest of this result. Added in schema 17.
+    groups
+        Results for the cohort and for each group of samples
+        (:func:`vcq.groups.group_table`). Added in schema 20.
+    provenance
+        What was run: version, command, inputs and settings
+        (:func:`vcq.provenance.record`). Added in schema 22.
     """
 
     label: str
@@ -168,6 +200,8 @@ class RunResult:
     difficult: dict | None = None
     novel: dict | None = None
     headline: dict | None = None
+    groups: dict | None = None
+    provenance: dict | None = None
     _extra: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ accessors
@@ -196,6 +230,8 @@ class RunResult:
             "difficult": self.difficult,
             "novel": self.novel,
             "headline": self.headline,
+            "groups": self.groups,
+            "provenance": self.provenance,
         }
 
     # --------------------------------------------------------------- output
@@ -216,6 +252,12 @@ class RunResult:
         self.to_json(os.path.join(out_dir, "report.json"))
         _write_tsv(os.path.join(out_dir, "estimates.tsv"), self.estimates_table)
         _write_tsv(os.path.join(out_dir, "samples.tsv"), self.samples)
+        if self.groups is not None and "cohort" in self.groups:
+            from vcq.groups import flat_rows, test_rows
+
+            _write_tsv(os.path.join(out_dir, "groups.tsv"), flat_rows(self.groups))
+            if self.groups.get("columns"):
+                _write_tsv(os.path.join(out_dir, "group_tests.tsv"), test_rows(self.groups))
         with open(os.path.join(out_dir, "regions.bed"), "w") as out:
             for w in self.windows:
                 # At gnomAD PASS variants when the bundle allows it (decision 0025).

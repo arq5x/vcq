@@ -135,6 +135,34 @@ def test_trio_with_a_contradicted_parent_is_excluded(family):
     assert np.array_equal(cleaned.founders, family.founders)
 
 
+def test_trio_with_a_parent_too_thin_to_check_is_excluded(family):
+    # A sample with few confident genotypes (a failed library) leaves too few
+    # usable sites to judge its pairs; its trios would read as over-transmitting.
+    check = PedigreeCheck(
+        status="ok",
+        pairs=tuple(
+            judge_pairs(
+                [
+                    pair("kid1", "dad1", 0.5, 0.5, parents=True),
+                    pair("mom1", "kid1", 0.5, 0.5, parents=True),
+                    pair("dad2", "kid2", -0.4, 0.5, parents=True, n=609),
+                    pair("kid2", "mom2", 0.5, 0.5, parents=True),
+                    pair("dad2", "dad1", -0.3, 0.0, n=609),  # thin, but not a parent-child pair
+                ]
+            )
+        ),
+    )
+    thin = [p for p in check.pairs if not p["informative"]]
+    assert all(p["relationship"] == "not judged" and not p["contradicts"] for p in thin)
+    assert thin[0]["reason"] == "not judged: 609 usable sites, 5,000 needed"
+    cleaned, record = apply_check(family, check)
+    assert cleaned.trios.tolist() == [[2, 0, 1]]
+    [excluded] = record["excluded_trios"]
+    assert excluded["child"] == "kid2"
+    assert excluded["reason"] == "kid2-dad2: not judged: 609 usable sites, 5,000 needed"
+    assert check.contradicted_pairs == {}
+
+
 def test_contradiction_outside_trios_excludes_nothing(family):
     check = PedigreeCheck(status="ok", pairs=tuple(judge_pairs([pair("dad1", "dad2", 0.5, 0.0)])))
     cleaned, record = apply_check(family, check)
@@ -398,8 +426,8 @@ def test_run_checks_pedigree_sex_after_the_scan(tiny, tiny_kwargs, tmp_path, mon
     assert sample["sex"] == {"1": "male", "2": "female"}[fields[4]]  # re-inferred from X
 
 
-def test_run_prunes_close_relatives_from_the_spectrum_only(tiny, tiny_kwargs, monkeypatch):
-    """A duplicate and a sibling pair among founders leave carrier_hist, and nothing else (decision 0012)."""
+def test_run_prunes_close_relatives_from_every_frequency(tiny, tiny_kwargs, monkeypatch):
+    """A duplicate and a sibling pair among founders leave the unrelated set (decisions 0012, 0033)."""
     import vcq
 
     vcf = tiny["modes"]["balanced"]["vcf"]
@@ -414,10 +442,14 @@ def test_run_prunes_close_relatives_from_the_spectrum_only(tiny, tiny_kwargs, mo
     assert baseline.spectrum["status"] == "not pruned" and "disabled by user" in baseline.spectrum["reason"]
     assert baseline.meta["n_spectrum"] == baseline.meta["n_founders"]
     assert result.meta["n_founders"] == baseline.meta["n_founders"]
-    for name in ("titv", "allele_fraction", "transmission"):
-        a = next(e for e in result.estimates if e.estimator == name)
-        b = next(e for e in baseline.estimates if e.estimator == name)
-        assert a.value == b.value, name
+    # Singletons are those of the unrelated set: pruned samples carry none,
+    # and the rate that scales the error fractions is over the set.
+    pruned = {p["sample"] for p in spectrum["pruned"]}
+    rows = {r["sample"]: r for r in result.samples}
+    assert all(rows[name]["singletons"] == 0 for name in pruned)
+    kept = [r["singletons"] for r in result.samples if r["founder"] and r["sample"] not in pruned]
+    assert result.meta["singletons_per_mb"] == pytest.approx(np.mean(kept) / result.meta["autosome_mb"])
+    assert result.meta["singletons_per_mb"] != baseline.meta["singletons_per_mb"]
 
 
 def test_run_without_the_reference_panel_records_the_skip(tiny, tiny_kwargs, monkeypatch):
