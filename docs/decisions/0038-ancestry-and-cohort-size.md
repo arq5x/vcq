@@ -34,7 +34,8 @@ with a note when the cohort is mixed.
 
 **B. `sharing` measures recall at alleles carried by 5 to 20% of the
 samples outside the family**, not 1 carrier to 20%. With A, recall there is
-97.4 to 98.2% in all seven cohorts (3 Mb, parent-child pairs). Using only
+97.4 to 98.2% in all seven cohorts (3 Mb, parent-child pairs). As built, on
+all of chr22 with every kind of pair, it is 95.5 to 97.9%. Using only
 very rare alleles (1 to 5 carriers) was considered and rejected: recall
 there falls as low as 88%, which would hide false calls.
 

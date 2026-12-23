@@ -63,7 +63,7 @@ def test_rates_invert_the_expected_counts(miss, phi):
     r = np.array([RELATEDNESS[k] for k in kinds])
     k0 = np.array([IBD[k][0] for k in kinds])
     k1 = np.array([IBD[k][1] for k in kinds])
-    outside = np.full(4, 100)
+    outside = np.full((4, 2), 100)
     private_inf = np.full((4, 2), 1000.0)
     rare_inf = np.full((4, 2), 2000.0)
     # Every rare site has 3 outside alleles: p = 3 / 200.
@@ -79,7 +79,7 @@ def test_rates_invert_the_expected_counts(miss, phi):
 def test_rates_are_nan_without_rare_calls():
     z = np.zeros((1, 2))
     one = np.array([0.5])
-    sens, phi = rates(z, z, z, z, z, z, one, np.zeros(1), np.ones(1), np.array([10]))
+    sens, phi = rates(z, z, z, z, z, z, one, np.zeros(1), np.ones(1), np.array([[10, 10]]))
     assert np.isnan(sens) and np.isnan(phi)
 
 

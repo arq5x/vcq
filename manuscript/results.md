@@ -164,3 +164,25 @@ the formula, not vcq's code). Percent of singletons called false:
 Each baseline fails in one case: common alleles when rare ones are missed
 more often, rarer alleles when errors recur. The reads say this callset is
 nearer the second case, so common alleles are the better baseline here.
+
+## `sharing` after decision 0038 (PASS, all of chr22)
+
+Same callsets, chance sharing from the partner's own ancestry group, recall
+at variants carried by 5 to 20% of the people outside the family. No other
+estimate changed.
+
+| cohort | recall before | recall after | false per Mb before | false per Mb after | false per Mb, `transmission` |
+|---|---|---|---|---|---|
+| all | 100% (at its limit) | 97.5% (97.0 to 98.1) | 0.31 | 0.08 (0.03 to 0.13) | 0.31 |
+| MIXED | 100% (at its limit) | 97.4% (96.5 to 98.3) | 0.59 | 0.11 (0.00 to 0.37) | 0.73 |
+| AFR | 96.6% | 97.9% (97.3 to 98.5) | 0.30 | 0.39 (0.28 to 0.50) | 0.84 |
+| AMR | 95.4% | 96.7% (95.7 to 97.8) | 0.00 | 0.02 (0.00 to 0.23) | 0.22 |
+| EAS | 94.8% | 97.5% (93.0 to 100) | 0.13 | 0.37 (0.15 to 0.54) | 0.80 |
+| EUR | 93.4% | 95.5% (94.3 to 96.5) | 0.44 | 0.63 (0.38 to 0.85) | 1.07 |
+| SAS | 94.3% | 96.5% (95.0 to 97.7) | 0.06 | 0.28 (0.12 to 0.45) | 0.71 |
+
+Recall is no longer at its limit in either mixed cohort. The estimate stays
+below `transmission` in all seven, and in the mixed cohorts the gap is wider
+than before, because the old agreement came from the overstated recall. Its
+recall is also 1 to 3 points below that of `transmission`, which lowers its
+false-call rate. Why the two recalls differ is open.

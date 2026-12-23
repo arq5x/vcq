@@ -347,7 +347,7 @@
     <div id="rel_trios"></div>
     <p class="eyebrow">Rare-variant sharing</p>
     <h2>Do relatives share rare variants as often as they should?</h2>
-    <p class="lead">A rare variant carried by one person is carried by a relative with probability r: 1 for duplicates, 0.5 for parent-child and siblings, 0.25 for second-degree relatives. Rare variants seen also outside the family are real, so their sharing measures sensitivity; variants private to the family also hold the false positives, which are never shared.</p>
+    <p class="lead">A rare variant carried by one person is carried by a relative with probability r: 1 for duplicates, 0.5 for parent-child and siblings, 0.25 for second-degree relatives. Variants that 5 to 20% of people outside the family also carry are real, so their sharing measures sensitivity; variants private to the family also hold the false positives, which are never shared.</p>
     <div class="plot" id="share_rel" style="min-height:380px"></div>
     <div class="scroll" style="margin-top:var(--s3)"><table id="share_rel_table"></table></div>
     <h2>Sharing for each pair</h2>
@@ -559,7 +559,7 @@ const FP_HOW = {
 const RECALL_HOW = {
   controls: '<b>Positive controls.</b> Known variants are looked up in the callset. Recall = found ÷ scored. <i>Example: 47 of 50 found is 94%.</i>',
   transmission: '<b>Transmission in trios.</b> Take common variants where one parent has one copy and the other has none. The child should have it half the time; a lower rate means calls are missed. Recall = 2 × the rate seen, capped at 100%. <i>Example: 49,000 of 100,000 reach the child, 49%. 2 × 49% = 98%.</i>',
-  sharing: '<b>Concordance in duplicates and relatives.</b> For rare variants that a few people outside the family also carry, so almost surely real: recall = (shared − shared by chance) ÷ (number × the fraction relatives should share). <i>Example: of 10,000 in a parent, the child has 4,950, about 50 of them by chance. 4,900 ÷ (10,000 × 0.5) = 98%.</i>',
+  sharing: '<b>Concordance in duplicates and relatives.</b> For variants that 5 to 20% of people outside the family also carry, so almost surely real: recall = (shared − shared by chance) ÷ (number × the fraction relatives should share). Chance is judged from how common the variant is in the relative\'s own ancestry group. <i>Example: of 10,000 in a parent, the child has 5,300, about 400 of them by chance (from the other parent). 4,900 ÷ (10,000 × 0.5) = 98%.</i>',
   spectrum: '<b>gnomAD frequency-spectrum fit.</b> Missing calls at random changes the spectrum in a known way: a variant carried by one person disappears when that call is missed, and one carried by two looks like a singleton when either is. The miss rate that best turns gnomAD\'s spectrum into the cohort\'s is found; recall = 1 − miss rate. <i>Example: a miss rate of 2.5% fits best, so recall is 97.5%.</i>',
   rarefaction: '<b>gnomAD discovery curve.</b> Count the distinct variant sites found in 1, 2, 3 or more people. When a share of calls is missed, fewer sites are found than gnomAD predicts, most clearly in a single person. The miss rate that best explains the shortfall is found; recall = 1 − miss rate. <i>Example: gnomAD predicts 1,600 sites per Mb in one person and 1,568 are seen. 1,568 ÷ 1,600 = 98%.</i>',
 };
@@ -826,9 +826,9 @@ const DOCS = {
     read: 'Positive with negative het residuals: hets called as hom-alt (low coverage, reference bias) or inbreeding. Positive in every group: the callset over-calls hom-alt, or gnomAD\'s group does not describe the cohort.',
     src: 'docs/design/popgen-expectations.md'},
   share_rel: {title: 'Rare-variant sharing between relatives',
-    how: 'For each relationship type, the share of one relative\'s rare variants that the other carries (both directions, all pairs pooled), beside the nominal coefficient of relationship r (grey). Blue: rare variants also carried by 1–20% of samples outside the family (almost surely real). Orange: variants private to the family, which also hold that sample\'s false positives.',
-    read: 'Blue near r × sensitivity means relatives detect each other\'s real variants. Orange below blue means some family-private calls are never shared: those are errors. The title gives φ, the estimated false share of family-private calls.',
-    theory: 'A rare allele carried by one person is carried by a relative with probability r (1 duplicates, 0.5 first-degree, 0.25 second-degree), times the chance the relative\'s genotype is called. Sensitivity = (shared rare − background) / Σ r × rare, where the background is the chance the allele reaches the relative on a chromosome not shared by descent. φ = 1 − shared private / (sensitivity × Σ r × private). Intervals from a bootstrap over families.',
+    how: 'For each relationship type, the share of one relative\'s variants that the other carries (both directions, all pairs pooled), beside the nominal coefficient of relationship r (grey). Blue: variants also carried by 5–20% of samples outside the family (almost surely real). Orange: variants private to the family, which also hold that sample\'s false positives.',
+    read: 'Blue at r × sensitivity or a little above (some sharing is by chance) means relatives detect each other\'s real variants. Orange below r × sensitivity means some family-private calls are never shared: those are errors. The title gives φ, the estimated false share of family-private calls.',
+    theory: 'A rare allele carried by one person is carried by a relative with probability r (1 duplicates, 0.5 first-degree, 0.25 second-degree), times the chance the relative\'s genotype is called. Sensitivity = (shared rare − background) / Σ r × rare, where the background is the chance the allele reaches the relative on a chromosome not shared by descent, from its frequency in the relative\'s own ancestry group. φ = 1 − shared private / (sensitivity × Σ r × private). Intervals from a bootstrap over families.',
     limits: 'Errors both relatives share (recurrent artifacts, a duplicate from the same library) look real. Dropout shared by both is invisible. A misnamed relationship biases it directly. Noisy with few families.',
     src: 'docs/estimators/sharing.md'},
   share_rel_table: {title: 'Sharing by relationship',
@@ -836,8 +836,8 @@ const DOCS = {
     read: 'Estimates should agree across relationship types; a type that disagrees suggests misnamed relationships (for example second-degree pairs that are really first-degree).',
     src: 'docs/estimators/sharing.md'},
   share_pairs: {title: 'Sharing for each pair of relatives',
-    how: 'Each point is one pair: x is the share of rare variants (also outside the family) the relative carries, y the share of family-private variants. Colour is the relationship, from the relatedness check or the pedigree.',
-    read: 'Pairs below the diagonal share fewer family-private variants than rare ones: the shortfall is false calls. A pair far from others of its type may be misnamed, contaminated or have one low-quality sample. Click a point to select the first sample.',
+    how: 'Each point is one pair: x is the share of variants also carried by 5–20% of people outside the family that the relative carries, y the share of family-private variants. Colour is the relationship, from the relatedness check or the pedigree.',
+    read: 'Pairs below the diagonal share fewer family-private variants than the others: the shortfall is false calls and sharing by chance, which the estimate subtracts. A pair far from others of its type may be misnamed, contaminated or have one low-quality sample. Click a point to select the first sample.',
     src: 'docs/estimators/sharing.md'},
   share_pair_table: {title: 'Pairs used for sharing',
     how: 'One row per pair: the two samples, the relationship and where it came from (relatedness check or pedigree), both sharing rates and the number of family-private calls.',
@@ -1792,7 +1792,7 @@ function sharing() {
   const d = s.details, rel = d.by_relationship;
   draw('share_rel', [
     {type: 'bar', name: 'nominal r', x: rel.map(x => x.relationship), y: rel.map(x => x.r), marker: {color: C.greyLight}},
-    {type: 'bar', name: 'rare, also outside the family', x: rel.map(x => x.relationship), y: rel.map(x => x.rare_sharing), marker: {color: C.petrol}},
+    {type: 'bar', name: 'carried by 5–20% outside the family', x: rel.map(x => x.relationship), y: rel.map(x => x.rare_sharing), marker: {color: C.petrol}},
     {type: 'bar', name: 'private to the family', x: rel.map(x => x.relationship), y: rel.map(x => x.private_sharing), marker: {color: C.rust}}],
     base(`Share of one relative's rare variants the other carries · ${fmt(100 * d.false_fraction_private, 1)}% of family-private calls estimated false`,
       {barmode: 'group', bargap: 0.3, bargroupgap: 0.08, xaxis: {type: 'category'}, yaxis: {title: axisTitle('share carried by the relative'), range: [0, 1.05]}}));
@@ -1805,8 +1805,8 @@ function sharing() {
       marker: {size: 10, color: RELATIONSHIP_COLOURS[k] || INK, opacity: 0.85, line: {width: 0.5, color: '#FFFFFF'}}}; });
   const sel = d.pairs.filter(p => selected && (p.sample_a === selected || p.sample_b === selected));
   if (sel.length) traces.push({type: 'scatter', mode: 'markers', name: 'selected sample', x: sel.map(p => p.rare_sharing), y: sel.map(p => p.private_sharing), hoverinfo: 'skip', marker: Object.assign({}, SELECTED_MARKER, {size: 18})});
-  draw('share_pairs', traces, base('Each pair: sharing of rare and of family-private variants (below the diagonal: false calls)', {
-    xaxis: {title: axisTitle('share of rare variants (also outside the family) the relative carries'), range: [0, 1.05]},
+  draw('share_pairs', traces, base('Each pair: sharing of variants seen outside the family and of family-private ones', {
+    xaxis: {title: axisTitle('share of variants 5–20% of others also carry that the relative carries'), range: [0, 1.05]},
     yaxis: {title: axisTitle('share of family-private variants the relative carries'), range: [0, 1.05]},
     shapes: [{type: 'line', x0: 0, x1: 1, y0: 0, y1: 1, line: {color: INK, width: 1, dash: 'dot'}}]}));
   $('share_pairs').removeAllListeners && $('share_pairs').removeAllListeners('plotly_click');

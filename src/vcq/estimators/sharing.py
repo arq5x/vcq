@@ -10,11 +10,11 @@ shared, and a missed genotype in ``j`` hides a shared one.
 One sharing rate has both effects in it, so two site classes are compared,
 as ``transmission`` does with trios:
 
-* rare sites where ``i`` is heterozygous and a few people outside the
+* sites where ``i`` is heterozygous and 5 to 20% of the people outside the
   pair's family also carry the allele are almost surely real, so sharing
-  there is ``r * (1 - miss)`` plus a small background (the allele reaching
-  ``j`` on a chromosome not shared by descent), which is subtracted using
-  the outside allele counts;
+  there is ``r * (1 - miss)`` plus a background (the allele reaching ``j``
+  on a chromosome not shared by descent), which is subtracted using the
+  allele counts of ``j``'s own ancestry group (decision 0038);
 * sites private to the pair's family hold every singleton false positive
   of ``i``; sharing there is ``r * (1 - miss) * (1 - phi)``, where ``phi`` is
   the false share of those calls.
@@ -49,7 +49,8 @@ def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt
     by descent with probability ``r``, and otherwise through a chromosome not
     shared by descent: ``k0 (2p - p^2) + (k1 / 2) p`` for allele frequency
     ``p``, estimated from the ``a`` alternate alleles among the ``N``
-    samples outside the family as ``a / 2N``. Outside alleles are thinned by
+    samples of ``j``'s ancestry group outside the family (or of everyone
+    outside it) as ``a / 2N``. Outside alleles are thinned by
     missed calls as ``j``'s are, so the background is subtracted as observed.
 
     Parameters
@@ -57,10 +58,12 @@ def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt
     private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt_sq
         Per pair and direction counts, shape ``(pairs, 2)``
         (``Counters.private_inf`` and so on).
-    r, k0, k1, outside
-        Per pair: nominal relationship, IBD probabilities
-        (:data:`vcq.scan.sketch.IBD`), and samples outside the family; shape
-        ``(pairs,)``.
+    r, k0, k1
+        Per pair: nominal relationship and IBD probabilities
+        (:data:`vcq.scan.sketch.IBD`); shape ``(pairs,)``.
+    outside
+        ``N`` per pair and direction, shape ``(pairs, 2)``
+        (:func:`vcq.scan.sketch.sharing_background`).
 
     Returns
     -------
@@ -68,7 +71,7 @@ def rates(private_inf, private_shared, rare_inf, rare_shared, rare_alt, rare_alt
         ``1 - miss`` and the fraction of family-private calls that are false.
         ``nan`` where a denominator is zero.
     """
-    n = np.maximum(outside, 1).astype(float)[:, None]
+    n = np.maximum(outside, 1).astype(float)
     real = float((r[:, None] * rare_inf).sum())
     if real <= 0:
         return np.nan, np.nan
@@ -114,7 +117,7 @@ class RareSharing:
         r = np.array([p["r"] for p in pairs])
         k0 = np.array([p["k0"] for p in pairs])
         k1 = np.array([p["k1"] for p in pairs])
-        outside = np.array([p["n_outside"] for p in pairs])
+        outside = np.array([p["n_background"] for p in pairs])
         counts = (c.private_inf, c.private_shared, c.rare_shared_inf, c.rare_shared, c.rare_alt, c.rare_alt_sq)
 
         def at(idx: np.ndarray) -> tuple[float, float, float]:
@@ -157,8 +160,11 @@ class RareSharing:
                     "rare_calls": int(c.rare_shared_inf[idx].sum()),
                 }
             )
+        used = [label for p in pairs for label in p["background"]]
+        own = sum(label is not None for label in used)
         details = {
             "false_fraction_private": float(phi),
+            "background": {"own_group": own, "whole_cohort": len(used) - own},
             "by_relationship": by_relationship,
             "pairs": [
                 {
@@ -177,6 +183,12 @@ class RareSharing:
             "Model-free, but needs relatives; uses the nominal relatedness of the named relationship. "
             "Errors shared by both relatives (a common artifact, a sample duplicated in the lab) are not seen."
         )
+        if own < len(used):
+            note += (
+                f" Chance sharing uses the whole cohort's allele frequencies for {len(used) - own:,} of "
+                f"{len(used):,} comparisons (no ancestry label, or a small group); in a mixed cohort that "
+                "overstates recall."
+            )
         missing_as = None
         if ctx.input_type == "merged":
             missing_as = MISSING_AS_REF

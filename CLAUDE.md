@@ -130,7 +130,7 @@ ruff check src tests && ruff format --check src tests
   200 bp) and transition densities; a version 8 bundle runs with one
   warning (titv uncalibrated, no gnomAD-neighbour evidence). Empirical
   bundles stay version 3.
-- gnomAD bundle version 10 (decision 0031, proposed) is a folder:
+- gnomAD bundle version 10 (decision 0031) is a folder:
   `bundle.json`, `core.npz`, and `sites/<contig>.sites`, every variant by
   position with a 16-bit allele-and-status word, zstd in 1 Mb blocks
   (`expectations/variant_index.py`), about 1.4 bytes a variant against 8.5
@@ -138,7 +138,8 @@ ruff check src tests && ruff format --check src tests
   Occupancy comes from those positions. Builds run in parallel
   (`BundleAccumulator`, `--threads`); `scripts/gnomad_bundle/` builds
   whole releases. Versions 2 to 9 still load; vcq writes only 10. Bundles
-  are to be downloaded from a bucket, so their size matters.
+  are to be hosted on Zenodo (one DOI per version; gnomAD data are CC0),
+  so their size matters.
 
 - `--groups FILE` (decision 0034, schema 20): a TSV with a `sample`
   column and one column per grouping; the JSON `groups` section and the
@@ -157,6 +158,13 @@ ruff check src tests && ruff format --check src tests
   opens in plain words and works an example with numbers, for readers from
   first-year graduate students to experts; `tests/report_docs.js` enforces
   it.
+
+- `sharing` (decision 0038, schema 23) subtracts chance sharing with the
+  partner's ancestry group's allele frequency and measures recall at
+  variants 5 to 20% of the people outside the family carry. Still to build
+  from 0038: a rate at a fixed cohort size of 500 unrelated samples,
+  transmission by the parent's allele fraction, and a report note that
+  false-call rates depend on cohort size.
 
 ## What the prototype has not seen
 

@@ -18,7 +18,7 @@ import numpy as np
 
 from vcq.config import RunConfig
 from vcq.scan.reader import HET, HOM_ALT, HOM_REF, MISSING, Site
-from vcq.scan.sketch import Pedigree, families
+from vcq.scan.sketch import Pedigree, families, sharing_background
 from vcq.scan.tallies import RegionTallies, bin_width, flat_index, lookup
 
 #: Frequency classes, defined over the unrelated set (founders without close relatives; decision 0033).
@@ -30,9 +30,11 @@ CLASSES = (SINGLETON, RARE, COMMON)
 #: other strata are ancestry labels (``"AFR"``, ...), from ``Pedigree.strata``.
 ALL, COVERED = "all", "covered"
 
-#: Rare-variant sharing: a site is "rare" for a relative pair when at most
-#: this fraction of the samples outside the pair's family carry it.
-SHARING_RARE_FRACTION = 0.20
+#: Rare-variant sharing: a site measures recall for a relative pair when at
+#: least the first and at most the second fraction of the samples outside the
+#: pair's family carry it. Rarer sites hold more missed and false genotypes,
+#: so they read low and hide false calls (docs/decisions/0038).
+SHARING_RARE_FLOOR, SHARING_RARE_FRACTION = 0.05, 0.20
 
 #: Variant classes: the first member of the per-stratum axis (roadmap item 3).
 SNV, INS, DEL, MNV = "snv", "ins", "del", "mnv"
@@ -312,12 +314,14 @@ class Counters:
         carrying an autosomal variant with the second ``j`` called:
         ``private_inf`` counts sites no one outside the pair's family
         carries and ``private_shared`` those of them ``j`` carries. For
-        ``i`` heterozygous at a site carried by 1 to
+        ``i`` heterozygous at a site carried by :data:`SHARING_RARE_FLOOR` to
         :data:`SHARING_RARE_FRACTION` of the samples outside the family,
         ``rare_shared_inf`` counts the sites, ``rare_shared`` those ``j``
-        carries, and ``rare_alt`` and ``rare_alt_sq`` sum the outside
-        samples' alternate allele count and its square (for the background
-        of sharing not by descent).
+        carries, and ``rare_alt`` and ``rare_alt_sq`` sum the alternate
+        allele count and its square in the outside samples of ``j``'s
+        ancestry group, or in all of them
+        (:func:`vcq.scan.sketch.sharing_background`), for the background of
+        sharing not by descent.
     """
 
     n_samples: int
@@ -524,6 +528,15 @@ class Accumulator:
         self.family = families(len(pedigree.samples), pedigree.relatives)
         outside = len(pedigree.samples) - self.family.sum(axis=1)
         self.rare_cap = np.maximum(1, np.floor(SHARING_RARE_FRACTION * outside)).astype(np.int64)
+        floor = np.maximum(1, np.ceil(SHARING_RARE_FLOOR * outside)).astype(np.int64)
+        self.rare_floor = np.minimum(floor, self.rare_cap)
+        reference, self.background_n = sharing_background(self.family, pedigree.relatives, pedigree.labels)
+        # Integer codes: a sample's label, and each (pair, direction)'s
+        # reference label, -1 for everyone outside the family.
+        code = {lab: i for i, lab in enumerate(sorted({x for x in reference.ravel() if x is not None}))}
+        labels = [None] * len(pedigree.samples) if pedigree.labels is None else pedigree.labels
+        self._label = np.array([code.get(x, -2) for x in labels], dtype=np.int64)
+        self._reference = np.array([code.get(x, -1) for x in reference.ravel()], dtype=np.int64).reshape(-1, 2)
         # One entry per (pair, direction), grouped by carrier: entry k reads
         # pair _e_pair[k] in direction _e_dir[k] with carrier _e_carrier[k]
         # and partner _e_partner[k]. Entries for sample s are
@@ -834,10 +847,11 @@ class Accumulator:
         p, d = pair[private], direction[private]
         c.private_inf[p, d] += 1
         c.private_shared[p, d] += shared[private]
-        rare = ~private & (others <= self.rare_cap[pair]) & (g[carrier] == HET)
+        rare = (others >= self.rare_floor[pair]) & (others <= self.rare_cap[pair]) & (g[carrier] == HET)
         if rare.any():
-            alt = int(dose.sum()) - inside[rare] @ dose
             p, d = pair[rare], direction[rare]
+            reference = self._reference[p, d][:, None]
+            alt = (~inside[rare] & ((reference == -1) | (reference == self._label[carriers]))) @ dose
             c.rare_shared_inf[p, d] += 1
             c.rare_shared[p, d] += shared[rare]
             c.rare_alt[p, d] += alt

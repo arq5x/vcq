@@ -14,6 +14,12 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from vcq.scan.ancestry import UNKNOWN
+
+#: Sharing's background uses the partner's ancestry group only when it has at
+#: least this many samples outside the pair's family, as outlier flags do.
+MIN_BACKGROUND_GROUP = 10
+
 MALE, FEMALE, UNKNOWN_SEX = 1, 2, 0
 
 
@@ -43,6 +49,10 @@ class Pedigree:
     relatives
         Close-relative pairs whose rare-variant sharing is counted:
         ``(index_a, index_b, relationship)`` (:func:`relative_pairs`).
+    labels
+        Predicted ancestry label per sample, or ``None`` when ancestry was
+        not projected. Sharing's background uses it
+        (:func:`sharing_background`).
     """
 
     samples: tuple[str, ...]
@@ -52,6 +62,7 @@ class Pedigree:
     spectrum: np.ndarray | None = None
     strata: dict[str, np.ndarray] | None = None
     relatives: tuple[tuple[int, int, str], ...] = ()
+    labels: np.ndarray | None = None
 
     @property
     def n_founders(self) -> int:
@@ -739,6 +750,45 @@ def families(n_samples: int, pairs: tuple[tuple[int, int, str], ...] | list) -> 
     for p, (a, b, *_) in enumerate(pairs):
         out[p, list(near[a] | near[b])] = True
     return out
+
+
+def sharing_background(family: np.ndarray, pairs, labels: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """Whose allele frequency gives each pair's chance sharing (docs/decisions/0038).
+
+    A relative receives an allele not shared by descent from their own
+    ancestry group, so its frequency there is the one to subtract. Direction
+    0 of a pair ``(a, b)`` reads ``b`` as the partner, direction 1 ``a``.
+
+    Parameters
+    ----------
+    family
+        :func:`families` of ``pairs``.
+    pairs
+        ``(index_a, index_b, relationship)`` tuples.
+    labels
+        Ancestry label per sample, or ``None``.
+
+    Returns
+    -------
+    (reference, n)
+        Both of shape ``(len(pairs), 2)``. ``reference`` is the partner's
+        label, or ``None`` for everyone outside the family: with no label,
+        or fewer than :data:`MIN_BACKGROUND_GROUP` such samples outside the
+        family. ``n`` is the number of samples it covers.
+    """
+    outside = ~family
+    n = np.repeat(outside.sum(axis=1).astype(np.int64)[:, None], 2, axis=1)
+    reference = np.full((len(pairs), 2), None, dtype=object)
+    if labels is None:
+        return reference, n
+    labels = np.asarray(labels)
+    size = {lab: (outside & (labels == lab)).sum(axis=1) for lab in set(labels.tolist()) - {UNKNOWN}}
+    for p, (a, b, *_) in enumerate(pairs):
+        for direction, partner in enumerate((b, a)):
+            label = str(labels[partner])
+            if label in size and size[label][p] >= MIN_BACKGROUND_GROUP:
+                reference[p, direction], n[p, direction] = label, size[label][p]
+    return reference, n
 
 
 def apply_check(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, dict]:

@@ -20,7 +20,9 @@ after the answer-first changes (decisions 0027 to 0029: absent-site
 classes, titv calibrated from gnomAD, the headline): every estimate and
 agreement row reproduced exactly. The simulation's bundle is empirical, so
 `titv` still uses the cohort's common variants as its reference here, and
-the headline only restates the estimates.
+the headline only restates the estimates. They were regenerated on 2026-12-23
+(same command) after `sharing` changed how it measures recall (decision
+0038): only the `sharing` rows and the agreement table moved.
 
 ## Estimates versus simulated truth
 
@@ -39,37 +41,37 @@ chr3 loses 90% of genotypes in everyone.
 | strict | fp_per_mb | allele_fraction | 1.82 | 1.72 to 1.93 | 2.00 |
 | strict | fp_per_mb | hemizygous | 1.86 | 1.69 to 2.03 | 2.00 |
 | strict | fp_per_mb | rarefaction | 1.33 | 0.00 to 4.36 | 2.00 |
-| strict | fp_per_mb | sharing | 2.07 | 1.91 to 2.24 | 2.00 |
+| strict | fp_per_mb | sharing | 2.14 | 1.99 to 2.31 | 2.00 |
 | strict | fp_per_mb | spectrum | 1.74 | 1.50 to 1.98 | 2.00 |
 | strict | fp_per_mb | titv | 2.05 | 1.74 to 2.37 | 2.00 |
 | strict | fp_per_mb | transmission | 2.66 | 2.34 to 2.94 | 2.00 |
 | strict | sensitivity | controls | 0.780 | 0.718 to 0.832 | 0.848 |
 | strict | sensitivity | rarefaction | 0.815 | 0.638 to 0.992 | 0.848 |
-| strict | sensitivity | sharing | 0.847 | 0.820 to 0.873 | 0.848 |
+| strict | sensitivity | sharing | 0.857 | 0.830 to 0.883 | 0.848 |
 | strict | sensitivity | spectrum | 0.920 | 0.905 to 0.940 | 0.848 |
 | strict | sensitivity | transmission | 0.910 | 0.899 to 0.923 | 0.848 |
 | balanced | fp_per_mb | allele_fraction | 7.23 | 7.04 to 7.44 | 7.93 |
 | balanced | fp_per_mb | hemizygous | 8.10 | 7.73 to 8.48 | 7.93 |
 | balanced | fp_per_mb | rarefaction | 7.12 | 3.39 to 10.86 | 7.93 |
-| balanced | fp_per_mb | sharing | 7.25 | 6.94 to 7.56 | 7.93 |
+| balanced | fp_per_mb | sharing | 7.38 | 7.08 to 7.68 | 7.93 |
 | balanced | fp_per_mb | spectrum | 7.04 | 6.71 to 7.31 | 7.93 |
 | balanced | fp_per_mb | titv | 7.33 | 6.88 to 7.79 | 7.93 |
 | balanced | fp_per_mb | transmission | 7.61 | 7.28 to 7.92 | 7.93 |
 | balanced | sensitivity | controls | 0.900 | 0.851 to 0.934 | 0.918 |
 | balanced | sensitivity | rarefaction | 0.890 | 0.691 to 1.000 | 0.918 |
-| balanced | sensitivity | sharing | 0.933 | 0.906 to 0.959 | 0.918 |
+| balanced | sensitivity | sharing | 0.951 | 0.923 to 0.978 | 0.918 |
 | balanced | sensitivity | spectrum | 0.970 | 0.945 to 0.990 | 0.918 |
 | balanced | sensitivity | transmission | 0.971 | 0.960 to 0.985 | 0.918 |
 | unfiltered | fp_per_mb | allele_fraction | 54.64 | 54.24 to 55.02 | 59.04 |
 | unfiltered | fp_per_mb | hemizygous | 59.83 | 58.85 to 60.81 | 59.04 |
 | unfiltered | fp_per_mb | rarefaction | 53.59 | 43.85 to 63.32 | 59.04 |
-| unfiltered | fp_per_mb | sharing | 52.80 | 52.21 to 53.41 | 59.04 |
+| unfiltered | fp_per_mb | sharing | 52.82 | 52.22 to 53.42 | 59.04 |
 | unfiltered | fp_per_mb | spectrum | 53.05 | 52.55 to 53.65 | 59.04 |
 | unfiltered | fp_per_mb | titv | 52.52 | 50.97 to 54.07 | 59.04 |
 | unfiltered | fp_per_mb | transmission | 53.38 | 52.94 to 53.76 | 59.04 |
 | unfiltered | sensitivity | controls | 0.905 | 0.856 to 0.938 | 0.939 |
 | unfiltered | sensitivity | rarefaction | 0.930 | 0.738 to 1.000 | 0.939 |
-| unfiltered | sensitivity | sharing | 0.918 | 0.892 to 0.944 | 0.939 |
+| unfiltered | sensitivity | sharing | 0.921 | 0.895 to 0.946 | 0.939 |
 | unfiltered | sensitivity | spectrum | 0.985 | 0.960 to 1.000 | 0.939 |
 | unfiltered | sensitivity | transmission | 0.972 | 0.960 to 0.986 | 0.939 |
 
@@ -94,9 +96,12 @@ chr3 loses 90% of genotypes in everyone.
   anomalies, it lands within 0.01 of true sensitivity
   (`tests/statistical/test_recovery.py`). Its intervals cover sampling of
   the genome, not these model errors.
-- **`sharing` is the closest sensitivity estimator here** (0.847, 0.933,
-  0.918 against 0.848, 0.918, 0.939). Unlike `transmission` it counts a
-  child's calls against a parent's at rare sites seen outside the family,
+- **`sharing` recovers sensitivity within 0.01 to 0.03 here** (0.857, 0.951,
+  0.921 against 0.848, 0.918, 0.939). Before decision 0038 it read 0.847,
+  0.933 and 0.918, closer in the first two modes. This cohort has one
+  ancestry, so it cannot show what the change is for; a mixed cohort is
+  tested in `tests/unit/test_sharing_background.py`. Unlike `transmission` it counts a
+  child's calls against a parent's at sites seen outside the family,
   so dropout in the child is not conditioned away. Its false-positive
   estimate reads about 10% low in the two noisier modes, like the other
   singleton estimators, and is on the truth in strict mode.
@@ -110,15 +115,15 @@ quantities.
 
 | Mode | Quantity | k | Q | p | I² | Flagged | Largest leave-one-out residual |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strict | fp_per_mb | 7 | 34.3 | 5.8e-06 | 0.83 | yes | transmission (+4.1) |
-| strict | sensitivity | 5 | 23.4 | 0.0001 | 0.83 | yes | controls (-2.1) |
-| strict | agreement index 17 | | 57.8 | 9.5e-09 | | fp_per_mb, sensitivity | |
-| balanced | fp_per_mb | 7 | 23.1 | 0.00075 | 0.74 | yes | hemizygous (+3.4) |
-| balanced | sensitivity | 5 | 8.8 | 0.066 | 0.55 | no | controls (-2.2) |
-| balanced | agreement index 31 | | 32.0 | 0.00041 | | fp_per_mb | |
-| unfiltered | fp_per_mb | 7 | 28.4 | 7.9e-05 | 0.79 | yes | hemizygous (+5.1) |
-| unfiltered | sensitivity | 5 | 11.9 | 0.018 | 0.66 | yes | spectrum (+1.5) |
-| unfiltered | agreement index 25 | | 40.3 | 1.5e-05 | | fp_per_mb, sensitivity | |
+| strict | fp_per_mb | 7 | 38.2 | 1e-06 | 0.84 | yes | transmission (+3.5) |
+| strict | sensitivity | 5 | 21.5 | 0.00025 | 0.81 | yes | controls (-2.5) |
+| strict | agreement index 17 | | 59.7 | 4.1e-09 | | fp_per_mb, sensitivity | |
+| balanced | fp_per_mb | 7 | 22.3 | 0.0011 | 0.73 | yes | hemizygous (+3.3) |
+| balanced | sensitivity | 5 | 8.3 | 0.08 | 0.52 | no | controls (-2.6) |
+| balanced | agreement index 33 | | 30.7 | 0.00067 | | fp_per_mb | |
+| unfiltered | fp_per_mb | 7 | 28.3 | 8.1e-05 | 0.79 | yes | hemizygous (+5.1) |
+| unfiltered | sensitivity | 5 | 11.5 | 0.022 | 0.65 | yes | spectrum (+1.5) |
+| unfiltered | agreement index 25 | | 39.8 | 1.8e-05 | | fp_per_mb, sensitivity | |
 
 - **The heterogeneity statistics see the known biases.** Five of six
   quantity-mode pairs are flagged. For false positives the estimator

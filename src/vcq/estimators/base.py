@@ -143,7 +143,8 @@ class Context:
     relatives
         The pairs whose rare-variant sharing the counters hold, in the order
         of ``Counters.private_inf`` (rows of
-        :func:`vcq.scan.sketch.relative_pairs` plus ``n_outside``).
+        :func:`vcq.scan.sketch.relative_pairs` plus ``background``
+        and ``n_background``).
     territory
         The run's :class:`~vcq.scan.territory.Territory`, or ``None`` when
         the caller did not supply one (treated as the whole genome). With

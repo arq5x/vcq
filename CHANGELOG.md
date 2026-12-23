@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`sharing` no longer reads 100% recall in mixed cohorts (decision 0038,
+  JSON schema 23).** Chance sharing is subtracted with the allele's
+  frequency in the relative's own ancestry group, not the whole cohort, and
+  recall is measured at variants carried by 5 to 20% of the people outside
+  the family, not 1 carrier to 20%. Estimates from relatives change in every
+  cohort.
 - **A region removed completely is now flagged (decision 0037).** With a
   gnomAD bundle, windows with no record where gnomAD expects calls are
   listed as dropout. They used to vanish from the table, the report and

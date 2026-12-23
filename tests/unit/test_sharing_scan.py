@@ -35,8 +35,12 @@ def loop_sharing(acc: Accumulator, c, g: np.ndarray) -> None:
             if others == 0:
                 c.private_inf[p, d] += 1
                 c.private_shared[p, d] += shared
-            elif others <= acc.rare_cap[p] and g[i] == HET:
-                alt = int(dose[~inside].sum())
+            elif acc.rare_floor[p] <= others <= acc.rare_cap[p] and g[i] == HET:
+                partner_label = None if acc.ped.labels is None else acc.ped.labels[j]
+                near = acc.family[p]
+                peers = 0 if partner_label in (None, "UNKNOWN") else int((acc.ped.labels[~near] == partner_label).sum())
+                counted = ~inside if peers < 10 else ~inside & (acc.ped.labels[carriers] == partner_label)
+                alt = int(dose[counted].sum())
                 c.rare_shared_inf[p, d] += 1
                 c.rare_shared[p, d] += shared
                 c.rare_alt[p, d] += alt
@@ -57,12 +61,14 @@ def random_relatives(rng, n: int) -> tuple:
     return tuple(out)
 
 
+@pytest.mark.parametrize("labelled", [False, True])
 @pytest.mark.parametrize("seed", range(5))
-def test_vectorized_sharing_matches_the_loop(seed):
+def test_vectorized_sharing_matches_the_loop(seed, labelled):
     rng = np.random.default_rng(seed)
     n = 120
     samples = tuple(f"s{i}" for i in range(n))
-    ped = replace(Pedigree.unrelated(samples), relatives=random_relatives(rng, n))
+    labels = rng.choice(["AFR", "EUR", "SAS", "UNKNOWN"], n, p=[0.5, 0.3, 0.08, 0.12]) if labelled else None
+    ped = replace(Pedigree.unrelated(samples), relatives=random_relatives(rng, n), labels=labels)
     acc = Accumulator(ped, RunConfig(genome=BUILDS["sim"]), None)
     acc.ped = ped
     fast, slow = acc.counters, Accumulator(ped, RunConfig(genome=BUILDS["sim"]), None).counters

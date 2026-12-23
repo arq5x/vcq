@@ -54,6 +54,7 @@ from vcq.scan.sketch import (
     relative_pairs,
     reset_contradicted_sex,
     sex_check,
+    sharing_background,
     spectrum_set,
 )
 from vcq.scan.territory import Territory
@@ -292,7 +293,7 @@ def run(
     ped, applied = apply_check(ped, check)
     # Close relatives leave the carrier spectrum before the scan fills it.
     ped, spectrum = _spectrum(ped, check, ancestry)
-    ped, relatives = _relatives(ped, check)
+    ped, relatives = _relatives(ped, check, ancestry)
     control_set = ControlSet.from_tsv(controls, samples) if controls else None
     if fasta is not None:
         control_set = _control_sequences(control_set, fasta)
@@ -1166,19 +1167,24 @@ def _spectrum(ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult)
                  "missing_from": "ancestry sites" if ancestry.missing is not None else "none (ties by sample order)"}
 
 
-def _relatives(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigree, tuple[dict, ...]]:
+def _relatives(
+    ped: Pedigree, check: PedigreeCheck, ancestry: anc.AncestryResult
+) -> tuple[Pedigree, tuple[dict, ...]]:
     """Close-relative pairs for rare-variant sharing, from relatedness and the pedigree.
 
-    Each pair records ``n_outside``, the samples outside the pair's family
-    (:func:`vcq.scan.sketch.families`), against which background sharing is
-    measured.
+    Each pair records whose allele frequency gives its background sharing
+    (:func:`vcq.scan.sketch.sharing_background`), as two-item lists by
+    direction: ``background`` (an ancestry label, or ``None`` for everyone
+    outside the pair's family) and ``n_background``, the samples in it.
     """
     judged = check.pairs if check.status == "ok" else ()
     pairs = relative_pairs(ped.samples, judged, ped.trios)
     triples = tuple((p["a"], p["b"], p["relationship"]) for p in pairs)
-    outside = len(ped.samples) - families(len(ped.samples), triples).sum(axis=1)
-    rows = tuple({**p, "n_outside": int(n)} for p, n in zip(pairs, outside))
-    return replace(ped, relatives=triples), rows
+    labels = np.array(ancestry.label) if ancestry.status == "ok" else None
+    reference, n = sharing_background(families(len(ped.samples), triples), triples, labels)
+    rows = tuple({**p, "background": ref, "n_background": size}
+                 for p, ref, size in zip(pairs, reference.tolist(), n.tolist()))
+    return replace(ped, relatives=triples, labels=labels), rows
 
 
 def _strata(

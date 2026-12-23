@@ -126,7 +126,11 @@ from vcq.scan.difficult import CATEGORIES
 #: decision 0036): code version and commit, library versions, start time,
 #: directory, command, input files and settings. ``None`` for results built
 #: outside :func:`vcq.run`.
-SCHEMA_VERSION = 22
+#: 23: ``sharing`` measures recall at variants carried by 5 to 20% of the
+#: samples outside the family and subtracts chance sharing with the partner's
+#: ancestry group's frequency (decision 0038), so ``rare_sharing`` and
+#: ``rare_calls`` change meaning; its details gain ``background``.
+SCHEMA_VERSION = 23
 
 
 @dataclass
