@@ -298,3 +298,58 @@ The full cohort and MIXED, 2.4-fold apart at their own sizes, agree at 500:
 each value is inside the other's interval, and singletons per Mb differ by
 1%. The criterion was set before these runs finished. MIXED is part of the
 full cohort, so this is a check of the size correction, not a replication.
+
+## Experiment 4: removed regions (MIXED cohort, 640 people, chr22 PASS)
+
+`remove_regions.sh`, read with `region_flags.py`; predictions were committed
+first (6624ada). The table gives observed over expected calls at gnomAD PASS
+variants. It was 0.94 to 1.00 in these windows before removal; below 0.6 is
+flagged.
+
+| region | everyone | half | a tenth |
+|---|---|---|---|
+| 0.25 Mb | 0.70, missed | 0.84, missed | 0.95, missed |
+| 0.5 Mb | 0.50, **flagged** | 0.72, missed | 0.89, missed |
+| 1 Mb across two windows | 0.59 and 0.49, **flagged** | 0.78 and 0.73, missed | 0.92 and 0.93, missed |
+| 1 Mb | 0.00, **flagged** | 0.49, **flagged** | 0.89, missed |
+| 2 Mb | 0.00, **flagged** | 0.48, **flagged** | 0.86 to 0.87, missed |
+| 5 Mb | 0.00, **flagged** | 0.49, **flagged** | 0.88 to 0.90, missed |
+
+- **As predicted** in every cell. No window outside the regions changed its
+  flag or its ratio, in any condition.
+- **100 kb windows** find all six regions when everyone lost them: all 99
+  windows touching one are flagged, and none of the other 241 changes (2 are
+  flagged before and after).
+- **250 kb windows, the size planned, do not work.** gnomAD's expectation is
+  kept in 100 kb bins, so vcq fell back to the median window without a
+  warning, and removed regions vanished from the table instead of reading 0.
+- **Loss in a tenth of people is not visible by window.** The per-sample
+  table flags all 64 people who lost all six regions (30% of their calls),
+  but only 2 of the 64 for low call counts when they lost the 1 Mb region
+  (3%). Given the batch in `--groups`, both are found (calls per Mb, q = 4e-38
+  and 7e-5), but the report does not say where the loss is.
+- **When half the people lost calls, the per-sample flags miss it too**
+  (none flagged for low counts), because the loss moves the medians they are
+  compared with.
+- **Recall does not see a region that is gone.** With all six regions
+  removed from everyone, `transmission` reads 99.2% (was 99.3%) and `sharing`
+  97.3% (was 97.4%). The same holds for calls set to missing. False calls per
+  Mb fall (`transmission` 0.77 to 0.65), because the lost bases stay in the
+  denominator. Only the windows show the loss.
+
+**Silent loss** (`halfref`: calls set to homozygous reference) does lower
+recall, as predicted. Half the people lost 30% of their calls, so recall
+should fall by about 15%. `sharing` falls from 97.4% to 84.1% (81.8 to 86.2)
+and `transmission` only from 99.3% to 89.8% (86.4 to 93.1), while its
+false-call rate rises from 0.77 to 1.39 with no false call added.
+
+The cause is the other parent (`silent_loss.py`, 43 to 48 Mb). If that
+parent's heterozygous call is lost, the site passes for one with a single
+carrier parent, and the child inherits the allele from either: common
+variants there transmit at 0.716 instead of 0.505. Singletons have no second
+carrier, so they are compared with a baseline that is too high. The size of
+this effect at ordinary error rates has not been measured.
+
+Limits: one chromosome, one random choice of people, and one placement of
+each region. The six regions share a file, so the per-sample results other
+than the 1 Mb one are for losing all of them.

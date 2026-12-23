@@ -76,7 +76,7 @@ Found while planning: vcq hid windows with no record at all (decision 0037).
 
 | condition | what is lost |
 |---|---|
-| all | every record in the regions, read with 1 Mb and with 250 kb windows |
+| all | every record in the regions, read with 1 Mb and with 100 kb windows |
 | half, tenth | genotypes set to missing in 50% or 10% of people |
 | halfref | the same 50%, set to homozygous reference instead: a silent loss |
 | tenth1 | 10% of people lose the 1 Mb region only |
@@ -88,7 +88,8 @@ only when more than about 40% of its calls are gone:
 - **all:** the 1, 2 and 5 Mb regions read 0 in exactly their windows; the
   0.5 Mb region and both straddled windows read about 0.5 and are flagged;
   the 0.25 Mb region reads about 0.75 and is missed with 1 Mb windows, found
-  with 250 kb windows.
+  with 250 kb windows. (Run with 100 kb instead: gnomAD's
+  expectation is kept in 100 kb bins, which 250 kb does not divide into.)
 - **half, halfref:** the 1, 2 and 5 Mb windows read about 0.5 and are
   flagged; the smaller and straddling regions are missed.
 - **tenth:** the windows read about 0.9 and nothing is flagged. The people

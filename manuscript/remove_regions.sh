@@ -48,9 +48,9 @@ start() {  # run name, callset, further options
     > "$W/$name.log" 2>&1 &
   pids="$pids $!"
 }
-start none-250kb "$IN" --window 250000
+start none-100kb "$IN" --window 100000
 start all "$W/all.bcf"
-start all-250kb "$W/all.bcf" --window 250000
+start all-100kb "$W/all.bcf" --window 100000
 start half "$W/half.bcf" --batch "$W/half.txt"
 start halfref "$W/halfref.bcf" --batch "$W/half.txt"
 start tenth "$W/tenth.bcf" --batch "$W/tenth.txt"
