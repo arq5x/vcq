@@ -153,3 +153,18 @@ def test_exome_windows_with_the_split_keep_target_bp_as_main_target_bases():
     rows, _ = _window_table(c, config, None, main)
     assert [r["target_bp"] for r in rows] == [5_000, 8_000]
     assert [r["ratio"] for r in rows] == [1.0, 1.0]
+
+
+def test_a_window_with_no_records_is_dropout_when_gnomad_expects_calls():
+    """A region removed from the VCF must show as a block, not vanish (decision 0037)."""
+    territory = Territory.from_regions([("chr1", 1, 4 * W), ("chr2", 1, W)], GENOME)
+    c = _counters({("chr1", 0): 400, ("chr1", 3): 400})  # 4 people; windows 1 and 2 have no record
+    bundle = _Bundle({("1", 0): 100.0, ("1", 1): 90.0, ("1", 2): 0.1, ("1", 3): 100.0, ("2", 0): 100.0})
+    rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), bundle, territory, n_samples=4)
+    # Window 2 expects almost nothing (a gap), and chr2 was not in the VCF.
+    assert [(r["chrom"], r["start"] // W, r["ratio"], r["flag"]) for r in rows] == [
+        ("chr1", 0, 1.0, ""), ("chr1", 1, 0.0, "dropout"), ("chr1", 3, 1.0, "")]
+    assert rows[1]["sites"] == 0 and rows[1]["expected_per_person"] == 90.0
+    # Without gnomAD's expectation a gap and a loss look alike, so nothing is claimed.
+    rows, _ = _window_table(c, RunConfig(genome=GENOME, window=W), None, territory, n_samples=4)
+    assert [r["start"] // W for r in rows] == [0, 3]

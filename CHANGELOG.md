@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A region removed completely is now flagged (decision 0037).** With a
+  gnomAD bundle, windows with no record where gnomAD expects calls are
+  listed as dropout. They used to vanish from the table, the report and
+  `regions.bed`.
 - **The report records what was run (decision 0036, JSON schema 22).**
   `provenance` holds the vcq version and git commit, library versions,
   start time, directory, the command as typed, every input with its size,

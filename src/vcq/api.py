@@ -517,6 +517,7 @@ PRESCAN_RECORDS = 20_000
 OFF_TARGET_WARN = 0.10
 EXOME_OCCUPANCY = 0.25
 MIN_ASSAY_SITES = 5000  # fewer records say nothing either way
+MIN_EMPTY_WINDOW_CALLS = 1.0  # expected calls per person for a window with no record to be listed (decision 0037)
 MIN_WINDOW_TARGET_BP = 5000  # windows with fewer target (or main) bases are too noisy to rate (decision 0023)
 
 
@@ -1617,6 +1618,12 @@ def _window_table(
     since gnomAD's expectation counts its PASS variants only
     (docs/decisions/0025). ``regions.bed`` uses these when present.
 
+    Against gnomAD, a window with no record at all is listed too, with zero
+    calls and so flagged as dropout, when gnomAD expects at least
+    :data:`MIN_EMPTY_WINDOW_CALLS` per person there and its chromosome has
+    records elsewhere (docs/decisions/0037). Without that expectation a
+    lost region cannot be told from an assembly gap, and is left out.
+
     Returns
     -------
     rows, reference
@@ -1626,16 +1633,24 @@ def _window_table(
     # A window that is mostly difficult holds few main bases, so its count is
     # read per main base, as an exome window's is per target base.
     per_base = exome or (territory is not None and config.difficult is not None)
-    keys = sorted(c.window_counts)
+    expected = None
+    if not sampled and n_samples > 0 and hasattr(provider, "nonref_by_window"):
+        expected = provider.nonref_by_window(config.window)
+    observed = dict(c.window_counts)
+    if expected is not None:
+        # A window that lost every record leaves nothing to count. gnomAD says
+        # it should have had calls, so it is a row of zeros, not a gap.
+        names = {core_name(chrom): chrom for chrom, _ in observed if not config.genome.is_x(chrom)}
+        for (core, idx), calls in expected.items():
+            if core in names and calls >= MIN_EMPTY_WINDOW_CALLS:
+                observed.setdefault((names[core], idx), np.zeros(4, dtype=np.int64))
+    keys = sorted(observed)
     target_bp = {}
     if per_base:
         target_bp = {(chrom, idx): territory.bases(chrom, idx * config.window + 1, (idx + 1) * config.window)
                      for chrom, idx in keys}
         keys = [k for k in keys if target_bp[k] >= MIN_WINDOW_TARGET_BP]
-    counts = np.array([c.window_counts[k][1] for k in keys], dtype=float)
-    expected = None
-    if not sampled and n_samples > 0 and hasattr(provider, "nonref_by_window"):
-        expected = provider.nonref_by_window(config.window)
+    counts = np.array([observed[k][1] for k in keys], dtype=float)
     if expected is not None:
         reference = "gnomAD per window"
         exp = np.array([expected.get((core_name(chrom), idx), 0.0) for chrom, idx in keys])
@@ -1649,7 +1664,7 @@ def _window_table(
     rows = []
     for i, key in enumerate(keys):
         chrom, idx = key
-        window = c.window_counts[key]
+        window = observed[key]
         r = None if np.isnan(ratio[i]) else round(float(ratio[i]), 3)
         row = {"chrom": chrom, "start": idx * config.window, "end": (idx + 1) * config.window,
                "sites": int(window[0]),
