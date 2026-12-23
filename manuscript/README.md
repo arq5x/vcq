@@ -70,9 +70,31 @@ with and without the admixed ACB and ASW populations.
 
 ### 4. Missing regions
 
-Sizes 0.25, 1, 2 and 5 Mb, placed away from difficult regions; removed from
-100%, 50% and 10% of samples. Found while planning: vcq hid windows with no
-record at all (decision 0037, fixed on this branch).
+`remove_regions.sh` on the MIXED cohort (640 people), six regions in one
+file: 0.25, 0.5, 1, 2 and 5 Mb, and 1 Mb that straddles two windows.
+Found while planning: vcq hid windows with no record at all (decision 0037).
+
+| condition | what is lost |
+|---|---|
+| all | every record in the regions, read with 1 Mb and with 250 kb windows |
+| half, tenth | genotypes set to missing in 50% or 10% of people |
+| halfref | the same 50%, set to homozygous reference instead: a silent loss |
+| tenth1 | 10% of people lose the 1 Mb region only |
+
+Predictions, written before the runs. A window's ratio falls by the share of
+its calls lost, and the flag needs a ratio below 0.6, so a window is flagged
+only when more than about 40% of its calls are gone:
+
+- **all:** the 1, 2 and 5 Mb regions read 0 in exactly their windows; the
+  0.5 Mb region and both straddled windows read about 0.5 and are flagged;
+  the 0.25 Mb region reads about 0.75 and is missed with 1 Mb windows, found
+  with 250 kb windows.
+- **half, halfref:** the 1, 2 and 5 Mb windows read about 0.5 and are
+  flagged; the smaller and straddling regions are missed.
+- **tenth:** the windows read about 0.9 and nothing is flagged. The people
+  who lost calls should show in the per-sample tables instead.
+- **everywhere:** no window outside the regions changes its flag, and
+  `halfref` lowers recall where `half` does not.
 
 ### Also worth doing
 

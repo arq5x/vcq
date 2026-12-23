@@ -1,6 +1,6 @@
 # 0037: A window that lost every record is dropout, not a gap
 
-Date: 2026-12-22. Status: proposed (found while planning the manuscript's
+Date: 2026-12-22. Status: accepted 2026-12-23 (found while planning the manuscript's
 region-exclusion experiment).
 
 ## Context

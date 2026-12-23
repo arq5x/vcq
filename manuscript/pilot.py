@@ -1,11 +1,14 @@
 """Run vcq on one 1000 Genomes chromosome, with ancestry and relatedness from genome-wide sites.
 
     python manuscript/pilot.py DATA_DIR NAME CALLSET.bcf BUNDLE [--threads N] [--sites SITES.bcf]
+        [--window BP] [--batch SAMPLES.txt]
 
 vcq reads ancestry and relatedness from ~24,000 sites across the genome and
 skips both when a run is restricted to one chromosome. Here they are read
 from ``DATA_DIR/panel_sites.bcf`` (``fetch_panel_sites.sh``) instead of from
 the callset (``--sites`` names another file, for a subset of the samples).
+``--batch`` lists the samples an experiment altered, and
+adds a ``batch`` column to the groups table.
 Nothing else in vcq is changed. Because this replaces one of
 vcq's inputs, the report's record of the command does not mention it.
 
@@ -23,7 +26,7 @@ from vcq import api
 from vcq.scan import reader
 
 
-def write_inputs(data: str, out_dir: str, samples: list[str]) -> tuple[str, str]:
+def write_inputs(data: str, out_dir: str, samples: list[str], batch: str | None = None) -> tuple[str, str]:
     """The PED file and the groups table of ``samples``, from the project's own sample tables."""
     keep = set(samples)
     rows = [line.split() for line in open(os.path.join(data, "pedigree_info.txt"))][1:]
@@ -36,20 +39,22 @@ def write_inputs(data: str, out_dir: str, samples: list[str]) -> tuple[str, str]
     population = {f[1]: f for f in (line.split() for line in open(os.path.join(data, "population.txt")))}
     added = {f[9] for f in (line.rstrip("\n").split("\t") for line in open(os.path.join(data, "related.index")))
              if len(f) > 9 and not f[0].startswith("#")}
+    altered = set(open(batch).read().split()) if batch else set()
     with open(groups, "w") as out:
-        out.write("sample\tsuperpopulation\tpopulation\tsequencing_round\tsex\n")
+        out.write("sample\tsuperpopulation\tpopulation\tsequencing_round\tsex" + ("\tbatch" if batch else "") + "\n")
         for sample, _, _, sex in rows:
             f = population[sample]
             out.write(f"{sample}\t{f[6]}\t{f[5]}\t{'added_698' if sample in added else 'first_2504'}\t"
-                      f"{'male' if sex == '1' else 'female'}\n")
+                      f"{'male' if sex == '1' else 'female'}"
+                      + (f"\t{'altered' if sample in altered else 'untouched'}" if batch else "") + "\n")
     return ped, groups
 
 
 def run(data: str, name: str, callset: str, bundle: str, threads: int = 8,
-        sites: str | None = None) -> vcq.RunResult:
+        sites: str | None = None, window: int = 1_000_000, batch: str | None = None) -> vcq.RunResult:
     """One vcq run whose ancestry and relatedness come from the genome-wide sites."""
     out = os.path.join(data, "runs", name)
-    ped, groups = write_inputs(data, out, reader.sample_names(callset))
+    ped, groups = write_inputs(data, out, reader.sample_names(callset), batch)
     sites = sites or os.path.join(data, "panel_sites.bcf")
     if reader.sample_names(sites) != reader.sample_names(callset):
         raise ValueError("panel_sites.bcf and the callset list different samples, or in another order")
@@ -61,7 +66,7 @@ def run(data: str, name: str, callset: str, bundle: str, threads: int = 8,
     api._relatedness_and_ancestry = genome_wide
     try:
         result = vcq.run(callset, pedigree=ped, groups=groups, bundle=bundle, threads=threads,
-                         label=name, chroms=["chr22"])
+                         label=name, chroms=["chr22"], window=window)
     finally:
         api._relatedness_and_ancestry = original
     result.write(out)
@@ -76,6 +81,8 @@ if __name__ == "__main__":
     parser.add_argument("bundle")
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--sites", help="genome-wide panel sites (default DATA_DIR/panel_sites.bcf)")
+    parser.add_argument("--window", type=int, default=1_000_000, help="window size in bp")
+    parser.add_argument("--batch", help="file of the sample names an experiment altered")
     a = parser.parse_args()
-    for e in run(a.data, a.name, a.callset, a.bundle, a.threads, a.sites).estimates:
+    for e in run(a.data, a.name, a.callset, a.bundle, a.threads, a.sites, a.window, a.batch).estimates:
         print(f"{a.name}\t{e.estimator}\t{e.quantity}\t{e.value:.4g}\t{e.low:.4g}\t{e.high:.4g}")
