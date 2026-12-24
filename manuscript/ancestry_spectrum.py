@@ -22,13 +22,16 @@ import gzip
 import json
 import multiprocessing as mp
 import os
+from multiprocessing.pool import ThreadPool
 
 import numpy as np
 from cyvcf2 import VCF
 
 import vcq
-from vcq.estimators.spectrum import project
+from vcq.estimators.spectrum import MISS_GRID, fit
 from vcq.expectations.base import load_provider
+from vcq.expectations.empirical import subsample_pmf
+from vcq.stats.binomial import thin
 from vcq.stats.neutral import neutral_carrier_spectrum
 from vcq.stats.sfs_fit import bin_spectrum, default_bins, shape_fit
 
@@ -118,27 +121,42 @@ def main(data: str, bundle: str, processes: int) -> None:
     bad = difficult()
     tasks = [(os.path.join(data, "chr22.pass.bcf"), people, membership, s, bad)
              for s in range(10_000_000, 51_000_000, WINDOW)]
-    with mp.get_context("spawn").Pool(processes) as pool:
-        parts = pool.map(scan, tasks, chunksize=1)
+    cache = os.path.join(data, "ancestry_spectrum.npz")
+    if os.path.exists(cache) and np.array_equal(np.load(cache)["membership"], membership):
+        saved = np.load(cache)
+        parts = list(zip(saved["hist"], saved["calls"]))
+    else:
+        with mp.get_context("spawn").Pool(processes) as pool:
+            parts = pool.map(scan, tasks, chunksize=1)
+        np.savez_compressed(cache, membership=membership, hist=np.stack([h for h, _ in parts]),
+                            calls=np.stack([c for _, c in parts]))
     parts = [p for p in parts if p[0][:, 1:].sum()]
     mb = json.load(open(os.path.join(data, "runs", "v25-ALL", "report.json")))["meta"]["autosome_mb"]
     provider = load_provider(bundle)
     even = dict(zip(provider.groups, [1.0] * len(provider.groups)))
+    # About 13 s each, so each is computed once; numpy frees the GIL.
+    wanted = [(e, n) for n in (PEOPLE, SMALL) for e in [*provider.groups, "mix"]]
+    with ThreadPool(min(processes, 5)) as threads:
+        expectations = dict(zip(wanted, threads.map(
+            lambda t: provider.with_weights(even if t[0] == "mix" else {t[0]: 1.0}).carrier_spectrum(t[1]), wanted)))
     rng = np.random.default_rng(0)
     draws = rng.integers(0, len(parts), (REPLICATES, len(parts)))
+    full_spectra: dict[tuple[str, int], np.ndarray] = {}
     out: dict = {"windows": len(parts), "mb": mb, "sizes": {}}
 
     def spectra(name: str, n: int) -> np.ndarray:
         """Binned spectra per window, shape ``(windows, bins)``, projected to ``n`` people."""
         j, size = names.index(name), int(masks[name].sum())
-        return np.stack([bin_spectrum(project(h[j, : size + 1].astype(float), n), default_bins(n)) for h, _ in parts])
+        down = np.eye(size + 1) if size == n else subsample_pmf(size, n)
+        full = down @ np.stack([h[j, : size + 1] for h, _ in parts], axis=1).astype(float)
+        full_spectra[name, n] = full.sum(axis=1)
+        return np.stack([bin_spectrum(x, default_bins(n)) for x in full.T])
 
     for n, chosen in ((PEOPLE, ["AFR", "AFR_continental", "AMR", "EAS", "EUR", "SAS", "MIXED"]),
                       (SMALL, ["AFR_continental", "AFR_admixed", "EUR"])):
         bins = default_bins(n)
-        expected = {g: bin_spectrum(provider.with_weights({g: 1.0}).carrier_spectrum(n), bins)
-                    for g in provider.groups}
-        expected["mix"] = bin_spectrum(provider.with_weights(even).carrier_spectrum(n), bins)
+        whole = {e: expectations[e, n] for e in [*provider.groups, "mix"]}
+        expected = {e: bin_spectrum(x, bins) for e, x in whole.items()}
         neutral = bin_spectrum(neutral_carrier_spectrum(n), bins)
         observed, table = {}, {}
         for g in chosen:
@@ -167,6 +185,13 @@ def main(data: str, bundle: str, processes: int) -> None:
             if g.startswith("AFR"):
                 row["ratio_to_nfe"] = shape_fit(total, expected["nfe"]).ratio.tolist()
             table[g] = row
+            if g in OWN and g != "MIXED":
+                # What vcq's spectrum estimator would say with the right expectation and with nfe's.
+                row["estimates"] = {
+                    e: dict(zip(("fp_per_mb", "miss"), fit(
+                        full_spectra[g, n], np.stack([thin(whole[e], float(m)) for m in MISS_GRID]), n, mb)))
+                    for e in dict.fromkeys((own, "nfe"))}
+                row["scale"] = {e: float(total.sum() / mb / expected[e].sum()) for e in dict.fromkeys((own, "nfe"))}
         out["sizes"][n] = {"bins": [f"{a}" if a == b else f"{a}-{b}" for a, b in bins], "groups": table,
                            "expected_singleton_share": {e: float(x[0] / x.sum()) for e, x in expected.items()}}
         # Paired by window: a difference in singleton share, and in shape, from AFR.
@@ -175,6 +200,10 @@ def main(data: str, bundle: str, processes: int) -> None:
             a, b = observed[first][draws].sum(axis=1), observed[g][draws].sum(axis=1)
             d = b[:, 0] / b.sum(axis=1) - a[:, 0] / a.sum(axis=1)
             table[g][f"singleton_share_minus_{first}"] = np.quantile(d, [0.025, 0.975]).tolist()
+            if OWN.get(g) == OWN[first]:
+                x = expected[OWN[first]]
+                gap = [kl(q, x, 0) - kl(r, x, 0) for q, r in zip(a, b)]
+                table[g][f"own_kl_minus_{first}"] = (-np.quantile(gap, [0.975, 0.025])).tolist()
             table[g][f"kl_{first}_from_this"] = kl(observed[first].sum(axis=0), observed[g].sum(axis=0), 0)
     with open(os.path.join(data, "ancestry_spectrum.json"), "w") as handle:
         json.dump(out, handle, indent=1)
@@ -199,7 +228,7 @@ def report(out: dict) -> None:
                 if key in r:
                     print(f"  {key:23s}", " ".join(f"{x:.3f}" for x in r[key]))
             for key in r:
-                if key.startswith(("singleton_share_minus", "kl_")):
+                if key.startswith(("singleton_share_minus", "kl_", "own_kl", "estimates", "scale")):
                     print(f"  {key}", r[key])
 
 

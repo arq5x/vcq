@@ -357,3 +357,56 @@ this effect at ordinary error rates has not been measured.
 Limits: one chromosome, one random choice of people, and one placement of
 each region. The six regions share a file, so the per-sample results other
 than the 1 Mb one are for losing all of them.
+
+## Experiment 3: the AFR frequency spectrum (chr22 PASS)
+
+`ancestry_spectrum.py`; predictions were committed first (45f6c97). Every
+group is projected to 350 unrelated people, outside difficult regions. Misfit
+is the difference in shape between observed and expected spectra, in
+thousandths of a bit per site (0 is a perfect fit).
+
+| group | sites per Mb | het per person per Mb | singleton share (95%) | misfit to `afr` | `eas` | `nfe` | `sas` |
+|---|---|---|---|---|---|---|---|
+| AFR | 13,578 | 1,129 | 31.8% (31.2 to 32.6) | **3.1** | 86.9 | 52.5 | 56.4 |
+| AMR | 11,238 | 878 | 37.4% (36.6 to 38.2) | 26.1 | 26.1 | 34.6 | 9.1 |
+| EAS | 8,862 | 793 | 41.1% (40.2 to 42.0) | 60.6 | **3.5** | 6.5 | 6.1 |
+| EUR | 8,808 | 866 | 37.1% (36.2 to 38.0) | 32.8 | 18.5 | **2.7** | 12.5 |
+| SAS | 9,909 | 882 | 38.3% (37.6 to 39.1) | 30.4 | 11.6 | 8.4 | **3.2** |
+
+Bold is the group's own gnomAD group.
+
+1. **Held.** AFR has 54% more variable sites than EUR and 30% more
+   heterozygotes per person, and the lowest singleton share (the interval of
+   every paired difference excludes 0).
+2. **Held for AFR, EUR and SAS; not established for EAS.** AFR's misfit to
+   `nfe` is 17 times its misfit to `afr` (difference 42 to 56). EAS fits
+   `eas` best, but the intervals of its differences from `nfe` (-0.6 to 6.5)
+   and `sas` (-0.2 to 5.1) include 0.
+3. **Held** in the same three groups with singletons left out (AFR 3.5
+   against 56.7), so false singletons do not make the result.
+4. **Held.** Heterozygosity scales every bin alike and would leave the shape
+   unchanged. Against the `nfe` shape AFR has 17% fewer singletons, 37 to 46%
+   more variants with 6 to 50 carriers, and 38% fewer with over 200.
+5. **Held.** At 100 people ACB and ASW (150 unrelated) misfit `afr` by 2.1
+   and the continental populations by 5.3 (difference 1.8 to 4.5).
+6. **Held.** An equal mix of the four groups misfits the mixed expectation by
+   3.3 and the best single group by 19.6.
+
+Not predicted, and exploratory:
+
+- **The wrong ancestry hides a problem or invents one.** Judged against
+  `nfe`, AFR has 33% more sites than expected, which vcq's `spectrum` reads
+  as 1.1 false calls per Mb at 350 people and 7 to 9 at 100. With `afr` it
+  reads none. vcq picks the group from inferred ancestry, which avoids this.
+- **`spectrum`'s recall is wrong for a run of one chromosome.** Its expected
+  number of sites is a genome-wide density. gnomAD's own chr22 has only 80 to
+  83% of its genome-wide calls per person per Mb, in every group, and
+  `spectrum` reads the shortfall as missed calls: recall 70.5% in AFR, 79.5%
+  in EAS and 81.0% in SAS, where relatives give 95 to 99%. EUR reads 97.5% at
+  525 people but 82% at 350, so the fit is unstable too. With the chr22
+  density the observed totals are 95% (AFR) to 108% (EUR) of expected. Do not
+  use `spectrum`'s recall, or its zero false calls, from any chr22 run here.
+  Part of the shortfall is the N bases noted in decision 0038.
+
+Limits: one chromosome; the expected shape is genome-wide. gnomAD includes
+these samples, which flatters each group's own fit, most for EAS and SAS.
