@@ -447,3 +447,88 @@ of that correction.
 
 This replaces the warning under experiment 3 for `spectrum`'s recall, for runs
 made with this version.
+
+## Experiment 2: batch effects (chr22 PASS)
+
+Design and predictions were committed first (ae8eee0).
+
+### Injected into half of the MIXED cohort (640 people)
+
+`batch_effects.sh`, `batch_flags.py`. "Found" is q < 0.05 for the metric named
+in the design.
+
+| error | metric | sizes tested | found at |
+|---|---|---|---|
+| oxidation (false C>A) | C>A share of singletons | 0.1, 0.3, 1, 3 per person per Mb | every size |
+| het calls lost to missing | missing genotypes | 0.5, 1, 2, 5% | every size |
+| reference bias | mean het allele fraction | 1, 3, 5, 10% of alternate reads | every size |
+| het calls lost to reference | het/hom | 0.5, 1, 2, 5% | 5% only |
+
+For the first three the smallest detectable size is therefore below what was
+tested. One split of people and one draw of errors per type.
+
+1. **Held.** The same split with nothing injected has no significant test. Of
+   50 random halves 4 have any (8%; independent p-values would give 5%), and
+   p < 0.05 in 4.2% of 1,700 tests.
+2. **Better than predicted.** Oxidation was expected from 0.3 per Mb and was
+   found at 0.1, about an eighth of the false-call rate trios give the
+   unaltered cohort. The altered half began with a slightly higher C>A share
+   (8.5% against 8.1%, p 0.16), which helped.
+3. **Held** for het/hom (5% only). Calls per Mb, not the metric named, found
+   the loss at 2%.
+4. **Better than predicted:** missing calls were found at 0.5%, not only 1%.
+5. **Held,** at 1% as well.
+6. **Held.** At the largest size the named metric, or one that measures the
+   same change, has the smallest p-value.
+7. **Held.** Lost calls never make the batches differ in `transmission` error.
+
+Not predicted, and exploratory:
+
+- **False calls of known number are counted correctly.** Oxidation adds a known
+  number of false calls to real data. Rise in the cohort's estimate, per
+  person per Mb:
+
+| added (cohort mean) | `sharing` | `transmission` | `allele_fraction` | `titv` |
+|---|---|---|---|---|
+| 0.05 | 0.05 | 0.06 | 0.07 | 0 |
+| 0.50 | 0.50 | 0.56 | 0.64 | 0.22 |
+| 1.50 | 1.51 | 1.68 | 1.96 | 2.42 |
+
+  These are the errors the estimators assume: independent, seen in one
+  person, and with a low allele fraction. Recurrent errors were not tested.
+  `titv` starts from an estimate clipped at 0 and assumes one error in three
+  is a transition, where these are none, so it was not expected to be right.
+- **Silent loss hides behind ancestry** (`batch_by_ancestry.py`). Dividing each
+  person's value by the median of their predicted ancestry group before the
+  same test gives, for calls per Mb, p 5e-5 at a 1% loss (0.02 now) and 4e-13
+  at 2% (2e-4 now). In the 50 random halves p < 0.05 then occurs in 12% for
+  calls per Mb and 4% for het/hom, so the false-alarm rate needs checking
+  before vcq does this.
+- **Per-sample outlier flags do not find a batch; they fade.** Flagged people
+  fall from 49 to 9 at 3 false calls per Mb, probably because half the cohort
+  being altered widens the spread that people are judged against.
+
+### The two real sequencing rounds (all 3,202 people)
+
+`sequencing_round.py`. Differences are later less original, within families.
+
+| metric | child against its parents' mean (512 trios) | parent against parent (75 couples) |
+|---|---|---|
+| calls per Mb | +0.20% (q 0.02) | +0.71% (q 0.14) |
+| het/hom | +0.56% (q 0.10) | -1.89% (q 0.60) |
+| Ti/Tv | -0.20% (q 5e-10) | -0.30% (q 0.14) |
+| missing genotypes | -5.9% (q 5e-17) | -2.7% (q 0.14) |
+| mean het allele fraction | 0.0% (q 0.13) | +0.2% (q 0.14) |
+| gnomAD-absent calls | +22% (q 3e-27) | +6.1% (q 0.14) |
+
+8. **Held.** `--groups` finds 13 of 34 tests significant without pairing.
+9. **Half held.** Missingness differs, in the same direction in both
+   comparisons but not significantly in couples. Allele fraction does not.
+10. **Held in trios;** in couples het/hom differs by 1.9% with an interval
+    from -5% to +2%, which settles nothing.
+
+The design said 76 couples; there are 75, one with two children. The
+gnomAD-absent excess is probably not technical: if gnomAD holds the parents
+and leaves out children as relatives, a child's own new or false calls look
+absent. That has not been checked. Spectrum shares were planned for the paired
+comparison but are not in the per-sample table, so they were not tested.
