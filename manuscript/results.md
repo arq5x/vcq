@@ -532,3 +532,58 @@ gnomAD-absent excess is probably not technical: if gnomAD holds the parents
 and leaves out children as relatives, a child's own new or false calls look
 absent. That has not been checked. Spectrum shares were planned for the paired
 comparison but are not in the per-sample table, so they were not tested.
+
+## Experiment 1: an all-male cohort (chr22 and chrX 100 to 120 Mb, PASS)
+
+`one_sex.sh`, `one_sex.py`, `error_shape.py`; design and predictions were
+committed first (731246b). 1,598 people in each cohort.
+
+| | all males | balanced 1 | balanced 2 |
+|---|---|---|---|
+| shown as male / female | 1,598 / 0 | 802 / 796 | 805 / 793 |
+| unrelated people | 1,283 | 1,382 | 1,363 |
+| trios | 0 | 74 | 83 |
+| headline recall | 96.6% (`sharing`) | 98.5% (`transmission`) | 98.4% (`transmission`) |
+| `sharing` recall | 96.6% (95.4 to 97.8) | 97.4% (96.1 to 98.8) | 96.5% (95.4 to 97.6) |
+| `sharing` false calls per Mb | 0.31 (0.18 to 0.46) | 0.11 (0 to 0.23) | 0.16 (0.02 to 0.30) |
+| `allele_fraction` false calls per Mb | 0.10 (0.09 to 0.12) | 1e-35 | 4e-27 |
+| `hemizygous` false calls per Mb of X | 0 (0 to 0) | 0.047 (0 to 0.11) | 0.055 (0 to 0.12) |
+
+1. **Held.** The males are counted, and no red flag mentions it. The PED check
+   flags parents without a row in every cohort (313, 292 and 281), so it does
+   not give the mistake away either.
+2. **Held.** `transmission` is skipped and `sharing` leads, 1.8 to 1.9 points
+   below the balanced cohorts' headline. The two methods differ by that much
+   anyway: `sharing` itself is the same in all three.
+3. **Held for the males, failed for the balanced cohorts** (below).
+4. **Held.** 100% of the males, and 99.5% and 99.1% of the females.
+5. **Held except for `allele_fraction`.** Calls per Mb, het/hom and Ti/Tv
+   medians differ by at most 0.6%; `spectrum` and `sharing` overlap.
+
+**Cause of both failures: a few recorded females are read as male.** 4 and 7
+women have so few X heterozygotes in this 20 Mb that vcq resets their sex.
+Their real X heterozygotes are then taken for false calls in males:
+
+- `hemizygous`: the four have 5,280, which over 802 males and 138.9 Mb is
+  0.047, the whole estimate.
+- `allele_fraction` learns the error shape from male X heterozygotes once there
+  are 200. It learned the shape of real ones: 24 to 30% of them have under 30%
+  of reads, where the assumed error shape has 67%. It then cannot tell errors
+  from real calls and reads none. With the assumed shape the balanced cohorts
+  give 0.082 and 0.085, near the males' 0.10.
+
+So the all-male cohort gave the better answer, and any cohort with X and a few
+such women is open to this. Why they have few X heterozygotes was not
+examined; a long homozygous stretch in this 20 Mb, or X loss in the cell line,
+would both do it. All of X would leave fewer people misread by the first.
+
+Two more problems in vcq:
+
+- **`hemizygous` reports 0 (0 to 0) when it cannot measure anything.** Where the
+  caller gives males one allele on X, as here, no male can be heterozygous.
+- **A fit of 1e-35 is not treated as 0.** The `uninformative` tag needs an
+  interval that reaches exactly 0, so the headline's range of false calls
+  begins at 4e-34 per person.
+
+Limits: `hemizygous` divides by all of X (138.9 Mb outside difficult regions)
+although only 20 Mb was scanned, so its rates here are about 7 times too low.
