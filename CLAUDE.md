@@ -168,6 +168,13 @@ ruff check src tests && ruff format --check src tests
   at 500 unrelated samples (`fixed_size`) and transmission by the parent's
   allele fraction (`by_fraction`; decision 0038, schema 25).
 
+- On a run of some chromosomes, a gnomAD bundle's expected number of sites is
+  scaled to their own density (`GnomadProvider.with_scanned`, decision 0040,
+  schema 26), and `spectrum` and `rarefaction` intervals include that
+  factor's error; `rarefaction`'s false calls then stay out of the headline.
+  Whole-genome runs are unchanged. Expected het and hom-alt per sample and
+  novelty are still genome-wide.
+
 ## What the prototype has not seen
 
 Much real data. Accuracy is validated on `vcq.simulate` output only. Two

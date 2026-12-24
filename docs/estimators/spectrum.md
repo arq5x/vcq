@@ -48,6 +48,25 @@ diagnostics are repeated for each ancestry label against its own gnomAD
 group (`details["by_label"]`): a misfit in one label points to the panel, a
 misfit in every label to the call set.
 
+### Runs of some chromosomes
+
+The bundle's spectrum is pooled over the genome, and chromosomes differ in
+density. When only some of a gnomAD bundle's autosomes were scanned,
+`Phi_k` is multiplied by
+
+    f = (calls per person per Mb on the scanned autosomes) / (the same, genome-wide)
+
+from gnomAD's own per-chromosome sums, for the cohort's ancestry mix
+(docs/decisions/0040). Example: gnomAD's chr22 holds 0.80 of the genome's
+calls per person per Mb in Europeans, so 10,000 expected sites per Mb become
+8,000; without this, a perfect chr22 callset would look 20% short. `f` is
+measured mostly on common variants, and most sites are rare, so it has a
+relative standard error (5% for chr22, less for more chromosomes, 0 for all
+of them); every bootstrap replicate draws it, which widens the interval.
+`details["partial_genome"]` gives `scale` and `sd`. Only the total is
+corrected, not the shape. Empirical bundles, and gnomAD bundles before
+version 5, have no such sums and are not scaled.
+
 ### The plotted curve
 
 The fit's classes (1, 2, 3-5, 6-10, 11-20, 21-50, ...) differ in width, so

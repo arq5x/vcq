@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Runs of some chromosomes are compared with those chromosomes (decision
+  0040, JSON schema 26).** With a gnomAD bundle, `spectrum` and `rarefaction`
+  expected the genome-wide number of sites per Mb everywhere. gnomAD's chr22
+  has only 80 to 83% of it, which read as missed calls and hid false ones.
+  The expected number now follows the chromosomes scanned, and the interval
+  includes the error of that correction. `rarefaction`'s false calls are kept
+  out of the headline on such runs. The main slice's expected calls in the
+  difficult-region table follow too. Whole-genome runs do not change.
 - **Lost regions show as a block in the window plot.** Each dropout window
   is shaded up to 1. A window with no calls had a bar of no height and
   looked like an assembly gap.

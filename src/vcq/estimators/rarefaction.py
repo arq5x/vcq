@@ -16,7 +16,17 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import hypergeom
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
+from vcq.estimators.base import (
+    Context,
+    Dependence,
+    Estimate,
+    Quantity,
+    Skipped,
+    caveat_if_no_singletons,
+    partial_genome,
+    partial_note,
+    register,
+)
 from vcq.expectations.empirical import observed_sites
 from vcq.stats.neutral import (
     neutral_carrier_spectrum,
@@ -96,6 +106,12 @@ class Rarefaction:
             se_e, se_m = np.sqrt((b - 1) / b * ((np.array(loo) - np.mean(loo, axis=0)) ** 2).sum(axis=0))
         else:
             se_e, se_m = e, 0.1  # too few windows for a real interval: be wide
+        sd = getattr(exp, "territory_scale_sd", 0.0)
+        if sd > 0:
+            # A partial genome's expected total is itself uncertain (decision 0040): half
+            # the change from one standard error below to one above, added in quadrature.
+            (e_lo, m_lo), (e_hi, m_hi) = (fit_curve(n, observed, thinned * (1 + s)) for s in (-sd, sd))
+            se_e, se_m = np.hypot(se_e, (e_hi - e_lo) / 2), np.hypot(se_m, (m_hi - m_lo) / 2)
 
         hist = ctx.counters.total_carrier_hist(ctx.spectrum_stratum)
         c = np.arange(people + 1)
@@ -107,9 +123,11 @@ class Rarefaction:
         # sites (false positives are singletons). Subsampling people from a
         # neutral sample gives a neutral sample, so one theta serves every n.
         theta = theta_from_shared(hist) / ctx.autosome_mb
+        partial = partial_genome(ctx)
         details = {
             "n": n.tolist(),
             "people": people,
+            "partial_genome": partial,
             "observed": np.round(observed, 3).tolist(),
             "expected": np.round(thinned[0], 3).tolist(),
             "fitted": np.round(thinned[int(np.argmin(np.abs(MISS_GRID - miss)))] + e * n, 3).tolist(),
@@ -131,7 +149,7 @@ class Rarefaction:
                 for a, b_ in edges if a <= people
             ]
         note = ("Depends on the reference panel matching this cohort's ancestry. "
-                "Errors that recur at the same site across samples are not counted.")
+                "Errors that recur at the same site across samples are not counted." + partial_note(partial))
         return caveat_if_no_singletons(ctx, [
             Estimate(self.name, Quantity.FP_PER_MB, e, max(0.0, e - 1.96 * se_e), e + 1.96 * se_e,
                      int(hist[1:].sum()), self.demography, note, details),

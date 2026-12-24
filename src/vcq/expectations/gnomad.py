@@ -37,6 +37,7 @@ import json
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 import numpy as np
 from scipy.signal import fftconvolve
@@ -72,6 +73,13 @@ TAIL_SD = 12.0
 
 #: Largest cohort size as a fraction of the smallest contributing panel.
 MAX_N_FRACTION = 0.02
+
+#: Standard deviation, over the 22 autosomes, of the log ratio between a
+#: chromosome's relative density of all PASS sites (mostly rare) and of
+#: non-reference calls (mostly common), gnomAD v4.1 genomes outside difficult
+#: regions: 0.044 (afr) to 0.048 (nfe). It is the error of scaling a rare-variant
+#: total by the density of calls (docs/decisions/0040).
+CONTIG_SD = 0.048
 
 #: Key under which a site's all-of-gnomAD counts are passed (optional).
 TOTAL = "total"
@@ -204,6 +212,10 @@ class GnomadProvider:
         status (PASS, filtered, or read in the margin for occupancy only),
         in place of ``known``, ``filtered`` and ``occupancy``
         (:class:`vcq.expectations.variant_index.VariantIndex`).
+    scanned_mb
+        Autosomal Mb a run scanned per core contig name, when that is only
+        part of the bundle's genome (:meth:`with_scanned`); ``None`` for all
+        of it. Never saved.
     """
 
     groups: tuple[str, ...]
@@ -218,6 +230,7 @@ class GnomadProvider:
     cells_ti_per_mb: np.ndarray | None = None
     cells_tv_per_mb: np.ndarray | None = None
     index: VariantIndex | None = None
+    scanned_mb: dict[str, float] | None = None
 
     # -------------------------------------------------- ExpectationProvider
     @property
@@ -265,7 +278,7 @@ class GnomadProvider:
                 group = binom_pmf(k, n_g, p[:, None])
                 pmf = group if pmf.shape[1] == 1 else fftconvolve(pmf, group, axes=1)
             out[: pmf.shape[1]] += density[rows] @ np.clip(pmf, 0.0, None)
-        return out
+        return out * self.territory_scale
 
     def singleton_ti_fraction(self, n: int) -> float | None:
         """Expected transition fraction of SNVs seen as singletons among ``n`` people.
@@ -347,7 +360,7 @@ class GnomadProvider:
 
     def sites_per_mb(self, n: np.ndarray, miss: float = 0.0) -> np.ndarray:
         log_absent = np.log1p(-np.minimum(self.q * (1.0 - miss), 1 - 1e-12))  # (cells, groups)
-        return np.array(
+        return self.territory_scale * np.array(
             [
                 float((self.cells_per_mb * -np.expm1(log_absent @ allocate(int(m), self.weights))).sum())
                 for m in np.atleast_1d(n)
@@ -355,7 +368,66 @@ class GnomadProvider:
         )
 
     def nonref_per_mb(self) -> float:
+        return self._pooled_nonref_per_mb * self.territory_scale
+
+    @cached_property
+    def _pooled_nonref_per_mb(self) -> float:
+        """Non-reference genotypes per person per Mb over the bundle's whole genome."""
         return float(self.cells_per_mb @ (self.q @ self.weights))
+
+    # ------------------------------------------------------ part of a genome
+    def with_scanned(self, contig_mb: Mapping[str, float]) -> "GnomadProvider":
+        """The same bundle for a run that scanned only some of its autosomes.
+
+        The frequency grid is pooled over the genome, and chromosomes differ
+        in density (gnomAD's chr22 holds 0.80 to 0.83 of the genome's calls
+        per person per Mb), so every expected total is multiplied by
+        :attr:`territory_scale` (docs/decisions/0040). The shape is not
+        changed: the bundle has no grid per chromosome.
+
+        Parameters
+        ----------
+        contig_mb
+            Core contig name (``"22"``) to the Mb scanned. Contigs without
+            sums in the bundle are ignored.
+
+        Returns
+        -------
+        GnomadProvider
+            Unscaled when every contig of the bundle was scanned, none was,
+            or the bundle has no per-contig sums (before version 5).
+        """
+        # X has sums only for its pseudoautosomal sites, and is no part of the autosomal total.
+        names = [c for c in self.meta.get("by_contig_names", []) if c != "X"] if "by_contig" in self.sums else []
+        scanned = {c: float(contig_mb[c]) for c in names if contig_mb.get(c, 0.0) > 0}
+        return replace(self, scanned_mb=scanned if 0 < len(scanned) < len(names) else None)
+
+    @property
+    def partial_genome(self) -> bool:
+        """Whether the expectation is scaled to some of the bundle's contigs."""
+        return self.scanned_mb is not None
+
+    @cached_property
+    def territory_scale(self) -> float:
+        """Calls per person per Mb on the scanned contigs over the whole genome's, for these weights."""
+        if self.scanned_mb is None:
+            return 1.0
+        by_contig = self.nonref_per_mb_by_contig()
+        total = sum(self.scanned_mb.values())
+        return sum(mb * by_contig[c] for c, mb in self.scanned_mb.items()) / total / self._pooled_nonref_per_mb
+
+    @property
+    def territory_scale_sd(self) -> float:
+        """Relative standard error of :attr:`territory_scale`; 0 for a whole genome.
+
+        :data:`CONTIG_SD` averaged over the scanned contigs by length, less
+        the share of the genome they are: scanning all of it leaves no error.
+        """
+        if self.scanned_mb is None:
+            return 0.0
+        mb = np.array(list(self.scanned_mb.values()))
+        unseen = max(0.0, 1.0 - mb.sum() / float(self.meta["callable_mb"]))
+        return float(CONTIG_SD * np.sqrt(((mb / mb.sum()) ** 2).sum() * unseen))
 
     def nonref_per_mb_by_contig(self, group: str | None = None) -> dict[str, float] | None:
         """Expected non-reference genotypes per sample per Mb on each contig.

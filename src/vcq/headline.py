@@ -23,6 +23,7 @@ OUTLIER = "outlier"
 BIASED_ON_EXOMES = "biased high on exomes"
 PANEL_DEPENDENT = "panel-dependent"
 NO_SINGLETONS = "unreliable: no singletons"
+PARTIAL_GENOME = "not used: part of the genome"
 
 #: A sensitivity interval is ``lower bound only`` when it reaches
 #: :data:`LOWER_BOUND_HIGH` from below :data:`LOWER_BOUND_LOW`: too wide to
@@ -86,7 +87,9 @@ def tags(e: dict, meta: dict, fit: dict) -> list[str]:
         ``outlier`` (the leave-one-out flag; never on a merged-input
         ``unknown`` reading, which the fit leaves out), ``biased high on exomes``
         (titv against common variants on an exome), ``panel-dependent``,
-        ``unreliable: no singletons``, and ``unknown as <reading>`` for a
+        ``unreliable: no singletons``, ``not used: part of the genome``
+        (rarefaction's false calls when only some chromosomes were scanned;
+        decision 0040), and ``unknown as <reading>`` for a
         merged-input reading.
     """
     out = []
@@ -104,6 +107,8 @@ def tags(e: dict, meta: dict, fit: dict) -> list[str]:
         out.append(PANEL_DEPENDENT)
     if details.get("singletons_flagged"):
         out.append(NO_SINGLETONS)
+    if e["estimator"] == "rarefaction" and e["quantity"] == _FP and details.get("partial_genome"):
+        out.append(PARTIAL_GENOME)
     if e.get("missing_as"):
         out.append(f"unknown as {e['missing_as']}")
     return out
@@ -138,8 +143,10 @@ def _range(rows: list[dict]) -> list[float] | float | dict | None:
 
     ``[min, max]``; one informative row gives its value; none gives an
     upper bound, the smallest upper end, so a clean callset reads as near
-    error-free rather than unmeasured.
+    error-free rather than unmeasured. Rows tagged :data:`PARTIAL_GENOME`
+    are left out.
     """
+    rows = [r for r in rows if PARTIAL_GENOME not in r["tags"]]
     if not rows:
         return None
     informative = [r["per_sample"] for r in rows if UNINFORMATIVE not in r["tags"]]

@@ -39,6 +39,13 @@ or more carriers (`vcq.stats.neutral.theta_from_shared`), so false-positive
 singletons do not inflate it; one theta serves every `n` because a random
 subset of a neutral sample is itself neutral. Neither enters the fit.
 
+When only some of a gnomAD bundle's autosomes were scanned, `S_exp` is scaled
+to their density and the interval includes the scale's own error, as for
+`spectrum` (docs/estimators/spectrum.md, docs/decisions/0040). The curve is
+still too imprecise on a few chromosomes to measure false calls, so that
+estimate is shown with the tag `not used: part of the genome` and is left out
+of the headline's range and its agreement sentence.
+
 `details["sfs"]` bins the carrier spectrum (1, 2, 3-5, 6-10, 11+) with the
 observed and expected sites per Mb and, as a reference, the neutral
 constant-size spectrum, with theta from the observed sites with two or more

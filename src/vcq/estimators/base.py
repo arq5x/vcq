@@ -282,6 +282,29 @@ def caveat_if_no_singletons(ctx: Context, estimates: list[Estimate]) -> list[Est
     ]
 
 
+def partial_genome(ctx: Context) -> dict | None:
+    """How the expectation was scaled to the chromosomes scanned, or ``None`` for a whole genome.
+
+    ``scale`` multiplies the genome-wide expected number of sites and ``sd``
+    is its relative standard error (docs/decisions/0040).
+    """
+    exp = ctx.expectations
+    if not getattr(exp, "partial_genome", False):
+        return None
+    return {"scale": round(exp.territory_scale, 4), "sd": round(exp.territory_scale_sd, 4)}
+
+
+def partial_note(partial: dict | None) -> str:
+    """The sentence a scaled expectation adds to an estimate's note, or ``""``."""
+    if partial is None:
+        return ""
+    return (
+        f" Only part of the genome was scanned: gnomAD's genome-wide number of sites is multiplied by "
+        f"{partial['scale']:.2f} to match these chromosomes, and the interval includes the "
+        f"{partial['sd']:.0%} standard error of that factor."
+    )
+
+
 def mean_interval(values: np.ndarray) -> tuple[float, float, float]:
     """Mean of per-sample values with a normal 95% interval on the mean."""
     values = np.asarray(values, dtype=float)

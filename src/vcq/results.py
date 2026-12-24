@@ -136,7 +136,11 @@ from vcq.scan.difficult import CATEGORIES
 #: 25 (additive): ``transmission`` details gain ``fixed_size`` (the rate with
 #: 500 unrelated people, ``None`` for smaller cohorts) and ``by_fraction``
 #: (transmission by the parent's share of reads with the allele), decision 0038.
-SCHEMA_VERSION = 25
+#: 26: on a run of some chromosomes with a gnomAD bundle, ``spectrum`` and
+#: ``rarefaction`` scale the expected number of sites to those chromosomes
+#: (decision 0040), so their values change; their details gain
+#: ``partial_genome`` (``scale``, ``sd``; ``None`` for a whole genome).
+SCHEMA_VERSION = 26
 
 
 @dataclass

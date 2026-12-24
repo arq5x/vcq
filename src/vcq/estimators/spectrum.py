@@ -18,7 +18,17 @@ from __future__ import annotations
 
 import numpy as np
 
-from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, caveat_if_no_singletons, register
+from vcq.estimators.base import (
+    Context,
+    Dependence,
+    Estimate,
+    Quantity,
+    Skipped,
+    caveat_if_no_singletons,
+    partial_genome,
+    partial_note,
+    register,
+)
 from vcq.expectations.empirical import subsample_pmf
 from vcq.scan.counters import ALL, COVERED
 from vcq.stats.binomial import thin
@@ -174,22 +184,29 @@ class SpectrumFit:
             e_low, e_high, m_low, m_high = 0.0, 2 * e + 1.0, max(0.0, miss - 0.1), min(0.5, miss + 0.1)
         else:
             rng = np.random.default_rng(0)
+            # A partial genome's expected total is itself uncertain (decision 0040), so each
+            # replicate draws its error too: a factor on Mb scales the expectation, and e with it.
+            sd = getattr(exp, "territory_scale_sd", 0.0)
+            factors = np.exp(sd * np.random.default_rng(1).standard_normal(REPLICATES))
             draws = np.array(
                 [
-                    fit(parts[rng.integers(0, len(parts), len(parts))].sum(axis=0), grid, n, mb)
-                    for _ in range(REPLICATES)
+                    fit(parts[rng.integers(0, len(parts), len(parts))].sum(axis=0), grid, n, mb * f)
+                    for f in factors
                 ]
             )
+            draws[:, 0] *= factors
             (e_low, m_low), (e_high, m_high) = np.quantile(draws, [0.025, 0.975], axis=0)
 
         fitted_full = grid[int(np.argmin(np.abs(MISS_GRID - miss)))].copy()
         fitted_full[1] += e * n  # the singletons carry the false positives
         fitted = bin_spectrum(fitted_full, default_bins(n))
         neutral = scale_to_shared(neutral_carrier_spectrum(n), observed) / mb
+        partial = partial_genome(ctx)
         details = {
             "n": n,
             "people": people,
             "stratum": ctx.spectrum_stratum,
+            "partial_genome": partial,
             **diagnostics(observed, grid[0], n, mb),
             "fitted_per_mb": np.round(fitted, 3).tolist(),
             "curve": curve(observed, grid[0], fitted_full, neutral, mb),
@@ -199,7 +216,7 @@ class SpectrumFit:
             "Depends on the expectation matching the cohort's ancestry and demography; "
             "errors that recur at a site across samples are not counted. "
             "Fitted miss rates below about 2% are indistinguishable from zero. "
-            "One uniform miss rate reads concentrated dropout as a small one."
+            "One uniform miss rate reads concentrated dropout as a small one." + partial_note(partial)
         )
         sites = int(observed[1:].sum())
         return caveat_if_no_singletons(ctx, [

@@ -410,3 +410,40 @@ Not predicted, and exploratory:
 
 Limits: one chromosome; the expected shape is genome-wide. gnomAD includes
 these samples, which flatters each group's own fit, most for EAS and SAS.
+350 people is also past the size vcq allows for those two groups (2% of
+gnomAD's group: 50 and 47 people; AFR 405), so their expected spectra here
+are less certain than AFR's and EUR's.
+
+## The expected number of sites on one chromosome (decision 0040, runs `v26-*`)
+
+All seven chr22 cohorts were rerun after `spectrum` and `rarefaction` were
+changed to expect chr22's own density. Intervals include the 5% standard error
+of that correction.
+
+| cohort | scale | `spectrum` recall before | after | false calls per Mb before | after |
+|---|---|---|---|---|---|
+| AFR | 0.83 | 71% (63 to 80) | 91% (72 to 100) | 0 | 0 (0 to 0.4) |
+| AMR | 0.81 | 94% (92 to 96) | 98% (95 to 100) | 0 | 5.9 (0 to 20) |
+| EAS | 0.80 | 80% (70 to 88) | 98% (84 to 100) | 0 (0 to 0.1) | 2.1 (0 to 5.2) |
+| EUR | 0.80 | 98% (97 to 98) | 98% (98 to 98) | 0 | 0.4 (0 to 1.3) |
+| SAS | 0.80 | 81% (73 to 90) | 100% (85 to 100) | 0 | 0.7 (0 to 4.9) |
+| MIXED | 0.81 | 98% (97 to 98) | 99% (98 to 100) | 0 | 0 (0 to 2.4) |
+| ALL | 0.81 | 99% (99 to 99) | 99% (99 to 100) | 0 | 0 (0 to 2.5) |
+
+- The zeros with intervals of no width, which contradicted trios (0.3 to 1.1
+  per Mb), are gone. Every interval now reaches 0, so on one chromosome
+  `spectrum` gives an upper bound on false calls, not a measurement. AFR's
+  upper end (0.4) is still below its trio interval (0.67 to 1.09): AFR has 5%
+  fewer sites than expected, about one standard error of the correction.
+- AMR's fit rests on the 13 people whose ancestry gnomAD's groups cover.
+- `rarefaction` recall is 97 to 100% (was 68 to 73%). Its false calls are 0 to
+  17 per Mb with upper ends of 3 to 113, and are left out of the headline.
+- The headline's recall and range of false calls are unchanged in all seven;
+  its agreement sentence changed in six. In all but AMR and ALL it had said
+  that trios stand apart, because of the false zeros. It still does in ALL.
+- For all 3,202 samples, calls outside difficult regions are 1.01 times
+  gnomAD's expectation, not 0.82.
+- No other estimate changed.
+
+This replaces the warning under experiment 3 for `spectrum`'s recall, for runs
+made with this version.

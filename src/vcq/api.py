@@ -28,7 +28,7 @@ from vcq import __version__, headline, provenance
 from vcq.agreement import assess
 from vcq.config import BUILDS, GenomeConfig, RunConfig, UsageError, core_name
 from vcq.difficult_table import difficult_table
-from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Skipped, all_estimators
+from vcq.estimators.base import MISSING_AS_UNKNOWN, Context, Estimate, Quantity, Skipped, all_estimators
 from vcq.expectations.base import ExpectationProvider, check_bundle, check_difficult, load_provider
 from vcq.groups import group_table, read_groups
 from vcq.novel import classify, summarize
@@ -67,11 +67,16 @@ def _fit(estimates: list[Estimate]) -> dict:
     merged input both transmission readings would otherwise count twice.
     ``fit["autosomal"]`` leaves out hemizygous, which measures recurrent
     errors per Mb of X in males; the headline's agreement sentence and
-    ``outlier`` tags read it.
+    ``outlier`` tags read it. It also leaves out rarefaction's false calls
+    when only part of the genome was scanned (decision 0040).
     """
     kept = [e for e in estimates if e.missing_as != MISSING_AS_UNKNOWN]
     fit = assess(kept)
-    fit["autosomal"] = assess([e for e in kept if e.estimator != "hemizygous"])
+    fit["autosomal"] = assess([
+        e for e in kept
+        if e.estimator != "hemizygous"
+        and not (e.estimator == "rarefaction" and e.quantity == Quantity.FP_PER_MB and e.details.get("partial_genome"))
+    ])
     return fit
 
 
@@ -374,6 +379,20 @@ def run(
             "difficult_x_mb": _x_mb(whole_territory.intersect(union)),
         }
     autosome_mb, x_mb = territory.autosome_mb, territory.x_mb
+    if hasattr(provider, "with_scanned"):
+        # Chromosomes differ in density, so a run of some of them gets its own expected total.
+        provider = provider.with_scanned({
+            core: float((iv[:, 1] - iv[:, 0] + 1).sum()) / 1e6
+            for core, iv in territory.intervals.items() if not config.genome.is_x(core)
+        })
+        genome_mb = float(provider.meta["callable_mb"])
+        if "by_contig" not in provider.sums and assay == "genome" and not sampled and autosome_mb < 0.95 * genome_mb:
+            warnings.warn(
+                f"vcq: this run covers {autosome_mb:,.0f} Mb of the bundle's {genome_mb:,.0f}, and the bundle has no "
+                "density per chromosome, so spectrum and rarefaction compare it with a genome-wide number of "
+                "sites; their recall and false calls may be wrong. Rebuild the bundle to fix this",
+                stacklevel=2,
+            )
     n_difficult_sites = result.difficult.n_sites if result.difficult is not None else 0
     off_target_fraction, kb_occupancy = _assay_checks(counters, territory, assay, n_difficult_sites)
     # Territory bp per contig with sites: the chromosome and per-sample tables' denominators.
