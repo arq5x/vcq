@@ -30,7 +30,7 @@ nothing should be found.
 |---|---|---|---|---|
 | 0 | Does vcq rank callsets? | all variants against PASS only | false calls fall in PASS, recall falls slightly | random half against the other half |
 | 1 | Is an accidentally all-male cohort noticed? | keep the males, pedigree unchanged | 100% male shown; trios gone (no mothers), so `transmission` is skipped; autosomal estimates unchanged | the same number of samples, half of each sex |
-| 2 | Are batch effects found, and how small? | errors injected into half the samples (below) | the injected batch, and the right metric, differ in the Groups tab | the same split, nothing injected; q-values should be uniform |
+| 2 | Are batch effects found, and how small? | errors injected into half the samples (below) | the injected batch, and the right metric, differ in the Groups tab | the same split, nothing injected; p-values should be uniform |
 | 3 | Does the AFR spectrum differ? | AFR only, each other group, equal numbers | AFR has more sites and heterozygotes per person and a lower singleton share; it fits gnomAD's AFR expectation and not its NFE one | EUR against its own expectation; random mixed subset of the same size |
 | 4 | Does a missing region show as a block? | remove a region from everyone, or from some samples | `dropout` over exactly that region, 1 Mb and larger | unmodified file: no flag there |
 
@@ -41,25 +41,69 @@ be unchanged or better, while anything read from female X calls is lost.
 
 ### 2. Batch effects
 
-Injected into a random half of the unrelated samples, one at a time, over a
-range of sizes to give a detection limit:
+**Injected batches.** The MIXED cohort (640 people). Half of each
+superpopulation, drawn at random without regard to family, is the altered
+batch. One error type and one size per callset, all of chr22, with the same
+people and the same random draws at every size, so larger doses contain the
+smaller ones.
 
-- **Oxidation damage:** false C>A singletons with low allele fraction.
-  Expect the C>A share, `allele_fraction` and Ti/Tv to move.
-- **Lost heterozygotes:** a fraction of het calls set to missing or
-  reference, as low coverage does. Expect het/hom and missingness.
-- **Reference bias:** alternate depth thinned at hets. Expect mean het
-  allele fraction.
-- **Capture dropout:** a region lost in one batch only. Expect the
-  chromosome view, and windows only if the batch is large.
+| type | what is done to the altered half | sizes | metric that should find it |
+|---|---|---|---|
+| oxidation | false C>A (G>T) calls at new sites, one person each, 20% of reads | 0.1, 0.3, 1, 3 per person per Mb | C>A share of singletons |
+| lost to reference | heterozygous calls set to 0/0 | 0.5, 1, 2, 5% | het/hom ratio |
+| lost to missing | heterozygous calls set to ./. | 0.5, 1, 2, 5% | missing genotypes |
+| reference bias | alternate reads at heterozygous calls thinned | 1, 3, 5, 10% of them | mean het allele fraction |
 
-Two real batches, stronger than any injected one:
+"Found" means that metric's across-group test for `batch` has q < 0.05. A
+region lost by one batch was covered by experiment 4. The controls are the
+same split with nothing injected, and 50 further random splits of the
+unaltered cohort. `spectrum` and `rarefaction` are skipped in these runs:
+they are not split by group, and take much of the time.
 
-- **Sequencing round:** the 2,504 original samples against the 698 added
-  later. Confounded with relatedness and population, so compare within a
-  population.
-- **Two callers:** half the samples from GATK and half from DRAGEN, merged
-  as if one callset, the mistake labs really make.
+Predictions, written before any of these runs:
+
+1. **Control:** the split with nothing injected has no significant test. Over
+   the 50 random splits at most about 5% have any test with q < 0.05, and
+   p-values are close to uniform.
+2. **Oxidation:** found from 0.3 per Mb. (People have about 17 singletons per
+   Mb, and trios put real false calls near 0.8 per Mb.)
+3. **Lost to reference:** found only at 5%. Het/hom differs so much between
+   ancestries that a 1 or 2% change is hidden in a mixed cohort.
+4. **Lost to missing:** found from 1%.
+5. **Reference bias:** found from 3%, and probably at 1%.
+6. **The right metric:** at the largest size the metric in the table has the
+   smallest p-value of all, except where another metric measures the same
+   change (calls per Mb falls with het/hom; Ti/Tv and `allele_fraction` move
+   with oxidation).
+7. **What is lost is not seen as error:** losing calls raises neither
+   batch's `transmission` false-call rate significantly at 2% or less.
+
+**A real batch: the sequencing round.** 2,504 people were sequenced first and
+698, mostly their children, later. `--groups` compares the two directly, but
+generation and ancestry differ between them as well. Two paired comparisons
+remove ancestry:
+
+- *child against parents*, in the 512 trios with a later child and two
+  original parents: the child's value less the mean of the parents'. By
+  descent the expected difference is 0 for calls per Mb, het/hom, Ti/Tv and
+  spectrum shares, and any for missingness and allele fraction is technical.
+- *parent against parent*, in the 76 couples (43 + 33) with one parent from
+  each round: later less original. Generation is not involved.
+
+Wilcoxon signed-rank tests, Benjamini-Hochberg over metrics within each
+comparison. Singletons are left out, because only unrelated people have them.
+
+Predictions, written without looking at the round's results, although the
+report of the full cohort already holds them:
+
+8. `--groups` calls several metrics different between rounds, mostly because
+   ancestry and generation differ.
+9. Paired, a technical difference remains in missingness and in het allele
+   fraction, in the same direction in both comparisons.
+10. Paired differences in calls per Mb, het/hom and Ti/Tv are under 1%.
+
+**Not run:** two callers merged as if one callset (GATK and DRAGEN) needs the
+DRAGEN callset downloaded.
 
 ### 3. AFR spectrum
 
