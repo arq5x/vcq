@@ -68,6 +68,31 @@ Two real batches, stronger than any injected one:
 bottleneck. Report both, at equal sample size, unrelated samples only, and
 with and without the admixed ACB and ASW populations.
 
+`ancestry_spectrum.py`, every group projected to 350 unrelated people (what
+AMR has). Fit is shape only (bits per site), because the bundle's total is a
+genome-wide density and chr22 is one chromosome. "Fits better" means the 95%
+interval of the difference, resampling 1 Mb windows, excludes 0.
+
+Predictions, written before the script was run (singletons per Mb of each
+group at other sizes were already known from the pilot):
+
+1. AFR has more variable sites and more heterozygotes per person than every
+   other group, and a lower share of singletons.
+2. AFR, EAS, EUR and SAS each fit their own gnomAD group better than the
+   other three. AFR fits `afr` better than `nfe` by the widest margin.
+3. This holds with singletons left out, so it is not made by false calls,
+   which are mostly singletons.
+4. More heterozygosity alone does not explain it: that scales every bin
+   alike, and the shapes differ after scaling.
+5. ACB and ASW fit `afr` better than the continental populations do, because
+   most of gnomAD's `afr` is African American (compared at 100 people).
+6. Control: an equal mix of the four groups fits the mixed expectation
+   better than any single group's.
+
+AMR is described only: the bundle has no admixed American group. gnomAD
+includes the 1000 Genomes samples, which flatters every group's own fit,
+most for EAS and SAS, whose gnomAD groups are smallest.
+
 ### 4. Missing regions
 
 `remove_regions.sh` on the MIXED cohort (640 people), six regions in one
