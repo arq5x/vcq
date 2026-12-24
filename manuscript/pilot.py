@@ -1,7 +1,8 @@
-"""Run vcq on one 1000 Genomes chromosome, with ancestry and relatedness from genome-wide sites.
+"""Run vcq on some 1000 Genomes chromosomes (chr22 by default), with ancestry and relatedness from genome-wide sites.
 
     python manuscript/pilot.py DATA_DIR NAME CALLSET.bcf BUNDLE [--threads N] [--sites SITES.bcf]
         [--window BP] [--batch SAMPLES.txt] [--splits N] [--skip ESTIMATOR ...]
+        [--chroms chr22 ...]
 
 vcq reads ancestry and relatedness from ~24,000 sites across the genome and
 skips both when a run is restricted to one chromosome. Here they are read
@@ -66,7 +67,8 @@ def write_inputs(data: str, out_dir: str, samples: list[str], batch: str | None 
 
 def run(data: str, name: str, callset: str, bundle: str, threads: int = 8,
         sites: str | None = None, window: int = 1_000_000, batch: str | None = None,
-        splits: int = 0, skip: tuple[str, ...] = ()) -> vcq.RunResult:
+        splits: int = 0, skip: tuple[str, ...] = (),
+        chroms: tuple[str, ...] = ("chr22",)) -> vcq.RunResult:
     """One vcq run whose ancestry and relatedness come from the genome-wide sites."""
     out = os.path.join(data, "runs", name)
     ped, groups = write_inputs(data, out, reader.sample_names(callset), batch, splits)
@@ -83,7 +85,7 @@ def run(data: str, name: str, callset: str, bundle: str, threads: int = 8,
     api.all_estimators = lambda: [e for e in everything() if e.name not in skip]
     try:
         result = vcq.run(callset, pedigree=ped, groups=groups, bundle=bundle, threads=threads,
-                         label=name, chroms=["chr22"], window=window)
+                         label=name, chroms=list(chroms), window=window)
     finally:
         api._relatedness_and_ancestry = original
         api.all_estimators = everything
@@ -103,7 +105,8 @@ if __name__ == "__main__":
     parser.add_argument("--batch", help="file of the sample names an experiment altered")
     parser.add_argument("--splits", type=int, default=0, help="random halves to add to the groups table")
     parser.add_argument("--skip", nargs="*", default=[], help="estimators to leave out")
+    parser.add_argument("--chroms", nargs="+", default=["chr22"], help="contigs to assess")
     a = parser.parse_args()
     for e in run(a.data, a.name, a.callset, a.bundle, a.threads, a.sites, a.window, a.batch,
-                 a.splits, tuple(a.skip)).estimates:
+                 a.splits, tuple(a.skip), tuple(a.chroms)).estimates:
         print(f"{a.name}\t{e.estimator}\t{e.quantity}\t{e.value:.4g}\t{e.low:.4g}\t{e.high:.4g}")

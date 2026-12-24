@@ -29,15 +29,42 @@ nothing should be found.
 | # | Question | Manipulation | Prediction | Control |
 |---|---|---|---|---|
 | 0 | Does vcq rank callsets? | all variants against PASS only | false calls fall in PASS, recall falls slightly | random half against the other half |
-| 1 | Is an accidentally all-male cohort noticed? | keep the males, pedigree unchanged | 100% male shown; trios gone (no mothers), so `transmission` is skipped; autosomal estimates unchanged | the same number of samples, half of each sex |
+| 1 | Is an accidentally all-male cohort noticed? | keep the males, pedigree unchanged | 100% male shown but not flagged; trios gone (no mothers), so `transmission` is skipped; autosomal estimates unchanged | the same number of samples, half of each sex |
 | 2 | Are batch effects found, and how small? | errors injected into half the samples (below) | the injected batch, and the right metric, differ in the Groups tab | the same split, nothing injected; p-values should be uniform |
 | 3 | Does the AFR spectrum differ? | AFR only, each other group, equal numbers | AFR has more sites and heterozygotes per person and a lower singleton share; it fits gnomAD's AFR expectation and not its NFE one | EUR against its own expectation; random mixed subset of the same size |
 | 4 | Does a missing region show as a block? | remove a region from everyone, or from some samples | `dropout` over exactly that region, 1 Mb and larger | unmodified file: no flag there |
 
 ### 1. All-male cohort
 
-Needs chrX. To watch: `hemizygous` uses males only, so it should
-be unchanged or better, while anything read from female X calls is lost.
+`one_sex.sh`: chr22 plus chrX 100 to 120 Mb (`PASS`), pedigree unchanged.
+20 Mb of X rather than all of it: the whole chromosome is a 61 GB file, and
+sex needs only a few hundred X genotypes per person.
+
+| condition | people |
+|---|---|
+| males | all 1,598 males |
+| balanced1, balanced2 | 1,598 people each, two random draws: the males' number from every superpopulation, half of each sex |
+
+The two balanced draws show how much a cohort of this size varies by chance.
+
+Seen while planning, on 100 kb of X: this callset gives males one allele on X
+(`0` or `1`), and vcq reads those as homozygous. A male X heterozygote, which
+`hemizygous` counts, therefore cannot occur.
+
+Predictions, written before the runs:
+
+1. The report shows 1,598 males and no females, but raises no red flag for
+   it, by design. The mistake is easy to miss.
+2. `transmission` is skipped, because no trio has both parents. The headline's
+   recall then comes from `sharing` (fathers with sons, and brothers), within
+   2 points of the balanced cohorts'.
+3. `hemizygous` reads 0 with an interval of no width in all three cohorts.
+   That looks like a perfect callset and says nothing.
+4. Sex read from X agrees with the project's record for at least 99% of
+   people. For males this is circular, since they were called haploid.
+5. Autosomal results do not notice: median calls per Mb, het/hom and Ti/Tv
+   differ from the balanced cohorts by under 1%, and the intervals of
+   `allele_fraction`, `spectrum` and `sharing` overlap theirs.
 
 ### 2. Batch effects
 
