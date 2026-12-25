@@ -58,7 +58,12 @@ def test_false_positive_recovery(runs, label, estimator):
     assert truth / 1.5 < estimate.value < truth * 1.5, (estimate.value, truth)
 
 
-@pytest.mark.parametrize("estimator", FP_ESTIMATORS)
+def test_null_skips_hemizygous(runs):
+    """Null: with no male X het at all it cannot tell a clean callset from a caller that writes none (0041)."""
+    assert "no male has a heterozygous X call" in {s.estimator: s.reason for s in runs["clean"].skipped}["hemizygous"]
+
+
+@pytest.mark.parametrize("estimator", [e for e in FP_ESTIMATORS if e != "hemizygous"])
 def test_null_no_errors_means_near_zero(runs, estimator):
     """Null: on error-free calls, false positives are estimated near zero."""
     estimate = by_name(runs["clean"], "fp_per_mb")[estimator]

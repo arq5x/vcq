@@ -140,7 +140,11 @@ from vcq.scan.difficult import CATEGORIES
 #: ``rarefaction`` scale the expected number of sites to those chromosomes
 #: (decision 0040), so their values change; their details gain
 #: ``partial_genome`` (``scale``, ``sd``; ``None`` for a whole genome).
-SCHEMA_VERSION = 26
+#: 27: ``hemizygous`` is in ``skipped`` when no male has a heterozygous X
+#: call, and it and ``allele_fraction`` leave out samples whose X genotypes
+#: contradict the pedigree sex; ``headline.cohort.sex_note`` is also set for
+#: a cohort of one sex (decision 0041).
+SCHEMA_VERSION = 27
 
 
 @dataclass
@@ -470,7 +474,7 @@ _W = 22
 
 
 def _cohort_sex(cohort: dict) -> str:
-    """The sex line: the note when no sex was inferred, else each sex's share and count."""
+    """The sex line: the note when there is one, else each sex's share and count."""
     if cohort.get("sex_note"):
         return cohort["sex_note"]
     return ", ".join(

@@ -587,3 +587,8 @@ Two more problems in vcq:
 
 Limits: `hemizygous` divides by all of X (138.9 Mb outside difficult regions)
 although only 20 Mb was scanned, so its rates here are about 7 times too low.
+
+**After decision 0041** (`one_sex.sh ... v27-sex --skip spectrum rarefaction`):
+the balanced cohorts' `allele_fraction` reads 0.08 and 0.09, beside the males'
+0.10; `hemizygous` is skipped in all three; and the all-male report says "all
+1,598 are male and none female". The table above is from before it.

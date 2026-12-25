@@ -44,7 +44,7 @@ def test_summary_leads_with_the_answers():
     assert text.index("calls per sample") < text.index("FALSE calls/sample") < text.index("MISSED calls")
     assert "FALSE calls/sample" in text and "allele balance of rare hets" in text
     assert "45 of 54 positive controls found (83%, 71-91%); 7 misses have a call nearby" in text
-    assert "female 100% (2,921)" in text
+    assert "all 2,921 are female and none male" in text  # one sex: a note, not shares
     assert "ancestry" in text and "SAS <1%" in text
     assert "transmission (no pedigree: add --ped)" in text
     assert "agreement    " not in text

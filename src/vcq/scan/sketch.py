@@ -53,6 +53,9 @@ class Pedigree:
         Predicted ancestry label per sample, or ``None`` when ancestry was
         not projected. Sharing's background uses it
         (:func:`sharing_background`).
+    sex_contradicted
+        Boolean mask of the samples whose pedigree sex the X genotypes
+        contradicted (:func:`reset_contradicted_sex`), or ``None`` for none.
     """
 
     samples: tuple[str, ...]
@@ -63,6 +66,17 @@ class Pedigree:
     strata: dict[str, np.ndarray] | None = None
     relatives: tuple[tuple[int, int, str], ...] = ()
     labels: np.ndarray | None = None
+    sex_contradicted: np.ndarray | None = None
+
+    @property
+    def males(self) -> np.ndarray:
+        """Boolean mask of the samples whose het X calls count as errors (docs/decisions/0041).
+
+        Those read as male, less any whose pedigree says otherwise: a woman
+        with few X hets reads as male, and all of her X hets are real.
+        """
+        males = self.sex == MALE
+        return males if self.sex_contradicted is None else males & ~self.sex_contradicted
 
     @property
     def n_founders(self) -> int:
@@ -836,12 +850,13 @@ def reset_contradicted_sex(ped: Pedigree, check: PedigreeCheck) -> tuple[Pedigre
     """Reset to unknown the sex of samples whose pedigree sex the X genotypes contradict.
 
     The sex check needs the scan's X counts, so the run calls this after the
-    scan (``check.sex`` is empty before it). Returns the pedigree and the
-    names reset.
+    scan (``check.sex`` is empty before it). They stay marked in
+    ``Pedigree.sex_contradicted``, which keeps them out of ``Pedigree.males``.
+    Returns the pedigree and the names reset.
     """
     errors = check.sex_errors
     if not errors:
         return ped, []
-    sex = ped.sex.copy()
-    sex[[s in errors for s in ped.samples]] = UNKNOWN_SEX
-    return replace(ped, sex=sex), [s for s in ped.samples if s in errors]
+    contradicted = np.array([s in errors for s in ped.samples])
+    sex = np.where(contradicted, UNKNOWN_SEX, ped.sex).astype(ped.sex.dtype)
+    return replace(ped, sex=sex, sex_contradicted=contradicted), [s for s in ped.samples if s in errors]

@@ -440,7 +440,7 @@ def group_table(
         (bootstrap over samples).
     """
     n = counters.n_samples
-    real, error, _ = shapes(counters, pedigree.sex)
+    real, error, _ = shapes(counters, pedigree.males)
     d = _Data(
         c=counters,
         unrelated=np.asarray(pedigree.spectrum_mask, dtype=bool),

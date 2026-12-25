@@ -449,6 +449,9 @@ def spectrum(estimates: list[dict], skipped: list[dict] = (), meta: dict | None 
 # ------------------------------------------------------------------ cohort
 
 _SEXES = ("female", "male", "unknown")
+#: Fewest samples of one sex, with none of the other, for a note. Twenty
+#: people drawn at random are all of one sex about twice in a million times.
+MIN_ONE_SEX = 20
 
 
 def _fractions(counts: dict[str, int]) -> dict[str, float]:
@@ -468,8 +471,9 @@ def cohort(result: dict) -> dict:
     -------
     dict
         ``n_samples``; ``sex`` and ``sex_fraction`` over female, male and
-        unknown; ``sex_note``, a sentence when no sample's sex was inferred
-        (else ``None``); ``ancestry`` and ``ancestry_fraction`` per predicted
+        unknown; ``sex_note``, shown in place of the counts when no sample's
+        sex was inferred or at least :data:`MIN_ONE_SEX` samples are all of
+        one sex (else ``None``); ``ancestry`` and ``ancestry_fraction`` per predicted
         label (empty when ancestry was not inferred).
     """
     samples = result.get("samples") or []
@@ -490,7 +494,12 @@ def cohort(result: dict) -> dict:
 
 
 def _sex_note(sex: dict[str, int], meta: dict) -> str | None:
-    """Why no sample has a sex, or ``None`` when some do (or there are no samples)."""
+    """Why no sample has a sex, or that all have the same one; ``None`` otherwise."""
+    for one, other in (("male", "female"), ("female", "male")):
+        if sex[one] >= MIN_ONE_SEX and not sex[other]:
+            who = f"{sex[one]:,} are {one}"
+            who = f"{who}, {sex['unknown']:,} unknown" if sex["unknown"] else f"all {who}"
+            return f"{who} and none {other}; if you expected both, check how the samples were chosen"
     if not sum(sex.values()) or sex["unknown"] < sum(sex.values()):
         return None
     if not meta.get("x_mb"):

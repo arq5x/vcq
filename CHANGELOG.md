@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A few women read as male no longer spoil two estimates (decision 0041,
+  JSON schema 27).** Someone recorded as female with few X heterozygotes is
+  read as male, and their real X calls counted as errors in `hemizygous` and
+  taught `allele_fraction` the wrong error shape. Samples whose X genotypes
+  contradict the pedigree are now left out of both.
+- **`hemizygous` is skipped when no male has a heterozygous X call.** It read
+  0 false calls for callers that never write one.
+- **An `allele_fraction` estimate worth less than half a call is 0**, not a
+  number such as 1e-35, so it no longer sets the headline's range.
+- **A note when 20 or more people are all of one sex.** It is not a red flag.
 - **Runs of some chromosomes are compared with those chromosomes (decision
   0040, JSON schema 26).** With a gnomAD bundle, `spectrum` and `rarefaction`
   expected the genome-wide number of sites per Mb everywhere. gnomAD's chr22

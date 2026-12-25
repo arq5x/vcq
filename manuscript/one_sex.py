@@ -1,6 +1,6 @@
 """Experiment 1: compare the all-male cohort with two sex-balanced ones (``one_sex.sh``).
 
-    python manuscript/one_sex.py DATA_DIR
+    python manuscript/one_sex.py DATA_DIR [TAG]
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ COHORTS = ("males", "balanced1", "balanced2")
 METRICS = ("nonref_per_mb", "het_hom_ratio", "titv", "missing", "mean_het_allele_fraction")
 
 
-def main(data: str) -> None:
-    reports = {n: json.load(open(os.path.join(data, "runs", f"sex-{n}", "report.json"))) for n in COHORTS}
+def main(data: str, tag: str = "sex") -> None:
+    reports = {n: json.load(open(os.path.join(data, "runs", f"{tag}-{n}", "report.json"))) for n in COHORTS}
     known = {f[0]: {"1": "male", "2": "female"}[f[3]]
              for f in [line.split() for line in open(os.path.join(data, "pedigree_info.txt"))][1:]}
     for name, r in reports.items():

@@ -175,6 +175,12 @@ ruff check src tests && ruff format --check src tests
   Whole-genome runs are unchanged. Expected het and hom-alt per sample and
   novelty are still genome-wide.
 
+- Male X calls (decision 0041, schema 27): use `Pedigree.males`, not
+  `sex == MALE`, wherever male X hets count as errors. It leaves out samples
+  whose X genotypes contradict their recorded sex. `hemizygous` is skipped
+  when no male has a het X call. A cohort of one sex (20 or more) gets a
+  note, not a red flag.
+
 ## What the prototype has not seen
 
 Much real data. Accuracy is validated on `vcq.simulate` output only. Two

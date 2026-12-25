@@ -13,7 +13,6 @@ import numpy as np
 from scipy.stats import beta
 
 from vcq.estimators.base import Context, Dependence, Estimate, Quantity, Skipped, register
-from vcq.scan.sketch import MALE
 
 #: Male X hets needed before the error shape is learned from them.
 MIN_ERROR_HETS = 200
@@ -30,6 +29,8 @@ def mixture_fraction(test: np.ndarray, real: np.ndarray, error: np.ndarray, iter
 
     A one-parameter EM on binned data. ``real`` and ``error`` are
     probability vectors over allele-fraction bins; ``test`` is a histogram.
+    A share worth less than half a call is returned as 0: EM only approaches
+    zero, and would otherwise report a rate such as 1e-35.
     """
     total = test.sum()
     if total == 0:
@@ -39,21 +40,21 @@ def mixture_fraction(test: np.ndarray, real: np.ndarray, error: np.ndarray, iter
         num = f * error
         resp = num / np.maximum(num + (1 - f) * real, 1e-300)
         f = float((test * resp).sum() / total)
-    return f
+    return f if f * total >= 0.5 else 0.0
 
 
-def shapes(c, sex: np.ndarray) -> tuple[np.ndarray, np.ndarray, bool]:
+def shapes(c, males: np.ndarray) -> tuple[np.ndarray, np.ndarray, bool]:
     """The real and error allele-fraction shapes, and whether the error shape was learned.
 
-    ``real`` is every sample's hets at common sites; ``error`` is male X
-    hets when there are at least :data:`MIN_ERROR_HETS`, else
+    ``males`` is a boolean sample mask (``Pedigree.males``). ``real`` is
+    every sample's hets at common sites; ``error`` is male X hets when there are at least :data:`MIN_ERROR_HETS`, else
     :func:`default_error_shape`. Both are probability vectors over
     ``c.ab_bins`` bins.
     """
     smooth = 0.5  # pseudocount keeps empty bins from producing zeros
     real = c.common_ab.sum(axis=0) + smooth
     real = real / real.sum()
-    male_x = c.x_ab[sex == MALE].sum(axis=0)
+    male_x = c.x_ab[males].sum(axis=0)
     learned = bool(male_x.sum() >= MIN_ERROR_HETS)
     error = (male_x + smooth) if learned else default_error_shape(c.ab_bins) + 1e-6
     return real, error / error.sum(), learned
@@ -95,7 +96,7 @@ class AlleleFractionMixture:
         if test_rows.sum() < 100 or c.common_ab.sum() < 1000:
             return Skipped(self.name, "too few heterozygous genotypes with depth")
 
-        real, error, learned = shapes(c, ctx.pedigree.sex)
+        real, error, learned = shapes(c, ctx.pedigree.males)
         f, f_low, f_high = fit(test_rows, real, error)
         het_singletons_per_mb = float(test_rows.sum(axis=1).mean() / ctx.autosome_mb)
         test = test_rows.sum(axis=0)

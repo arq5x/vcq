@@ -21,7 +21,8 @@ allele-fraction bins:
 
 `real` is the histogram of hets at common sites. `error` is the histogram
 of male X hets when at least 200 are available, otherwise a Beta(2, 6)
-shape. `f` is fitted by EM. The estimate is `f` times het singletons per
+shape. Samples whose X genotypes contradict their recorded sex are left out
+of it (decision 0041): a few women read as male would teach it real hets. `f` is fitted by EM, and is 0 when it is worth less than half a call. The estimate is `f` times het singletons per
 member of the unrelated set per Mb (founders without close relatives;
 decision 0033). The interval is a bootstrap over that set.
 

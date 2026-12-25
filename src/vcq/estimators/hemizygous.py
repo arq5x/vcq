@@ -18,7 +18,6 @@ from vcq.estimators.base import (
     mean_interval,
     register,
 )
-from vcq.scan.sketch import MALE
 
 
 @register
@@ -28,11 +27,15 @@ class HemizygousHets:
     demography = Dependence.NONE
 
     def estimate(self, ctx: Context) -> list[Estimate] | Skipped:
-        males = ctx.pedigree.sex == MALE
+        males = ctx.pedigree.males
         if ctx.x_mb <= 0:
             return Skipped(self.name, "no X chromosome in this run")
         if males.sum() < 3:
             return Skipped(self.name, "fewer than 3 male samples")
+        if not ctx.counters.x_het[males].any():
+            # A caller that gives males one X allele, or only 0/0 and 1/1, cannot
+            # show an error here; a zero would read as a perfect callset.
+            return Skipped(self.name, "no male has a heterozygous X call, as when the caller allows males one X allele")
         per_male = ctx.counters.x_het[males] / ctx.x_mb
         value, low, high = mean_interval(per_male)
         return [

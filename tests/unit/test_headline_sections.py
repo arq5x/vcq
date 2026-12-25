@@ -338,4 +338,5 @@ def test_sex_not_inferred_without_x_says_why():
     assert out["sex_note"] == "not inferred: no X chromosome in this run"
     out = cohort(run_dict(samples=unknown, meta={**META, "x_mb": 1.5}))
     assert out["sex_note"] == "not inferred for any sample"
-    assert cohort(run_dict())["sex_note"] is None
+    both = [{**sample(f"s{i}"), "sex": "male" if i % 2 else "female"} for i in range(40)]
+    assert cohort(run_dict(samples=both))["sex_note"] is None
